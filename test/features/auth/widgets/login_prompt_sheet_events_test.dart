@@ -12,17 +12,23 @@ import 'package:flutter_starter_kit/core/auth/provider_id.dart';
 import 'package:flutter_starter_kit/core/auth/strategies/apple_auth_strategy.dart';
 import 'package:flutter_starter_kit/core/auth/strategies/facebook_auth_strategy.dart';
 import 'package:flutter_starter_kit/core/auth/strategies/google_auth_strategy.dart';
+import 'package:flutter_starter_kit/core/error/app_exception.dart';
 import 'package:flutter_starter_kit/core/error/result.dart';
 import 'package:flutter_starter_kit/core/providers/firebase_providers.dart';
 import 'package:flutter_starter_kit/core/router/app_routes.dart';
 import 'package:flutter_starter_kit/core/theme/app_theme.dart';
 import 'package:flutter_starter_kit/features/auth/data/auth_repository.dart';
 import 'package:flutter_starter_kit/features/auth/domain/user.dart';
+import 'package:flutter_starter_kit/features/auth/presentation/_widgets/account_linking_sheet.dart';
 import 'package:flutter_starter_kit/features/auth/presentation/_widgets/auth_required.dart';
+import 'package:flutter_starter_kit/features/auth/presentation/_widgets/branded_social_button.dart';
+import 'package:flutter_starter_kit/features/auth/presentation/_widgets/email_auth_cta.dart';
 import 'package:flutter_starter_kit/features/auth/presentation/_widgets/login_prompt_sheet.dart';
 import 'package:flutter_starter_kit/features/auth/presentation/_widgets/social_button.dart';
 import 'package:flutter_starter_kit/features/auth/presentation/app_login_event_slot.dart';
+import 'package:flutter_starter_kit/features/auth/presentation/login_screen.dart';
 import 'package:flutter_starter_kit/l10n/generated/app_localizations.dart';
+import 'package:flutter_starter_kit/shared/widgets/keep_hangul_words_text.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:mocktail/mocktail.dart';
@@ -186,6 +192,72 @@ Future<GoRouter> pumpSheetEventsHarness(
   return router;
 }
 
+/// 충돌 시점에 보존된 pending credential 자리 값.
+const Object _kPendingCredential = Object();
+
+/// 시트 열림.
+const AppLoginEvent _sheetOpened = AppLoginEvent(
+  kind: AppLoginEventKind.opened,
+  surface: AppLoginSurface.loginSheet,
+);
+
+/// 시트 로그인 없이 닫힘.
+const AppLoginEvent _sheetClosed = AppLoginEvent(
+  kind: AppLoginEventKind.closed,
+  surface: AppLoginSurface.loginSheet,
+);
+
+/// 시트 Google 누름.
+const AppLoginEvent _googlePressed = AppLoginEvent(
+  kind: AppLoginEventKind.pressed,
+  surface: AppLoginSurface.loginSheet,
+  method: AccountProvider.google,
+);
+
+/// 시트 Google 끝남 · 성공.
+const AppLoginEvent _googleSucceeded = AppLoginEvent(
+  kind: AppLoginEventKind.finished,
+  surface: AppLoginSurface.loginSheet,
+  method: AccountProvider.google,
+  outcome: AppLoginOutcome.success,
+);
+
+/// 시트 Google 끝남 · 실패 · 계정 충돌.
+const AppLoginEvent _googleAccountExists = AppLoginEvent(
+  kind: AppLoginEventKind.finished,
+  surface: AppLoginSurface.loginSheet,
+  method: AccountProvider.google,
+  outcome: AppLoginOutcome.failed,
+  failure: AppLoginFailure.accountExists,
+);
+
+/// [repository] 의 Google 로그인이 [firebaseAuth] 의 사용자를 정식으로 바꾸고
+/// 성공을 돌려주게 한다.
+void stubGoogleSuccess(
+  AuthRepository repository,
+  fb.FirebaseAuth firebaseAuth,
+) {
+  final fb.User signedInUser = createSignedInFirebaseUser();
+  when(repository.signInWithGoogle).thenAnswer((_) async {
+    when(() => firebaseAuth.currentUser).thenReturn(signedInUser);
+    return createSignInSuccess();
+  });
+}
+
+/// 시트 고정 헤더의 제목 finder — 끌어내림의 시작점이다(목록 스크롤 밖).
+Finder findSheetTitle() => find
+    .descendant(
+      of: find.byType(LoginPromptSheet),
+      matching: find.byType(KeepHangulWordsText),
+    )
+    .first;
+
+/// 소셜 성공 뒤 시트가 닫히고 home 에 왔는지 확인한다.
+void expectSheetGoneAtHome() {
+  expect(find.byType(LoginPromptSheet), findsNothing);
+  expect(find.text('HomeStub'), findsOneWidget);
+}
+
 /// [providerId] 수단의 소셜 버튼 finder.
 Finder findSocialButton(String providerId) => find.byWidgetPredicate(
   (Widget widget) =>
@@ -316,6 +388,518 @@ void main() {
           kind: AppLoginEventKind.closed,
           surface: AppLoginSurface.loginSheet,
         ),
+      ]);
+    });
+    testWidgets('T-34-SHEET-04: 네트워크 실패면 network 실패 끝남이 오고 시트는 '
+        '남는다', (tester) async {
+      final recorder = LoginEventRecorder();
+      final repository = createCancellingAuthRepository();
+      when(repository.signInWithGoogle).thenAnswer(
+        (_) async => const Result<User>.failure(NoInternetConnection()),
+      );
+
+      await pumpSheetEventsHarness(
+        tester,
+        onLoginEvent: recorder.record,
+        repository: repository,
+      );
+      await tester.tap(find.text('Trigger'));
+      await tester.pumpAndSettle();
+      await tester.tap(findSocialButton(kProviderIdGoogle));
+      await tester.pumpAndSettle();
+
+      expect(recorder.events, const <AppLoginEvent>[
+        _sheetOpened,
+        _googlePressed,
+        AppLoginEvent(
+          kind: AppLoginEventKind.finished,
+          surface: AppLoginSurface.loginSheet,
+          method: AccountProvider.google,
+          outcome: AppLoginOutcome.failed,
+          failure: AppLoginFailure.network,
+        ),
+      ]);
+      expect(find.byType(LoginPromptSheet), findsOneWidget);
+    });
+
+    testWidgets('T-34-SHEET-05: 킷 오류 계층 밖 오류면 service_unavailable 실패 '
+        '끝남이 온다', (tester) async {
+      final recorder = LoginEventRecorder();
+      final repository = createCancellingAuthRepository();
+      when(
+        repository.signInWithGoogle,
+      ).thenAnswer((_) async => throw StateError('raw failure'));
+
+      await pumpSheetEventsHarness(
+        tester,
+        onLoginEvent: recorder.record,
+        repository: repository,
+      );
+      await tester.tap(find.text('Trigger'));
+      await tester.pumpAndSettle();
+      await tester.tap(findSocialButton(kProviderIdGoogle));
+      await tester.pumpAndSettle();
+
+      expect(recorder.events, const <AppLoginEvent>[
+        _sheetOpened,
+        _googlePressed,
+        AppLoginEvent(
+          kind: AppLoginEventKind.finished,
+          surface: AppLoginSurface.loginSheet,
+          method: AccountProvider.google,
+          outcome: AppLoginOutcome.failed,
+          failure: AppLoginFailure.serviceUnavailable,
+        ),
+      ]);
+      expect(find.byType(LoginPromptSheet), findsOneWidget);
+    });
+
+    testWidgets('T-34-SHEET-06: 기존 수단을 모르는 계정 충돌은 account_exists 이고 '
+        '넘어온 값에 이메일 · 원인이 없다', (tester) async {
+      final recorder = LoginEventRecorder();
+      final repository = createCancellingAuthRepository();
+      when(repository.signInWithGoogle).thenAnswer(
+        (_) async => const Result<User>.failure(
+          AccountExistsWithDifferentCredential(
+            email: 'pii-34@example.com',
+            cause: 'secret-cause-34',
+          ),
+        ),
+      );
+
+      await pumpSheetEventsHarness(
+        tester,
+        onLoginEvent: recorder.record,
+        repository: repository,
+      );
+      await tester.tap(find.text('Trigger'));
+      await tester.pumpAndSettle();
+      await tester.tap(findSocialButton(kProviderIdGoogle));
+      await tester.pumpAndSettle();
+
+      expect(recorder.events, const <AppLoginEvent>[
+        _sheetOpened,
+        _googlePressed,
+        _googleAccountExists,
+      ]);
+      for (final AppLoginEvent event in recorder.events) {
+        final text = event.toString();
+        expect(text, isNot(contains('@')));
+        expect(text, isNot(contains('pii-34')));
+        expect(text, isNot(contains('secret-cause-34')));
+      }
+      expect(find.byType(AccountLinkingSheet), findsNothing);
+    });
+
+    testWidgets('T-34-SHEET-07: 기존 수단을 아는 계정 충돌도 account_exists 이고 '
+        '그 뒤 계정 연결 시트가 뜬다', (tester) async {
+      final recorder = LoginEventRecorder();
+      final repository = createCancellingAuthRepository();
+      when(repository.signInWithGoogle).thenAnswer(
+        (_) async => const Result<User>.failure(
+          AccountExistsWithDifferentCredential(
+            email: 'pii-34@example.com',
+            existingProvider: AccountProvider.google,
+            pendingCredential: _kPendingCredential,
+          ),
+        ),
+      );
+
+      await pumpSheetEventsHarness(
+        tester,
+        onLoginEvent: recorder.record,
+        repository: repository,
+      );
+      await tester.tap(find.text('Trigger'));
+      await tester.pumpAndSettle();
+      await tester.tap(findSocialButton(kProviderIdGoogle));
+      await tester.pumpAndSettle();
+
+      expect(recorder.events, const <AppLoginEvent>[
+        _sheetOpened,
+        _googlePressed,
+        _googleAccountExists,
+      ]);
+      expect(find.byType(AccountLinkingSheet), findsOneWidget);
+    });
+
+    testWidgets('T-34-SHEET-08: 「이메일로 계속」 은 이메일 누름만 보내고 닫힘은 '
+        '오지 않는다', (tester) async {
+      final recorder = LoginEventRecorder();
+
+      await pumpSheetEventsHarness(tester, onLoginEvent: recorder.record);
+      await tester.tap(find.text('Trigger'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byType(EmailAuthCta));
+      await tester.pumpAndSettle();
+
+      expect(recorder.events, const <AppLoginEvent>[
+        _sheetOpened,
+        AppLoginEvent(
+          kind: AppLoginEventKind.pressed,
+          surface: AppLoginSurface.loginSheet,
+          method: AccountProvider.email,
+        ),
+      ]);
+      expect(find.byType(LoginPromptSheet), findsNothing);
+      expect(find.text('EmailLoginStub'), findsOneWidget);
+    });
+
+    testWidgets('T-34-SHEET-09: 시스템 뒤로 · 끌어내림으로 닫으면 매번 닫힘이 '
+        '온다', (tester) async {
+      final recorder = LoginEventRecorder();
+
+      await pumpSheetEventsHarness(tester, onLoginEvent: recorder.record);
+      await tester.tap(find.text('Trigger'));
+      await tester.pumpAndSettle();
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+
+      expect(find.byType(LoginPromptSheet), findsNothing);
+      expect(recorder.events, const <AppLoginEvent>[
+        _sheetOpened,
+        _sheetClosed,
+      ]);
+
+      await tester.tap(find.text('Trigger'));
+      await tester.pumpAndSettle();
+      final double sheetHeight = tester
+          .getSize(find.byType(LoginPromptSheet))
+          .height;
+      await tester.drag(findSheetTitle(), Offset(0, sheetHeight * 0.7));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(LoginPromptSheet), findsNothing);
+      expect(recorder.events, const <AppLoginEvent>[
+        _sheetOpened,
+        _sheetClosed,
+        _sheetOpened,
+        _sheetClosed,
+      ]);
+    });
+
+    testWidgets('T-34-SHEET-10: 계정 연결 시트에서 연결이 성공해 두 시트가 닫히면 '
+        '닫힘은 오지 않는다', (tester) async {
+      registerFallbackValue(AccountProvider.google);
+      final recorder = LoginEventRecorder();
+      final repository = createCancellingAuthRepository();
+      when(repository.signInWithGoogle).thenAnswer(
+        (_) async => const Result<User>.failure(
+          AccountExistsWithDifferentCredential(
+            existingProvider: AccountProvider.google,
+            pendingCredential: _kPendingCredential,
+          ),
+        ),
+      );
+      when(
+        () => repository.linkPendingNativeCredential(
+          existingProvider: any(named: 'existingProvider'),
+          pendingCredential: any(named: 'pendingCredential'),
+        ),
+      ).thenAnswer((_) async => createSignInSuccess());
+
+      await pumpSheetEventsHarness(
+        tester,
+        onLoginEvent: recorder.record,
+        repository: repository,
+      );
+      await tester.tap(find.text('Trigger'));
+      await tester.pumpAndSettle();
+      await tester.tap(findSocialButton(kProviderIdGoogle));
+      await tester.pumpAndSettle();
+      final Finder linkButton = find.descendant(
+        of: find.byType(AccountLinkingSheet),
+        matching: find.byType(BrandedSocialButton),
+      );
+      await tester.ensureVisible(linkButton);
+      await tester.tap(linkButton);
+      await tester.pumpAndSettle();
+
+      expect(find.byType(AccountLinkingSheet), findsNothing);
+      expect(find.byType(LoginPromptSheet), findsNothing);
+      expect(recorder.events, const <AppLoginEvent>[
+        _sheetOpened,
+        _googlePressed,
+        _googleAccountExists,
+      ]);
+    });
+
+    testWidgets('T-34-SHEET-11: 계정 연결 시트의 이메일 경로는 시트 닫힘과 화면 '
+        '열림을 잇달아 한 번씩 보낸다', (tester) async {
+      final recorder = LoginEventRecorder();
+      final repository = createCancellingAuthRepository();
+      when(repository.signInWithGoogle).thenAnswer(
+        (_) async => const Result<User>.failure(
+          AccountExistsWithDifferentCredential(
+            existingProvider: AccountProvider.email,
+          ),
+        ),
+      );
+
+      await pumpSheetEventsHarness(
+        tester,
+        onLoginEvent: recorder.record,
+        repository: repository,
+        loginPage: LoginScreen(onLoginEvent: recorder.record),
+      );
+      await tester.tap(find.text('Trigger'));
+      await tester.pumpAndSettle();
+      await tester.tap(findSocialButton(kProviderIdGoogle));
+      await tester.pumpAndSettle();
+      final Finder emailButton = find.descendant(
+        of: find.byType(AccountLinkingSheet),
+        matching: find.byType(FilledButton),
+      );
+      await tester.ensureVisible(emailButton);
+      await tester.tap(emailButton);
+      await tester.pumpAndSettle();
+
+      const screenOpened = AppLoginEvent(
+        kind: AppLoginEventKind.opened,
+        surface: AppLoginSurface.loginScreen,
+      );
+      final List<AppLoginEvent> events = recorder.events;
+      expect(events.length, 5);
+      expect(events.sublist(0, 3), const <AppLoginEvent>[
+        _sheetOpened,
+        _googlePressed,
+        _googleAccountExists,
+      ]);
+      expect(
+        events.sublist(3),
+        unorderedEquals(const <AppLoginEvent>[_sheetClosed, screenOpened]),
+      );
+      expect(events.where((e) => e == _sheetClosed).length, 1);
+      expect(events.where((e) => e == screenOpened).length, 1);
+    });
+
+    testWidgets('T-34-SHEET-12: 앱 함수가 동기로 던져도 소셜 성공 뒤 시트가 닫히고 '
+        'home 으로 간다', (tester) async {
+      final repository = createCancellingAuthRepository();
+      final firebaseAuth = createSignedOutFirebaseAuth();
+      stubGoogleSuccess(repository, firebaseAuth);
+
+      await pumpSheetEventsHarness(
+        tester,
+        onLoginEvent: (AppLoginEventInput input) =>
+            throw StateError('handler failed'),
+        repository: repository,
+        firebaseAuth: firebaseAuth,
+      );
+      await tester.tap(find.text('Trigger'));
+      await tester.pumpAndSettle();
+      await tester.tap(findSocialButton(kProviderIdGoogle));
+      await tester.pumpAndSettle();
+
+      expectSheetGoneAtHome();
+    });
+
+    testWidgets('T-34-SHEET-13: 앱 함수가 실패한 Future 를 돌려줘도 소셜 성공 뒤 '
+        '시트가 닫히고 home 으로 간다', (tester) async {
+      final repository = createCancellingAuthRepository();
+      final firebaseAuth = createSignedOutFirebaseAuth();
+      stubGoogleSuccess(repository, firebaseAuth);
+
+      await pumpSheetEventsHarness(
+        tester,
+        onLoginEvent: (AppLoginEventInput input) =>
+            Future<void>.error(StateError('handler failed')),
+        repository: repository,
+        firebaseAuth: firebaseAuth,
+      );
+      await tester.tap(find.text('Trigger'));
+      await tester.pumpAndSettle();
+      await tester.tap(findSocialButton(kProviderIdGoogle));
+      await tester.pumpAndSettle();
+
+      expectSheetGoneAtHome();
+    });
+
+    testWidgets('T-34-SHEET-14: 앱 함수가 끝나지 않아도 소셜 성공 뒤 시트가 닫히고 '
+        'home 으로 간다', (tester) async {
+      final repository = createCancellingAuthRepository();
+      final firebaseAuth = createSignedOutFirebaseAuth();
+      stubGoogleSuccess(repository, firebaseAuth);
+
+      await pumpSheetEventsHarness(
+        tester,
+        onLoginEvent: (AppLoginEventInput input) => Completer<void>().future,
+        repository: repository,
+        firebaseAuth: firebaseAuth,
+      );
+      await tester.tap(find.text('Trigger'));
+      await tester.pumpAndSettle();
+      await tester.tap(findSocialButton(kProviderIdGoogle));
+      await tester.pumpAndSettle();
+
+      expectSheetGoneAtHome();
+    });
+
+    testWidgets('T-34-SHEET-15: AuthRequired 가 띄운 시트의 열림이 넘긴 함수로 '
+        '온다', (tester) async {
+      final recorder = LoginEventRecorder();
+      final firebaseAuth = createSignedOutFirebaseAuth();
+      final fb.User guest = createAnonymousFirebaseUser();
+      when(() => firebaseAuth.currentUser).thenReturn(guest);
+
+      await pumpSheetEventsHarness(
+        tester,
+        onLoginEvent: recorder.record,
+        firebaseAuth: firebaseAuth,
+        isFirebaseInitialized: true,
+        useAuthRequired: true,
+      );
+      await tester.tap(find.byType(AuthRequired));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(LoginPromptSheet), findsOneWidget);
+      expect(recorder.events, const <AppLoginEvent>[_sheetOpened]);
+    });
+
+    testWidgets('T-34-SHEET-16: 진행 중 같은 수단을 한 프레임에 두 번 눌러도 누름은 '
+        '한 번이다', (tester) async {
+      final recorder = LoginEventRecorder();
+      final repository = createCancellingAuthRepository();
+      final pending = Completer<Result<User>?>();
+      when(repository.signInWithGoogle).thenAnswer((_) => pending.future);
+
+      await pumpSheetEventsHarness(
+        tester,
+        onLoginEvent: recorder.record,
+        repository: repository,
+      );
+      await tester.tap(find.text('Trigger'));
+      await tester.pumpAndSettle();
+      await tester.tap(findSocialButton(kProviderIdGoogle));
+      await tester.tap(findSocialButton(kProviderIdGoogle));
+      await tester.pump();
+
+      expect(recorder.events, const <AppLoginEvent>[
+        _sheetOpened,
+        _googlePressed,
+      ]);
+    });
+
+    testWidgets('T-34-SHEET-17: 게스트에게 시트가 떠 있는 채 다른 화면으로 가면 '
+        '닫힘이 온다', (tester) async {
+      final recorder = LoginEventRecorder();
+      final firebaseAuth = createSignedOutFirebaseAuth();
+      final fb.User guest = createAnonymousFirebaseUser();
+      when(() => firebaseAuth.currentUser).thenReturn(guest);
+
+      final GoRouter router = await pumpSheetEventsHarness(
+        tester,
+        onLoginEvent: recorder.record,
+        firebaseAuth: firebaseAuth,
+        isFirebaseInitialized: true,
+      );
+      await tester.tap(find.text('Trigger'));
+      await tester.pumpAndSettle();
+      router.go(AppRoutes.home);
+      await tester.pumpAndSettle();
+
+      expect(find.byType(LoginPromptSheet), findsNothing);
+      expect(find.text('HomeStub'), findsOneWidget);
+      expect(recorder.events, const <AppLoginEvent>[
+        _sheetOpened,
+        _sheetClosed,
+      ]);
+    });
+
+    testWidgets('T-34-SHEET-18: 진행 중 정식 사용자가 되고 시트가 먼저 치워지면 '
+        '성공 끝남이 한 번 오고 닫힘은 오지 않는다', (tester) async {
+      final recorder = LoginEventRecorder();
+      final repository = createCancellingAuthRepository();
+      final firebaseAuth = createSignedOutFirebaseAuth();
+      final pending = Completer<Result<User>?>();
+      when(repository.signInWithGoogle).thenAnswer((_) => pending.future);
+
+      final GoRouter router = await pumpSheetEventsHarness(
+        tester,
+        onLoginEvent: recorder.record,
+        repository: repository,
+        firebaseAuth: firebaseAuth,
+        isFirebaseInitialized: true,
+      );
+      await tester.tap(find.text('Trigger'));
+      await tester.pumpAndSettle();
+      await tester.tap(findSocialButton(kProviderIdGoogle));
+      await tester.pump();
+      final fb.User signedInUser = createSignedInFirebaseUser();
+      when(() => firebaseAuth.currentUser).thenReturn(signedInUser);
+      router.go(AppRoutes.home);
+      await tester.pumpAndSettle();
+
+      expect(find.byType(LoginPromptSheet), findsNothing);
+      expect(recorder.events, const <AppLoginEvent>[
+        _sheetOpened,
+        _googlePressed,
+        _googleSucceeded,
+      ]);
+
+      pending.complete(createSignInSuccess());
+      await tester.pumpAndSettle();
+
+      expect(recorder.events, const <AppLoginEvent>[
+        _sheetOpened,
+        _googlePressed,
+        _googleSucceeded,
+      ]);
+    });
+
+    testWidgets('T-34-SHEET-19: 진행 중 끌어내린 뒤 닫히는 동안 정식 사용자가 되면 '
+        '성공 끝남 하나만 온다', (tester) async {
+      final recorder = LoginEventRecorder();
+      final repository = createCancellingAuthRepository();
+      final firebaseAuth = createSignedOutFirebaseAuth();
+      final fb.User guest = createAnonymousFirebaseUser();
+      when(() => firebaseAuth.currentUser).thenReturn(guest);
+      final pending = Completer<Result<User>?>();
+      when(repository.signInWithGoogle).thenAnswer((_) => pending.future);
+
+      await pumpSheetEventsHarness(
+        tester,
+        onLoginEvent: recorder.record,
+        repository: repository,
+        firebaseAuth: firebaseAuth,
+        isFirebaseInitialized: true,
+      );
+      await tester.tap(find.text('Trigger'));
+      await tester.pumpAndSettle();
+      await tester.tap(findSocialButton(kProviderIdGoogle));
+      await tester.pump();
+      final double sheetHeight = tester
+          .getSize(find.byType(LoginPromptSheet))
+          .height;
+      // 진행 표시가 시트 안 입력을 막지만 끌어내림은 시트 바깥 틀이 받는다.
+      await tester.drag(
+        findSheetTitle(),
+        Offset(0, sheetHeight * 0.7),
+        warnIfMissed: false,
+      );
+      // 놓는 순간 닫기가 시작된다 — 어떤 pump 보다 먼저 정식 사용자로 바꾼다.
+      final fb.User signedInUser = createSignedInFirebaseUser();
+      when(() => firebaseAuth.currentUser).thenReturn(signedInUser);
+      await tester.pump();
+
+      expect(find.byType(LoginPromptSheet), findsOneWidget);
+
+      await tester.pumpAndSettle();
+
+      expect(find.byType(LoginPromptSheet), findsNothing);
+      expect(recorder.events, const <AppLoginEvent>[
+        _sheetOpened,
+        _googlePressed,
+        _googleSucceeded,
+      ]);
+
+      pending.complete(createSignInSuccess());
+      await tester.pumpAndSettle();
+
+      expect(recorder.events, const <AppLoginEvent>[
+        _sheetOpened,
+        _googlePressed,
+        _googleSucceeded,
       ]);
     });
   });
