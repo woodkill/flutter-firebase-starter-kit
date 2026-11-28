@@ -6,6 +6,8 @@
 // 정리될 때 게스트로 남은 화면은 닫힘을 하나 더 보낸다. 그래서 화면이 떠
 // 있는 채 끝나는 시험은 정리 전에 단언하거나, 화면을 명시적으로 내린 뒤
 // 단언한다.
+import 'dart:async';
+
 import 'package:firebase_auth/firebase_auth.dart' as fb;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -15,12 +17,15 @@ import 'package:flutter_starter_kit/core/auth/provider_id.dart';
 import 'package:flutter_starter_kit/core/auth/strategies/apple_auth_strategy.dart';
 import 'package:flutter_starter_kit/core/auth/strategies/facebook_auth_strategy.dart';
 import 'package:flutter_starter_kit/core/auth/strategies/google_auth_strategy.dart';
+import 'package:flutter_starter_kit/core/error/app_exception.dart';
 import 'package:flutter_starter_kit/core/error/result.dart';
 import 'package:flutter_starter_kit/core/providers/firebase_providers.dart';
 import 'package:flutter_starter_kit/core/router/app_routes.dart';
 import 'package:flutter_starter_kit/core/theme/app_theme.dart';
 import 'package:flutter_starter_kit/features/auth/data/auth_repository.dart';
 import 'package:flutter_starter_kit/features/auth/domain/user.dart';
+import 'package:flutter_starter_kit/features/auth/presentation/_widgets/account_linking_sheet.dart';
+import 'package:flutter_starter_kit/features/auth/presentation/_widgets/email_auth_cta.dart';
 import 'package:flutter_starter_kit/features/auth/presentation/_widgets/social_button.dart';
 import 'package:flutter_starter_kit/features/auth/presentation/app_login_event_slot.dart';
 import 'package:flutter_starter_kit/features/auth/presentation/login_screen.dart';
@@ -77,6 +82,14 @@ fb.User createSignedInFirebaseUser() {
   final user = _MockFirebaseUser();
   when(() => user.isAnonymous).thenReturn(false);
   when(() => user.uid).thenReturn('signed-in-uid');
+  return user;
+}
+
+/// 익명(게스트) Firebase 사용자 mock 을 만든다.
+fb.User createAnonymousFirebaseUser() {
+  final user = _MockFirebaseUser();
+  when(() => user.isAnonymous).thenReturn(true);
+  when(() => user.uid).thenReturn('guest-uid');
   return user;
 }
 
@@ -197,7 +210,7 @@ Future<GoRouter> pumpScreenEventsHarness(
 }
 
 /// 트리거로 `/login` 을 연다.
-Future<void> openLoginScreen(WidgetTester tester) async {
+Future<void> pushLoginFromTrigger(WidgetTester tester) async {
   await tester.tap(find.text('Trigger'));
   await tester.pumpAndSettle();
   expect(find.byType(LoginScreen), findsOneWidget);
@@ -244,6 +257,34 @@ const AppLoginEvent _googleCancelled = AppLoginEvent(
   outcome: AppLoginOutcome.cancelled,
 );
 
+/// 화면 이메일 누름 — 「이메일로 계속」 · 가입 링크 둘 다다.
+const AppLoginEvent _emailPressed = AppLoginEvent(
+  kind: AppLoginEventKind.pressed,
+  surface: AppLoginSurface.loginScreen,
+  method: AccountProvider.email,
+);
+
+/// 화면 Google 끝남 · 실패 · 계정 충돌.
+const AppLoginEvent _googleAccountExists = AppLoginEvent(
+  kind: AppLoginEventKind.finished,
+  surface: AppLoginSurface.loginScreen,
+  method: AccountProvider.google,
+  outcome: AppLoginOutcome.failed,
+  failure: AppLoginFailure.accountExists,
+);
+
+/// 충돌 시점에 보존된 pending credential 자리 값.
+const Object _kPendingCredential = Object();
+
+/// [finder] 로 찾은 위젯 하나를 화면 안으로 굴린 뒤 누른다.
+Future<void> tapVisible(WidgetTester tester, Finder finder) async {
+  expect(finder, findsOneWidget);
+  await tester.ensureVisible(finder);
+  await tester.pumpAndSettle();
+  await tester.tap(finder);
+  await tester.pumpAndSettle();
+}
+
 void main() {
   group('로그인 화면 이벤트', () {
     testWidgets('T-34-SCREEN-01: 일반 모드 화면이 열리면 열림이 오고, 소셜 성공 뒤 '
@@ -259,7 +300,7 @@ void main() {
         repository: repository,
         firebaseAuth: firebaseAuth,
       );
-      await openLoginScreen(tester);
+      await pushLoginFromTrigger(tester);
       await tester.tap(findSocialButton(kProviderIdGoogle));
       await tester.pumpAndSettle();
 
@@ -280,7 +321,7 @@ void main() {
       final recorder = LoginEventRecorder();
 
       await pumpScreenEventsHarness(tester, onLoginEvent: recorder.record);
-      await openLoginScreen(tester);
+      await pushLoginFromTrigger(tester);
       await tester.tap(findSocialButton(kProviderIdGoogle));
       await tester.pumpAndSettle();
 
@@ -306,6 +347,309 @@ void main() {
           _googlePressed,
           _googleCancelled,
           _screenClosed,
+        ]),
+      );
+    });
+
+    testWidgets('T-34-SCREEN-03: 시도가 너무 많으면 too_many_requests 실패 끝남이 '
+        '오고 화면은 남는다', (tester) async {
+      final recorder = LoginEventRecorder();
+      final repository = createCancellingAuthRepository();
+      when(
+        repository.signInWithGoogle,
+      ).thenAnswer((_) async => const Result<User>.failure(TooManyRequests()));
+
+      await pumpScreenEventsHarness(
+        tester,
+        onLoginEvent: recorder.record,
+        repository: repository,
+      );
+      await pushLoginFromTrigger(tester);
+      await tester.tap(findSocialButton(kProviderIdGoogle));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(LoginScreen), findsOneWidget);
+      expect(
+        recorder.events,
+        equals(const <AppLoginEvent>[
+          _screenOpened,
+          _googlePressed,
+          AppLoginEvent(
+            kind: AppLoginEventKind.finished,
+            surface: AppLoginSurface.loginScreen,
+            method: AccountProvider.google,
+            outcome: AppLoginOutcome.failed,
+            failure: AppLoginFailure.tooManyRequests,
+          ),
+        ]),
+      );
+    });
+
+    testWidgets('T-34-SCREEN-04: 기존 수단을 모르는 계정 충돌은 account_exists '
+        '실패 끝남이고 넘어온 값에 이메일 · 원인이 없다', (tester) async {
+      final recorder = LoginEventRecorder();
+      final repository = createCancellingAuthRepository();
+      when(repository.signInWithGoogle).thenAnswer(
+        (_) async => const Result<User>.failure(
+          AccountExistsWithDifferentCredential(
+            email: 'pii-34@example.com',
+            cause: 'secret-cause-34',
+          ),
+        ),
+      );
+
+      await pumpScreenEventsHarness(
+        tester,
+        onLoginEvent: recorder.record,
+        repository: repository,
+      );
+      await pushLoginFromTrigger(tester);
+      await tester.tap(findSocialButton(kProviderIdGoogle));
+      await tester.pumpAndSettle();
+
+      expect(
+        recorder.events,
+        equals(const <AppLoginEvent>[
+          _screenOpened,
+          _googlePressed,
+          _googleAccountExists,
+        ]),
+      );
+      for (final AppLoginEvent event in recorder.events) {
+        final text = event.toString();
+        expect(text, isNot(contains('@')));
+        expect(text, isNot(contains('pii-34')));
+        expect(text, isNot(contains('secret-cause-34')));
+      }
+      expect(find.byType(AccountLinkingSheet), findsNothing);
+    });
+
+    testWidgets('T-34-SCREEN-05: 기존 수단을 아는 계정 충돌도 account_exists '
+        '실패 끝남이고 그 뒤 계정 연결 시트가 뜬다', (tester) async {
+      final recorder = LoginEventRecorder();
+      final repository = createCancellingAuthRepository();
+      when(repository.signInWithGoogle).thenAnswer(
+        (_) async => const Result<User>.failure(
+          AccountExistsWithDifferentCredential(
+            email: 'pii-34@example.com',
+            existingProvider: AccountProvider.google,
+            pendingCredential: _kPendingCredential,
+          ),
+        ),
+      );
+
+      await pumpScreenEventsHarness(
+        tester,
+        onLoginEvent: recorder.record,
+        repository: repository,
+      );
+      await pushLoginFromTrigger(tester);
+      await tester.tap(findSocialButton(kProviderIdGoogle));
+      await tester.pumpAndSettle();
+
+      expect(
+        recorder.events,
+        equals(const <AppLoginEvent>[
+          _screenOpened,
+          _googlePressed,
+          _googleAccountExists,
+        ]),
+      );
+      expect(find.byType(AccountLinkingSheet), findsOneWidget);
+    });
+
+    testWidgets('T-34-SCREEN-06: 가입 링크는 이메일 누름만 보내고 가입 화면이 위에 '
+        '있는 동안 닫힘은 오지 않는다', (tester) async {
+      final recorder = LoginEventRecorder();
+
+      await pumpScreenEventsHarness(tester, onLoginEvent: recorder.record);
+      await pushLoginFromTrigger(tester);
+      await tapVisible(tester, find.text('No account? Create one'));
+
+      expect(find.text('SignupStub'), findsOneWidget);
+      expect(
+        recorder.events,
+        equals(const <AppLoginEvent>[_screenOpened, _emailPressed]),
+      );
+    });
+
+    testWidgets('T-34-SCREEN-07: 재인증 모드 화면은 그려졌다 내려가도 아무 이벤트도 '
+        '보내지 않는다', (tester) async {
+      final recorder = LoginEventRecorder();
+
+      await pumpScreenEventsHarness(
+        tester,
+        onLoginEvent: recorder.record,
+        isReauth: true,
+        currentUser: User(
+          uid: 'signed-in-uid',
+          email: 'signed-in@example.com',
+          emailVerified: true,
+          createdAt: DateTime.utc(2026),
+          providerIds: const <String>['google.com', 'password'],
+        ),
+      );
+      await pushLoginFromTrigger(tester);
+      expect(find.byType(SocialButton), findsWidgets);
+
+      await tester.pumpWidget(const SizedBox());
+      await tester.pumpAndSettle();
+
+      expect(find.byType(LoginScreen), findsNothing);
+      expect(recorder.events, isEmpty);
+    });
+
+    testWidgets('T-34-SCREEN-08: 「이메일로 계속」 은 이메일 누름만 보내고, 이메일 '
+        '화면에서 돌아온 뒤 화면을 떠나면 닫힘이 온다', (tester) async {
+      final recorder = LoginEventRecorder();
+
+      await pumpScreenEventsHarness(tester, onLoginEvent: recorder.record);
+      await pushLoginFromTrigger(tester);
+      await tapVisible(tester, find.byType(EmailAuthCta));
+
+      expect(find.text('EmailLoginStub'), findsOneWidget);
+      expect(
+        recorder.events,
+        equals(const <AppLoginEvent>[_screenOpened, _emailPressed]),
+      );
+
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+
+      expect(find.byType(LoginScreen), findsOneWidget);
+      expect(
+        recorder.events,
+        equals(const <AppLoginEvent>[_screenOpened, _emailPressed]),
+      );
+
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+
+      expect(find.text('Trigger'), findsOneWidget);
+      expect(
+        recorder.events,
+        equals(const <AppLoginEvent>[
+          _screenOpened,
+          _emailPressed,
+          _screenClosed,
+        ]),
+      );
+    });
+
+    testWidgets('T-34-SCREEN-09: 정식 사용자로 화면이 내려가면 닫힘이 없고, 게스트로 '
+        '내려가면 닫힘이 온다', (tester) async {
+      final signedInRecorder = LoginEventRecorder();
+      final signedInAuth = createSignedOutFirebaseAuth();
+      final fb.User signedInUser = createSignedInFirebaseUser();
+      when(() => signedInAuth.currentUser).thenReturn(signedInUser);
+
+      await pumpScreenEventsHarness(
+        tester,
+        onLoginEvent: signedInRecorder.record,
+        firebaseAuth: signedInAuth,
+        isFirebaseInitialized: true,
+      );
+      await pushLoginFromTrigger(tester);
+      await tester.pumpWidget(const SizedBox());
+      await tester.pumpAndSettle();
+
+      expect(
+        signedInRecorder.events,
+        equals(const <AppLoginEvent>[_screenOpened]),
+      );
+
+      final guestRecorder = LoginEventRecorder();
+      final guestAuth = createSignedOutFirebaseAuth();
+      final fb.User guestUser = createAnonymousFirebaseUser();
+      when(() => guestAuth.currentUser).thenReturn(guestUser);
+
+      await pumpScreenEventsHarness(
+        tester,
+        onLoginEvent: guestRecorder.record,
+        firebaseAuth: guestAuth,
+        isFirebaseInitialized: true,
+      );
+      await pushLoginFromTrigger(tester);
+      await tester.pumpWidget(const SizedBox());
+      await tester.pumpAndSettle();
+
+      expect(
+        guestRecorder.events,
+        equals(const <AppLoginEvent>[_screenOpened, _screenClosed]),
+      );
+    });
+
+    testWidgets('T-34-SCREEN-10: 앱 함수가 동기로 던져도 소셜 성공 뒤 home 으로 '
+        '간다', (tester) async {
+      final repository = createCancellingAuthRepository();
+      final firebaseAuth = createSignedOutFirebaseAuth();
+      stubGoogleSuccess(repository, firebaseAuth);
+
+      await pumpScreenEventsHarness(
+        tester,
+        onLoginEvent: (AppLoginEventInput input) =>
+            throw StateError('handler failed'),
+        repository: repository,
+        firebaseAuth: firebaseAuth,
+      );
+      await pushLoginFromTrigger(tester);
+      await tester.tap(findSocialButton(kProviderIdGoogle));
+      await tester.pumpAndSettle();
+
+      expect(find.text('HomeStub'), findsOneWidget);
+      expect(find.byType(LoginScreen), findsNothing);
+    });
+
+    testWidgets('T-34-SCREEN-11: 진행 중 정식 사용자가 되고 화면이 먼저 내려가면 '
+        '성공 끝남이 한 번 오고 닫힘은 오지 않는다', (tester) async {
+      final recorder = LoginEventRecorder();
+      final repository = createCancellingAuthRepository();
+      final firebaseAuth = createSignedOutFirebaseAuth();
+      final pending = Completer<Result<User>?>();
+      when(repository.signInWithGoogle).thenAnswer((_) => pending.future);
+
+      final GoRouter router = await pumpScreenEventsHarness(
+        tester,
+        onLoginEvent: recorder.record,
+        repository: repository,
+        firebaseAuth: firebaseAuth,
+        isFirebaseInitialized: true,
+      );
+      await pushLoginFromTrigger(tester);
+      await tester.tap(findSocialButton(kProviderIdGoogle));
+      // 진행 표시가 돌아 settle 하지 않는다.
+      await tester.pump();
+
+      expect(
+        recorder.events,
+        equals(const <AppLoginEvent>[_screenOpened, _googlePressed]),
+      );
+
+      final fb.User signedInUser = createSignedInFirebaseUser();
+      when(() => firebaseAuth.currentUser).thenReturn(signedInUser);
+      router.go(AppRoutes.home);
+      await tester.pumpAndSettle();
+
+      expect(find.byType(LoginScreen), findsNothing);
+      expect(find.text('HomeStub'), findsOneWidget);
+      expect(
+        recorder.events,
+        equals(const <AppLoginEvent>[
+          _screenOpened,
+          _googlePressed,
+          _googleSucceeded,
+        ]),
+      );
+
+      pending.complete(createSignInSuccess());
+      await tester.pumpAndSettle();
+
+      expect(
+        recorder.events,
+        equals(const <AppLoginEvent>[
+          _screenOpened,
+          _googlePressed,
+          _googleSucceeded,
         ]),
       );
     });
