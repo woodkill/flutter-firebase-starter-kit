@@ -675,7 +675,72 @@ void main() {
       );
     });
 
-    testWidgets('T-34-SCREEN-14: 화면이 완전히 내려간 뒤에도 닫힘과 함께 온 읽기 함수가 '
+    testWidgets('T-34-SCREEN-19: push 로 연 화면에서 계정 연결 시트의 이메일 경로를 '
+        '지난 뒤 이메일 화면에서 돌아와 다시 지나면 열림 · 닫힘 짝이 오지 '
+        '않는다', (tester) async {
+      final recorder = LoginEventRecorder();
+      final repository = createCancellingAuthRepository(
+        shouldStubReloadUser: true,
+      );
+      when(repository.signInWithGoogle).thenAnswer(
+        (_) async => const Result<User>.failure(
+          AccountExistsWithDifferentCredential(
+            existingProvider: AccountProvider.email,
+          ),
+        ),
+      );
+      final Finder emailButton = find.descendant(
+        of: find.byType(AccountLinkingSheet),
+        matching: find.byType(FilledButton),
+      );
+
+      await pumpScreenEventsHarness(
+        tester,
+        onLoginEvent: recorder.record,
+        repository: repository,
+      );
+      await pushLoginFromTrigger(tester);
+      await tester.tap(findSocialButton(kProviderIdGoogle));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(emailButton);
+      await tester.tap(emailButton);
+      await tester.pumpAndSettle();
+
+      expect(find.text('EmailLoginStub'), findsOneWidget);
+      final firstTrip = List<AppLoginEvent>.of(recorder.events);
+      expect(firstTrip.length, 5);
+      expect(firstTrip.sublist(0, 3), const <AppLoginEvent>[
+        _screenOpened,
+        _googlePressed,
+        _googleAccountExists,
+      ]);
+      expect(
+        firstTrip.sublist(3),
+        unorderedEquals(const <AppLoginEvent>[_screenOpened, _screenClosed]),
+      );
+
+      // 이메일 화면에서 뒤로 — 넘어갈 때 새로 그려진 로그인 화면으로 돌아온다.
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(find.byType(LoginScreen), findsOneWidget);
+      expect(find.text('EmailLoginStub'), findsNothing);
+
+      await tester.tap(findSocialButton(kProviderIdGoogle));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(emailButton);
+      await tester.tap(emailButton);
+      await tester.pumpAndSettle();
+
+      // 두 번째에도 이메일 화면에 닿았다 — 짝이 없는 것이 헛통과가 아니다.
+      expect(find.text('EmailLoginStub'), findsOneWidget);
+      expect(recorder.events.length, 7);
+      expect(
+        recorder.events.sublist(5),
+        equals(const <AppLoginEvent>[_googlePressed, _googleAccountExists]),
+      );
+    });
+
+    testWidgets('T-34-SCREEN-14:화면이 완전히 내려간 뒤에도 닫힘과 함께 온 읽기 함수가 '
         '앱 provider 를 읽는다', (tester) async {
       final recorder = LoginEventRecorder();
       final repository = createCancellingAuthRepository(
