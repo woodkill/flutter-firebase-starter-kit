@@ -25,6 +25,7 @@ import 'package:flutter_starter_kit/core/theme/app_theme.dart';
 import 'package:flutter_starter_kit/features/auth/data/auth_repository.dart';
 import 'package:flutter_starter_kit/features/auth/domain/user.dart';
 import 'package:flutter_starter_kit/features/auth/presentation/_widgets/account_linking_sheet.dart';
+import 'package:flutter_starter_kit/features/auth/presentation/_widgets/branded_social_button.dart';
 import 'package:flutter_starter_kit/features/auth/presentation/_widgets/email_auth_cta.dart';
 import 'package:flutter_starter_kit/features/auth/presentation/_widgets/social_button.dart';
 import 'package:flutter_starter_kit/features/auth/presentation/app_login_event_slot.dart';
@@ -197,6 +198,45 @@ Future<void> tapVisible(WidgetTester tester, Finder finder) async {
   await tester.ensureVisible(finder);
   await tester.pumpAndSettle();
   await tester.tap(finder);
+  await tester.pumpAndSettle();
+}
+
+/// 재인증이 필요한 계정 충돌을 내는 repository 를 만든다.
+AuthRepository _createReauthConflictRepository() {
+  registerFallbackValue(AccountProvider.google);
+  final AuthRepository repository = createCancellingAuthRepository(
+    shouldStubReloadUser: true,
+  );
+  when(repository.signInWithGoogle).thenAnswer(
+    (_) async => const Result<User>.failure(
+      AccountExistsWithDifferentCredential(
+        existingProvider: AccountProvider.google,
+        pendingCredential: _kPendingCredential,
+      ),
+    ),
+  );
+  when(
+    () => repository.linkPendingNativeCredential(
+      existingProvider: any(named: 'existingProvider'),
+      pendingCredential: any(named: 'pendingCredential'),
+    ),
+  ).thenAnswer(
+    (_) async =>
+        const Result<User>.failure(ReauthenticationRequiredException()),
+  );
+  return repository;
+}
+
+/// Google 을 눌러 충돌을 낸 뒤 계정 연결 시트의 재인증 갈래 버튼을 누른다.
+Future<void> _tapReauthLinkButton(WidgetTester tester) async {
+  await tester.tap(findSocialButton(kProviderIdGoogle));
+  await tester.pumpAndSettle();
+  final Finder linkButton = find.descendant(
+    of: find.byType(AccountLinkingSheet),
+    matching: find.byType(BrandedSocialButton),
+  );
+  await tester.ensureVisible(linkButton);
+  await tester.tap(linkButton);
   await tester.pumpAndSettle();
 }
 
@@ -848,6 +888,55 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('EmailLoginStub'), findsOneWidget);
+      expect(
+        recorder.events,
+        equals(const <AppLoginEvent>[
+          _screenOpened,
+          _googlePressed,
+          _googleAccountExists,
+        ]),
+      );
+    });
+  });
+
+  group('계정 연결 재인증 경로 이벤트', () {
+    testWidgets('T-34-SCREEN-16: push 로 연 화면 위 계정 연결 시트의 재인증 필요 경로는 '
+        '화면 열림과 화면 닫힘을 잇달아 한 번씩 보낸다', (tester) async {
+      final recorder = LoginEventRecorder();
+      await pumpScreenEventsHarness(
+        tester,
+        onLoginEvent: recorder.record,
+        repository: _createReauthConflictRepository(),
+      );
+      await pushLoginFromTrigger(tester);
+      await _tapReauthLinkButton(tester);
+
+      final List<AppLoginEvent> events = recorder.events;
+      expect(events.length, 5);
+      expect(events.sublist(0, 3), const <AppLoginEvent>[
+        _screenOpened,
+        _googlePressed,
+        _googleAccountExists,
+      ]);
+      expect(
+        events.sublist(3),
+        unorderedEquals(const <AppLoginEvent>[_screenOpened, _screenClosed]),
+      );
+    });
+
+    testWidgets('T-34-SCREEN-18: go 로 연 화면 위 계정 연결 시트의 재인증 필요 경로는 '
+        '화면이 그대로라 열림 · 닫힘을 더 보내지 않는다', (tester) async {
+      final recorder = LoginEventRecorder();
+      final GoRouter router = await pumpScreenEventsHarness(
+        tester,
+        onLoginEvent: recorder.record,
+        repository: _createReauthConflictRepository(),
+      );
+      router.go(AppRoutes.login);
+      await tester.pumpAndSettle();
+      expect(find.byType(LoginScreen), findsOneWidget);
+      await _tapReauthLinkButton(tester);
+
       expect(
         recorder.events,
         equals(const <AppLoginEvent>[
