@@ -24,7 +24,6 @@ import 'package:flutter_starter_kit/features/auth/presentation/_widgets/auth_req
 import 'package:flutter_starter_kit/features/auth/presentation/_widgets/branded_social_button.dart';
 import 'package:flutter_starter_kit/features/auth/presentation/_widgets/email_auth_cta.dart';
 import 'package:flutter_starter_kit/features/auth/presentation/_widgets/login_prompt_sheet.dart';
-import 'package:flutter_starter_kit/features/auth/presentation/_widgets/social_button.dart';
 import 'package:flutter_starter_kit/features/auth/presentation/app_login_event_slot.dart';
 import 'package:flutter_starter_kit/features/auth/presentation/login_screen.dart';
 import 'package:flutter_starter_kit/l10n/generated/app_localizations.dart';
@@ -33,71 +32,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:mocktail/mocktail.dart';
 
-/// [AuthRepository] mock.
-class _MockAuthRepository extends Mock implements AuthRepository {}
-
-/// [fb.FirebaseAuth] mock.
-class _MockFirebaseAuth extends Mock implements fb.FirebaseAuth {}
-
-/// [fb.User] mock.
-class _MockFirebaseUser extends Mock implements fb.User {}
-
-/// 넘어온 로그인 이벤트 입력을 순서대로 모으는 기록용 함수 묶음.
-class LoginEventRecorder {
-  /// 넘어온 입력 — 넘어온 순서다.
-  final List<AppLoginEventInput> inputs = <AppLoginEventInput>[];
-
-  /// 넘어온 이벤트 — 넘어온 순서다.
-  List<AppLoginEvent> get events =>
-      inputs.map((AppLoginEventInput input) => input.event).toList();
-
-  /// 시트 · 화면에 넣는 기록용 함수.
-  void record(AppLoginEventInput input) => inputs.add(input);
-}
-
-/// 소셜 수단 3개를 모두 취소(`null`)로 끝내는 기본 repository mock 을 만든다.
-AuthRepository createCancellingAuthRepository() {
-  final repository = _MockAuthRepository();
-  when(repository.signInWithGoogle).thenAnswer((_) async => null);
-  when(repository.signInWithApple).thenAnswer((_) async => null);
-  when(repository.signInWithFacebook).thenAnswer((_) async => null);
-  return repository;
-}
-
-/// `currentUser` 가 null 인 Firebase Auth mock 을 만든다.
-fb.FirebaseAuth createSignedOutFirebaseAuth() {
-  final auth = _MockFirebaseAuth();
-  when(() => auth.currentUser).thenReturn(null);
-  when(auth.authStateChanges).thenAnswer((_) => const Stream<fb.User?>.empty());
-  when(auth.userChanges).thenAnswer((_) => const Stream<fb.User?>.empty());
-  return auth;
-}
-
-/// 정식(익명 아님) Firebase 사용자 mock 을 만든다.
-fb.User createSignedInFirebaseUser() {
-  final user = _MockFirebaseUser();
-  when(() => user.isAnonymous).thenReturn(false);
-  when(() => user.uid).thenReturn('signed-in-uid');
-  return user;
-}
-
-/// 익명(게스트) Firebase 사용자 mock 을 만든다.
-fb.User createAnonymousFirebaseUser() {
-  final user = _MockFirebaseUser();
-  when(() => user.isAnonymous).thenReturn(true);
-  when(() => user.uid).thenReturn('guest-uid');
-  return user;
-}
-
-/// 성공 결과로 돌려줄 킷 사용자 값을 만든다.
-Result<User> createSignInSuccess() => Result<User>.success(
-  User(
-    uid: 'signed-in-uid',
-    email: 'signed-in@example.com',
-    emailVerified: true,
-    createdAt: DateTime.utc(2026),
-  ),
-);
+import '../../../helpers/login_event_harness.dart';
 
 /// 트리거 페이지 경로 — [AppRoutes.home] 이 `/` 라 트리거를 따로 둔다(그래야
 /// home 으로 가면 트리거 페이지와 그 위의 시트가 치워진다). 최상위 route
@@ -231,19 +166,6 @@ const AppLoginEvent _googleAccountExists = AppLoginEvent(
   failure: AppLoginFailure.accountExists,
 );
 
-/// [repository] 의 Google 로그인이 [firebaseAuth] 의 사용자를 정식으로 바꾸고
-/// 성공을 돌려주게 한다.
-void stubGoogleSuccess(
-  AuthRepository repository,
-  fb.FirebaseAuth firebaseAuth,
-) {
-  final fb.User signedInUser = createSignedInFirebaseUser();
-  when(repository.signInWithGoogle).thenAnswer((_) async {
-    when(() => firebaseAuth.currentUser).thenReturn(signedInUser);
-    return createSignInSuccess();
-  });
-}
-
 /// 시트 고정 헤더의 제목 finder — 끌어내림의 시작점이다(목록 스크롤 밖).
 Finder findSheetTitle() => find
     .descendant(
@@ -258,18 +180,12 @@ void expectSheetGoneAtHome() {
   expect(find.text('HomeStub'), findsOneWidget);
 }
 
-/// [providerId] 수단의 소셜 버튼 finder.
-Finder findSocialButton(String providerId) => find.byWidgetPredicate(
-  (Widget widget) =>
-      widget is SocialButton && widget.strategy.providerId == providerId,
-);
-
 void main() {
   group('로그인 시트 이벤트', () {
     testWidgets('T-34-SHEET-01: 시트를 열면 열림이, 소셜 수단을 누르면 그 수단의 누름이 '
         '넘어온 함수로 온다', (tester) async {
       final recorder = LoginEventRecorder();
-      final repository = _MockAuthRepository();
+      final repository = createCancellingAuthRepository();
       // 끝나지 않는 시도 — 끝남이 생기지 않아 누름까지만 본다.
       final pending = Completer<Result<User>?>();
       when(repository.signInWithGoogle).thenAnswer((_) => pending.future);

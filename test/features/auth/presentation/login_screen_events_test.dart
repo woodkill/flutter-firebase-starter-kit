@@ -34,87 +34,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:mocktail/mocktail.dart';
 
-/// [AuthRepository] mock.
-class _MockAuthRepository extends Mock implements AuthRepository {}
-
-/// [fb.FirebaseAuth] mock.
-class _MockFirebaseAuth extends Mock implements fb.FirebaseAuth {}
-
-/// [fb.User] mock.
-class _MockFirebaseUser extends Mock implements fb.User {}
-
-/// 넘어온 로그인 이벤트 입력을 순서대로 모으는 기록용 함수 묶음.
-class LoginEventRecorder {
-  /// 넘어온 입력 — 넘어온 순서다.
-  final List<AppLoginEventInput> inputs = <AppLoginEventInput>[];
-
-  /// 넘어온 이벤트 — 넘어온 순서다.
-  List<AppLoginEvent> get events =>
-      inputs.map((AppLoginEventInput input) => input.event).toList();
-
-  /// 화면에 넣는 기록용 함수.
-  void record(AppLoginEventInput input) => inputs.add(input);
-}
-
-/// 소셜 수단 3개를 모두 취소(`null`)로 끝내는 기본 repository mock 을 만든다.
-AuthRepository createCancellingAuthRepository() {
-  final repository = _MockAuthRepository();
-  when(repository.signInWithGoogle).thenAnswer((_) async => null);
-  when(repository.signInWithApple).thenAnswer((_) async => null);
-  when(repository.signInWithFacebook).thenAnswer((_) async => null);
-  when(
-    repository.reloadUser,
-  ).thenAnswer((_) async => const Result<void>.success(null));
-  return repository;
-}
-
-/// `currentUser` 가 null 인 Firebase Auth mock 을 만든다.
-fb.FirebaseAuth createSignedOutFirebaseAuth() {
-  final auth = _MockFirebaseAuth();
-  when(() => auth.currentUser).thenReturn(null);
-  when(auth.authStateChanges).thenAnswer((_) => const Stream<fb.User?>.empty());
-  when(auth.userChanges).thenAnswer((_) => const Stream<fb.User?>.empty());
-  return auth;
-}
-
-/// 정식(익명 아님) Firebase 사용자 mock 을 만든다.
-fb.User createSignedInFirebaseUser() {
-  final user = _MockFirebaseUser();
-  when(() => user.isAnonymous).thenReturn(false);
-  when(() => user.uid).thenReturn('signed-in-uid');
-  return user;
-}
-
-/// 익명(게스트) Firebase 사용자 mock 을 만든다.
-fb.User createAnonymousFirebaseUser() {
-  final user = _MockFirebaseUser();
-  when(() => user.isAnonymous).thenReturn(true);
-  when(() => user.uid).thenReturn('guest-uid');
-  return user;
-}
-
-/// 성공 결과로 돌려줄 킷 사용자 값을 만든다.
-Result<User> createSignInSuccess() => Result<User>.success(
-  User(
-    uid: 'signed-in-uid',
-    email: 'signed-in@example.com',
-    emailVerified: true,
-    createdAt: DateTime.utc(2026),
-  ),
-);
-
-/// [repository] 의 Google 로그인이 [firebaseAuth] 의 사용자를 정식으로 바꾸고
-/// 성공을 돌려주게 한다.
-void stubGoogleSuccess(
-  AuthRepository repository,
-  fb.FirebaseAuth firebaseAuth,
-) {
-  final fb.User signedInUser = createSignedInFirebaseUser();
-  when(repository.signInWithGoogle).thenAnswer((_) async {
-    when(() => firebaseAuth.currentUser).thenReturn(signedInUser);
-    return createSignInSuccess();
-  });
-}
+import '../../../helpers/login_event_harness.dart';
 
 /// 트리거 페이지 경로 — [AppRoutes.home] 이 `/` 라 트리거를 따로 둔다(그래야
 /// home 으로 가면 그 위의 `/login` 이 내려간다).
@@ -187,7 +107,8 @@ Future<GoRouter> pumpScreenEventsHarness(
     ProviderScope(
       overrides: [
         authRepositoryProvider.overrideWithValue(
-          repository ?? createCancellingAuthRepository(),
+          repository ??
+              createCancellingAuthRepository(shouldStubReloadUser: true),
         ),
         activeStrategiesProvider.overrideWithValue(strategies),
         firebaseAuthProvider.overrideWithValue(
@@ -215,12 +136,6 @@ Future<void> pushLoginFromTrigger(WidgetTester tester) async {
   await tester.pumpAndSettle();
   expect(find.byType(LoginScreen), findsOneWidget);
 }
-
-/// [providerId] 수단의 소셜 버튼 finder.
-Finder findSocialButton(String providerId) => find.byWidgetPredicate(
-  (Widget widget) =>
-      widget is SocialButton && widget.strategy.providerId == providerId,
-);
 
 /// 화면 열림.
 const AppLoginEvent _screenOpened = AppLoginEvent(
@@ -290,7 +205,9 @@ void main() {
     testWidgets('T-34-SCREEN-01: 일반 모드 화면이 열리면 열림이 오고, 소셜 성공 뒤 '
         'home 으로 가서 화면이 내려가도 닫힘은 오지 않는다', (tester) async {
       final recorder = LoginEventRecorder();
-      final repository = createCancellingAuthRepository();
+      final repository = createCancellingAuthRepository(
+        shouldStubReloadUser: true,
+      );
       final firebaseAuth = createSignedOutFirebaseAuth();
       stubGoogleSuccess(repository, firebaseAuth);
 
@@ -354,7 +271,9 @@ void main() {
     testWidgets('T-34-SCREEN-03: 시도가 너무 많으면 too_many_requests 실패 끝남이 '
         '오고 화면은 남는다', (tester) async {
       final recorder = LoginEventRecorder();
-      final repository = createCancellingAuthRepository();
+      final repository = createCancellingAuthRepository(
+        shouldStubReloadUser: true,
+      );
       when(
         repository.signInWithGoogle,
       ).thenAnswer((_) async => const Result<User>.failure(TooManyRequests()));
@@ -388,7 +307,9 @@ void main() {
     testWidgets('T-34-SCREEN-04: 기존 수단을 모르는 계정 충돌은 account_exists '
         '실패 끝남이고 넘어온 값에 이메일 · 원인이 없다', (tester) async {
       final recorder = LoginEventRecorder();
-      final repository = createCancellingAuthRepository();
+      final repository = createCancellingAuthRepository(
+        shouldStubReloadUser: true,
+      );
       when(repository.signInWithGoogle).thenAnswer(
         (_) async => const Result<User>.failure(
           AccountExistsWithDifferentCredential(
@@ -427,7 +348,9 @@ void main() {
     testWidgets('T-34-SCREEN-05: 기존 수단을 아는 계정 충돌도 account_exists '
         '실패 끝남이고 그 뒤 계정 연결 시트가 뜬다', (tester) async {
       final recorder = LoginEventRecorder();
-      final repository = createCancellingAuthRepository();
+      final repository = createCancellingAuthRepository(
+        shouldStubReloadUser: true,
+      );
       when(repository.signInWithGoogle).thenAnswer(
         (_) async => const Result<User>.failure(
           AccountExistsWithDifferentCredential(
@@ -581,7 +504,9 @@ void main() {
 
     testWidgets('T-34-SCREEN-10: 앱 함수가 동기로 던져도 소셜 성공 뒤 home 으로 '
         '간다', (tester) async {
-      final repository = createCancellingAuthRepository();
+      final repository = createCancellingAuthRepository(
+        shouldStubReloadUser: true,
+      );
       final firebaseAuth = createSignedOutFirebaseAuth();
       stubGoogleSuccess(repository, firebaseAuth);
 
@@ -603,7 +528,9 @@ void main() {
     testWidgets('T-34-SCREEN-11: 진행 중 정식 사용자가 되고 화면이 먼저 내려가면 '
         '성공 끝남이 한 번 오고 닫힘은 오지 않는다', (tester) async {
       final recorder = LoginEventRecorder();
-      final repository = createCancellingAuthRepository();
+      final repository = createCancellingAuthRepository(
+        shouldStubReloadUser: true,
+      );
       final firebaseAuth = createSignedOutFirebaseAuth();
       final pending = Completer<Result<User>?>();
       when(repository.signInWithGoogle).thenAnswer((_) => pending.future);
@@ -657,7 +584,9 @@ void main() {
     testWidgets('T-34-SCREEN-12: 진행 중 게스트로 뒤로 가 화면이 내려가면 닫힘만 '
         '오고, 그 뒤 시도가 끝나도 끝남은 오지 않는다', (tester) async {
       final recorder = LoginEventRecorder();
-      final repository = createCancellingAuthRepository();
+      final repository = createCancellingAuthRepository(
+        shouldStubReloadUser: true,
+      );
       final firebaseAuth = createSignedOutFirebaseAuth();
       final fb.User guest = createAnonymousFirebaseUser();
       when(() => firebaseAuth.currentUser).thenReturn(guest);
@@ -705,7 +634,9 @@ void main() {
     testWidgets('T-34-SCREEN-13: push 로 연 화면 위 계정 연결 시트의 이메일 경로는 '
         '화면 열림과 화면 닫힘을 잇달아 한 번씩 보낸다', (tester) async {
       final recorder = LoginEventRecorder();
-      final repository = createCancellingAuthRepository();
+      final repository = createCancellingAuthRepository(
+        shouldStubReloadUser: true,
+      );
       when(repository.signInWithGoogle).thenAnswer(
         (_) async => const Result<User>.failure(
           AccountExistsWithDifferentCredential(
