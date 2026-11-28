@@ -3413,6 +3413,88 @@ release 빌드에도 보이는 내 앱 설정(예: 거리 단위 · 기능 켜�
 
 되돌리기: 목록에서 그 행 항목을 지운다(킷 판처럼 빈 목록) — 약관 화면이 행이 없던 모양으로 돌아간다.
 
+### 로그인 시트 · 화면 이벤트 받기
+
+로그인 시트 · 로그인 화면에서 일어난 일(열림 · 누른 수단 · 끝난 방식 · 로그인 없이 닫힘)을 내 앱이 기록할 때 보는 절이다.
+- 킷은 이 일을 `lib/features/auth/presentation/app_login_events.dart` 의 `handleAppLoginEvent` 에 넘기고, 이 파일은 내 파일이다(킷 판은 빈 함수).
+- 킷은 이 일을 Analytics 에 기록하지 않는다 — 기록할지와 이벤트 이름은 이 함수 안에서 정한다.
+- 함수에 기록 코드를 넣으면 앱이 모으는 사용 통계 항목이 늘어나므로 개인정보처리방침의 수집 항목에 더한다.
+- 로그인 시트는 게스트가 보호 기능을 누르면 뜨는 시트이고, 로그인 화면은 `/login` 이다.
+
+받는 값(`input.event`)은 아래 표의 고정 문자열이다.
+- 이메일 · 이름 · 토큰 · 오류 원문은 실리지 않는다.
+- `cancelled` 는 킷이 오류 없이 끝낸 시도다 — 동의 화면에서 취소해도 수단에 따라 `failed` 로 올 수 있다.
+- 킷이 나중에 값(종류 · 묶음)을 더해도 내 함수는 그대로 컴파일된다 — 값을 가를 때는 `if` 와 그 밖 갈래로 쓴다.
+
+| 값 | 고정 문자열 | 언제 오는가 |
+|---|---|---|
+| `kind.value` | `opened` · `pressed` · `finished` · `closed` | 열림 · 수단 누름 · 그 수단의 시도가 끝남 · 로그인 없이 닫힘 |
+| `surface.value` | `login_sheet` · `login_screen` | 이벤트가 난 곳 — 모든 이벤트 |
+| `method?.slug` | `google` · `apple` · `facebook` · `email` · `kakao` · `naver` · `line` | `pressed` · `finished` — 켠 수단만 나온다 |
+| `outcome?.value` | `success` · `cancelled` · `failed` | `finished` |
+| `failure?.value` | `network` · `account_exists` · `too_many_requests` · `user_disabled` · `app_check_denied` · `credential_rejected` · `service_unavailable` · `other` | `finished` 가 `failed` 일 때 |
+
+1. **`app_login_events.dart` 의 함수를 기록 코드로 바꾼다.**
+   - `import 'app_login_event_slot.dart';` 바로 위에 아래 import 한 줄을 더한다.
+   - 킷 판 함수 줄 `void handleAppLoginEvent(AppLoginEventInput input) {}` 을 아래 함수로 바꾼다 — 성공은 GA4 추천 이벤트 `login`(파라미터 `method`)으로, 나머지는 예시 이름 `login_ui_<종류>` 로 남긴다.
+   - 이벤트 · 파라미터 이름은 내가 정한다 — 영문자로 시작하고 영숫자와 `_` 로 40자 안이며, `firebase_` · `google_` · `ga_` 로 시작하지 않는다.
+
+   ```dart
+   import '../../../core/analytics/analytics_service.dart';
+   ```
+
+   ```dart
+   Future<void> handleAppLoginEvent(AppLoginEventInput input) async {
+     final event = input.event;
+     final analytics = input.read(analyticsServiceProvider);
+     final method = event.method;
+     if (event.kind == AppLoginEventKind.finished &&
+         event.outcome == AppLoginOutcome.success &&
+         method != null) {
+       await analytics.logEvent(
+         'login',
+         parameters: <String, Object>{'method': method.slug},
+       );
+       return;
+     }
+     final outcome = event.outcome;
+     final failure = event.failure;
+     await analytics.logEvent(
+       'login_ui_${event.kind.value}',
+       parameters: <String, Object>{
+         'source': event.surface.value,
+         if (method != null) 'method': method.slug,
+         if (outcome != null) 'outcome': outcome.value,
+         if (failure != null) 'failure': failure.value,
+       },
+     );
+   }
+   ```
+
+2. **분석 · 시험을 돌리고 DebugView 로 확인한다.**
+   - 로그인 시트 · 화면을 직접 그리는 킷 시험은 이 함수 대신 빈 함수를 넘겨 그리므로 함수를 바꿔도 그대로 통과한다.
+
+   ```bash
+   fvm dart analyze
+   fvm flutter test
+   ```
+
+   - [Crashlytics · Analytics](#crashlytics--analytics) 의 DebugView 를 켠 기기에서 게스트로 홈 화면의 로그인 버튼을 눌러 로그인 화면을 열면 `login_ui_opened` 가 나타난다.
+
+알아 둘 동작:
+- `/login` 화면은 킷이 이미 화면 기록(`screen_view` · 화면 이름 `login`)으로 남기고, 로그인 시트는 화면 기록이 없다.
+- 이메일은 「이메일로 계속」 과 로그인 화면의 가입 링크를 누른 일(`pressed` · `email`)까지만 알린다 — 그 뒤 로그인했는지는 인증 상태(게스트 → 정식)로 본다.
+- 다른 수단으로 가입된 계정이면 누른 수단의 끝남이 `failed` · `account_exists` 로 오고, 계정 연결 시트에서 이어서 로그인했는지는 인증 상태로 본다.
+- 계정 연결 시트에서 이메일 로그인으로 넘어가면 로그인 시트의 `closed` 와 로그인 화면의 `opened` 가 잇달아 온다(순서는 정해져 있지 않다) — 「로그인 화면으로 넘어감」 은 이 짝으로 가른다.
+- 진행 중에 시트 · 화면이 사라질 때 이미 정식 사용자면 그 수단의 `finished`(`success`)가 오고, 아니면 `closed` 만 온다 — 그 뒤에 로그인이 끝났는지는 인증 상태로 본다.
+- 재인증(설정에서 탈퇴 · 계정 연결 전에 하는 본인 확인)은 알리지 않는다.
+- Analytics 수집을 끄면(`FirebaseAnalytics.instance.setAnalyticsCollectionEnabled(false)`) 다시 켤 때까지 수집이 멈추고, 이 함수가 남기는 기록도 그 설정을 따른다.
+- 함수 안에서는 기록만 한다 — 화면 이동 · 대화상자 · 시트를 띄우지 않는다.
+- 함수 안에서 만든 Future 는 `await` 하거나 돌려준다 — 떼어 낸 Future 의 오류는 앱 오류 보고에 치명 오류로 올라간다.
+- 함수가 오류를 던지거나 오래 걸려도 로그인 흐름 · 시트 닫힘 · 화면 이동은 그대로다 — 킷은 함수를 기다리지 않는다.
+
+되돌리기: 함수를 킷 판 줄 `void handleAppLoginEvent(AppLoginEventInput input) {}` 로 되돌리고 더한 import 를 지운다 — 기록이 멈춘다.
+
 ### 바꿀 수 있는 지점
 
 | 바꾸고 싶은 것 | 고칠 곳 |
@@ -3988,6 +4070,7 @@ adb shell setprop debug.firebase.analytics.app .none.
 패키지 이름을 바꿨으면 `com.slimpumpkin.flutter_starter_kit` 자리에 내 패키지 이름을 쓴다(dev flavor 는 끝에 `.dev`).
 - iOS 는 Xcode → Product → Scheme → Edit Scheme → Run → Arguments 의 Arguments Passed On Launch 에 `-FIRDebugEnabled` 를 더한다.
 - 켠 뒤 Dev Tools 의 「Analytics 이벤트 전송」 을 누르면 왼쪽 메뉴 「애널리틱스」 → 「DebugView」 에 이벤트 `dev_tools_test_event` 가 나타난다.
+- 로그인 시트 · 화면의 열림 · 누른 수단 · 끝난 방식을 기록하려면 [로그인 시트 · 화면 이벤트 받기](#로그인-시트--화면-이벤트-받기) 를 본다.
 
 **출시 빌드:** release 빌드의 크래시 위치를 읽는 기호 파일은 [크래시 기호 올리기](#크래시-기호-올리기) 에 있다 — iOS dSYM 은 빌드가 올린다.
 
