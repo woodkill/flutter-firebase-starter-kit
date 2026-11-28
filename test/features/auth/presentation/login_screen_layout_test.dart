@@ -21,6 +21,7 @@ import 'package:flutter_starter_kit/features/auth/presentation/_widgets/or_divid
 import 'package:flutter_starter_kit/features/auth/presentation/_widgets/password_field.dart';
 import 'package:flutter_starter_kit/features/auth/presentation/_widgets/social_button.dart';
 import 'package:flutter_starter_kit/features/auth/presentation/_widgets/social_sign_in_section.dart';
+import 'package:flutter_starter_kit/features/auth/presentation/app_login_event_slot.dart';
 import 'package:flutter_starter_kit/features/auth/presentation/login_screen.dart';
 import 'package:flutter_starter_kit/l10n/generated/app_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -87,7 +88,10 @@ Future<void> pumpWrapper(
   final router = GoRouter(
     initialLocation: AppRoutes.login,
     routes: [
-      GoRoute(path: AppRoutes.login, builder: (_, _) => const LoginScreen()),
+      GoRoute(
+        path: AppRoutes.login,
+        builder: (_, _) => const LoginScreen(onLoginEvent: _ignoreLoginEvent),
+      ),
       GoRoute(
         path: AppRoutes.emailLogin,
         builder: (_, state) {
@@ -118,6 +122,10 @@ Future<void> pumpWrapper(
     ),
   );
 }
+
+/// 킷 하네스의 로그인 이벤트 함수 — 아무것도 하지 않는다(사용자 파일의 함수가
+/// 킷 시험에 섞이지 않게 한다).
+void _ignoreLoginEvent(AppLoginEventInput input) {}
 
 void main() {
   group('LoginScreen chooser 레이아웃 회귀 가드 (Phase 16.1 SC 1/2)', () {

@@ -22,6 +22,7 @@ import 'package:flutter_starter_kit/core/router/app_routes.dart';
 import 'package:flutter_starter_kit/core/theme/app_theme.dart';
 import 'package:flutter_starter_kit/features/auth/data/auth_repository.dart';
 import 'package:flutter_starter_kit/features/auth/presentation/_widgets/auth_scaffold.dart';
+import 'package:flutter_starter_kit/features/auth/presentation/app_login_event_slot.dart';
 import 'package:flutter_starter_kit/features/auth/presentation/login_screen.dart';
 import 'package:flutter_starter_kit/l10n/generated/app_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -64,7 +65,8 @@ Future<GoRouter> _pumpRouter(
       ),
       GoRoute(
         path: AppRoutes.login,
-        builder: (context, state) => const LoginScreen(),
+        builder: (context, state) =>
+            const LoginScreen(onLoginEvent: _ignoreLoginEvent),
       ),
     ],
   );
@@ -114,6 +116,10 @@ Future<void> _goLocation(
   router.go(location);
   await tester.pumpAndSettle();
 }
+
+/// 킷 하네스의 로그인 이벤트 함수 — 아무것도 하지 않는다(사용자 파일의 함수가
+/// 킷 시험에 섞이지 않게 한다).
+void _ignoreLoginEvent(AppLoginEventInput input) {}
 
 void main() {
   group('로그인 화면 뒤로가기 표시 규칙 — R_EXTRA_G2_IOS_BACK_NAV (260916-woe)', () {

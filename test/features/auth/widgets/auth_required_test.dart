@@ -11,6 +11,7 @@ import 'package:flutter_starter_kit/core/theme/app_theme.dart';
 import 'package:flutter_starter_kit/features/auth/data/auth_repository.dart';
 import 'package:flutter_starter_kit/features/auth/presentation/_widgets/auth_required.dart';
 import 'package:flutter_starter_kit/features/auth/presentation/_widgets/login_prompt_sheet.dart';
+import 'package:flutter_starter_kit/features/auth/presentation/app_login_event_slot.dart';
 import 'package:flutter_starter_kit/l10n/generated/app_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
@@ -56,6 +57,7 @@ Future<void> pumpAuthRequired(
           body: Center(
             child: AuthRequired(
               onAuthenticated: onAuthenticated,
+              onLoginEvent: _ignoreLoginEvent,
               child: const ElevatedButton(
                 onPressed: null,
                 child: Text('Protected'),
@@ -90,6 +92,10 @@ Future<void> pumpAuthRequired(
   );
   await tester.pumpAndSettle();
 }
+
+/// 킷 하네스의 로그인 이벤트 함수 — 아무것도 하지 않는다(사용자 파일의 함수가
+/// 킷 시험에 섞이지 않게 한다).
+void _ignoreLoginEvent(AppLoginEventInput input) {}
 
 void main() {
   group('AuthRequired (Phase 10 D-12)', () {

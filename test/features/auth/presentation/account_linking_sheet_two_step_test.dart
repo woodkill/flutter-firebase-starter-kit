@@ -46,6 +46,7 @@ import 'package:flutter_starter_kit/features/auth/domain/user.dart';
 import 'package:flutter_starter_kit/features/auth/presentation/_widgets/account_linking_sheet.dart';
 import 'package:flutter_starter_kit/features/auth/presentation/_widgets/auth_in_progress_overlay.dart';
 import 'package:flutter_starter_kit/features/auth/presentation/_widgets/branded_social_button.dart';
+import 'package:flutter_starter_kit/features/auth/presentation/app_login_event_slot.dart';
 import 'package:flutter_starter_kit/features/auth/presentation/email_login_screen.dart';
 import 'package:flutter_starter_kit/features/auth/presentation/login_screen.dart';
 import 'package:flutter_starter_kit/l10n/generated/app_localizations.dart';
@@ -58,6 +59,10 @@ class _MockAuthRepository extends Mock implements AuthRepository {}
 /// client-side `account-exists-with-different-credential` 이 보존하는 native
 /// pending credential 대역 (경로 A 진입 조건).
 const Object _kPendingCredential = Object();
+
+/// 킷 하네스의 로그인 이벤트 함수 — 아무것도 하지 않는다(사용자 파일의 함수가
+/// 킷 시험에 섞이지 않게 한다).
+void _ignoreLoginEvent(AppLoginEventInput input) {}
 
 void main() {
   late _MockAuthRepository mockRepo;
@@ -111,7 +116,8 @@ void main() {
       routes: [
         GoRoute(
           path: AppRoutes.login,
-          builder: (context, state) => const LoginScreen(),
+          builder: (context, state) =>
+              const LoginScreen(onLoginEvent: _ignoreLoginEvent),
         ),
         GoRoute(
           path: AppRoutes.emailLogin,

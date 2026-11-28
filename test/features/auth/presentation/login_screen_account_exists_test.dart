@@ -12,12 +12,17 @@ import 'package:flutter_starter_kit/features/auth/presentation/_widgets/email_fi
 import 'package:flutter_starter_kit/features/auth/presentation/_widgets/form_error_banner.dart';
 import 'package:flutter_starter_kit/features/auth/presentation/_widgets/social_button.dart';
 import 'package:flutter_starter_kit/features/auth/presentation/_widgets/social_sign_in_section.dart';
+import 'package:flutter_starter_kit/features/auth/presentation/app_login_event_slot.dart';
 import 'package:flutter_starter_kit/features/auth/presentation/login_screen.dart';
 import 'package:flutter_starter_kit/l10n/generated/app_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
 
 class _MockAuthRepository extends Mock implements AuthRepository {}
+
+/// 킷 하네스의 로그인 이벤트 함수 — 아무것도 하지 않는다(사용자 파일의 함수가
+/// 킷 시험에 섞이지 않게 한다).
+void _ignoreLoginEvent(AppLoginEventInput input) {}
 
 void main() {
   late _MockAuthRepository mockRepo;
@@ -62,7 +67,7 @@ void main() {
             locale: const Locale('en'),
             localizationsDelegates: AppLocalizations.localizationsDelegates,
             supportedLocales: AppLocalizations.supportedLocales,
-            home: const LoginScreen(),
+            home: const LoginScreen(onLoginEvent: _ignoreLoginEvent),
           ),
         ),
       );

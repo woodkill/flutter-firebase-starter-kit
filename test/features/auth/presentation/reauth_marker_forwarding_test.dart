@@ -31,6 +31,7 @@ import 'package:flutter_starter_kit/core/theme/app_theme.dart';
 import 'package:flutter_starter_kit/features/auth/data/auth_repository.dart';
 import 'package:flutter_starter_kit/features/auth/domain/user.dart';
 import 'package:flutter_starter_kit/features/auth/presentation/_widgets/email_auth_cta.dart';
+import 'package:flutter_starter_kit/features/auth/presentation/app_login_event_slot.dart';
 import 'package:flutter_starter_kit/features/auth/presentation/email_login_screen.dart';
 import 'package:flutter_starter_kit/features/auth/presentation/login_screen.dart';
 import 'package:flutter_starter_kit/l10n/generated/app_localizations.dart';
@@ -71,8 +72,10 @@ Future<GoRouter> _pumpRouter(WidgetTester tester) async {
       // production app_router 와 같은 builder — 표시가 화면 모드를 정한다.
       GoRoute(
         path: AppRoutes.login,
-        builder: (context, state) =>
-            LoginScreen(isReauth: AppRoutes.hasReauthMarker(state.uri)),
+        builder: (context, state) => LoginScreen(
+          isReauth: AppRoutes.hasReauthMarker(state.uri),
+          onLoginEvent: _ignoreLoginEvent,
+        ),
       ),
       GoRoute(
         path: AppRoutes.emailLogin,
@@ -152,6 +155,10 @@ Future<void> _tapVisible(WidgetTester tester, Finder finder) async {
 /// 현재 화면 위의 en 번역을 얻는다.
 AppLocalizations _readL10n(WidgetTester tester, Type screenType) =>
     AppLocalizations.of(tester.element(find.byType(screenType)));
+
+/// 킷 하네스의 로그인 이벤트 함수 — 아무것도 하지 않는다(사용자 파일의 함수가
+/// 킷 시험에 섞이지 않게 한다).
+void _ignoreLoginEvent(AppLoginEventInput input) {}
 
 void main() {
   group('로그인 흐름 재인증 표시 전달 — R_EXTRA_G3_REAUTH_LOGIN_BOUNCE (260916-p8d)', () {

@@ -42,6 +42,7 @@ import 'package:flutter_starter_kit/features/auth/data/auth_repository.dart';
 import 'package:flutter_starter_kit/features/auth/domain/user.dart';
 import 'package:flutter_starter_kit/features/auth/presentation/_widgets/login_prompt_sheet.dart';
 import 'package:flutter_starter_kit/features/auth/presentation/_widgets/social_button.dart';
+import 'package:flutter_starter_kit/features/auth/presentation/app_login_event_slot.dart';
 import 'package:flutter_starter_kit/features/auth/presentation/email_login_screen.dart';
 import 'package:flutter_starter_kit/features/auth/presentation/email_signup_screen.dart';
 import 'package:flutter_starter_kit/features/auth/presentation/login_screen.dart';
@@ -309,7 +310,12 @@ Future<void> _pumpSurface(
         ).push(MaterialPageRoute<void>(builder: (_) => surface!)),
       );
     case _Entry.sheet:
-      unawaited(showLoginPromptSheet(tester.element(find.byType(Scaffold))));
+      unawaited(
+        showLoginPromptSheet(
+          tester.element(find.byType(Scaffold)),
+          onLoginEvent: _ignoreLoginEvent,
+        ),
+      );
   }
   await _settleAssets(tester);
 }
@@ -331,6 +337,10 @@ Future<void> _expectSurfaceGolden(WidgetTester tester, String fileName) async {
   );
 }
 
+/// 킷 하네스의 로그인 이벤트 함수 — 아무것도 하지 않는다(사용자 파일의 함수가
+/// 킷 시험에 섞이지 않게 한다).
+void _ignoreLoginEvent(AppLoginEventInput input) {}
+
 void main() {
   setUpAll(_loadGoldenFonts);
 
@@ -343,7 +353,7 @@ void main() {
           tester,
           brightness: brightness,
           entry: _Entry.home,
-          surface: const LoginScreen(),
+          surface: const LoginScreen(onLoginEvent: _ignoreLoginEvent),
         );
         await _expectSurfaceGolden(tester, 'login_screen_$mode.png');
       });
@@ -355,7 +365,7 @@ void main() {
           tester,
           brightness: brightness,
           entry: _Entry.pushed,
-          surface: const LoginScreen(),
+          surface: const LoginScreen(onLoginEvent: _ignoreLoginEvent),
         );
         await _expectSurfaceGolden(tester, 'login_screen_pushed_$mode.png');
       });
@@ -402,7 +412,7 @@ void main() {
           tester,
           brightness: brightness,
           entry: _Entry.home,
-          surface: const LoginScreen(),
+          surface: const LoginScreen(onLoginEvent: _ignoreLoginEvent),
           strategies: const <AuthStrategy>[],
         );
         await _expectSurfaceGolden(tester, 'login_screen_no_social_$mode.png');
@@ -438,7 +448,10 @@ void main() {
           tester,
           brightness: brightness,
           entry: _Entry.pushed,
-          surface: const LoginScreen(isReauth: true),
+          surface: const LoginScreen(
+            isReauth: true,
+            onLoginEvent: _ignoreLoginEvent,
+          ),
           user: naverUser,
         );
         await _expectSurfaceGolden(tester, 'reauth_login_naver_only_$mode.png');
@@ -449,7 +462,10 @@ void main() {
           tester,
           brightness: brightness,
           entry: _Entry.pushed,
-          surface: const LoginScreen(isReauth: true),
+          surface: const LoginScreen(
+            isReauth: true,
+            onLoginEvent: _ignoreLoginEvent,
+          ),
           user: multiUser,
         );
         await _expectSurfaceGolden(tester, 'reauth_login_multi_$mode.png');
@@ -464,7 +480,10 @@ void main() {
           tester,
           brightness: brightness,
           entry: _Entry.pushed,
-          surface: const LoginScreen(isReauth: true),
+          surface: const LoginScreen(
+            isReauth: true,
+            onLoginEvent: _ignoreLoginEvent,
+          ),
           user: multiUser,
           repository: repository,
         );
@@ -512,7 +531,10 @@ void main() {
         unawaited(
           Navigator.of(tester.element(find.byType(AccountScreen))).push(
             MaterialPageRoute<void>(
-              builder: (_) => const LoginScreen(isReauth: true),
+              builder: (_) => const LoginScreen(
+                isReauth: true,
+                onLoginEvent: _ignoreLoginEvent,
+              ),
             ),
           ),
         );

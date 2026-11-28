@@ -42,6 +42,7 @@ import 'package:flutter_starter_kit/features/auth/domain/user.dart';
 import 'package:flutter_starter_kit/features/auth/presentation/_widgets/email_auth_cta.dart';
 import 'package:flutter_starter_kit/features/auth/presentation/_widgets/or_divider.dart';
 import 'package:flutter_starter_kit/features/auth/presentation/_widgets/social_button.dart';
+import 'package:flutter_starter_kit/features/auth/presentation/app_login_event_slot.dart';
 import 'package:flutter_starter_kit/features/auth/presentation/email_login_screen.dart';
 import 'package:flutter_starter_kit/features/auth/presentation/login_screen.dart';
 import 'package:flutter_starter_kit/l10n/generated/app_localizations.dart';
@@ -150,8 +151,10 @@ Future<GoRouter> _pumpReauthFlow(
       ),
       GoRoute(
         path: AppRoutes.login,
-        builder: (context, state) =>
-            LoginScreen(isReauth: AppRoutes.hasReauthMarker(state.uri)),
+        builder: (context, state) => LoginScreen(
+          isReauth: AppRoutes.hasReauthMarker(state.uri),
+          onLoginEvent: _ignoreLoginEvent,
+        ),
       ),
       GoRoute(
         path: AppRoutes.emailLogin,
@@ -222,6 +225,10 @@ Future<void> _tapVisible(WidgetTester tester, Finder finder) async {
   await tester.tap(finder);
   await tester.pumpAndSettle();
 }
+
+/// 킷 하네스의 로그인 이벤트 함수 — 아무것도 하지 않는다(사용자 파일의 함수가
+/// 킷 시험에 섞이지 않게 한다).
+void _ignoreLoginEvent(AppLoginEventInput input) {}
 
 void main() {
   late _MockAuthRepository repo;
