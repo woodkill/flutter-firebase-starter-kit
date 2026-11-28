@@ -902,5 +902,55 @@ void main() {
         _googleSucceeded,
       ]);
     });
+
+    testWidgets('T-34-SHEET-20: 게스트가 소셜 수단과 「이메일로 계속」 을 한 프레임에 '
+        '누르고 시도가 끝나지 않으면 성공도 닫힘도 오지 않는다', (tester) async {
+      final recorder = LoginEventRecorder();
+      final repository = createCancellingAuthRepository();
+      final firebaseAuth = createSignedOutFirebaseAuth();
+      final fb.User guest = createAnonymousFirebaseUser();
+      when(() => firebaseAuth.currentUser).thenReturn(guest);
+      final pending = Completer<Result<User>?>();
+      when(repository.signInWithGoogle).thenAnswer((_) => pending.future);
+
+      await pumpSheetEventsHarness(
+        tester,
+        onLoginEvent: recorder.record,
+        repository: repository,
+        firebaseAuth: firebaseAuth,
+        isFirebaseInitialized: true,
+      );
+      await tester.tap(find.text('Trigger'));
+      await tester.pumpAndSettle();
+      // 소셜 누름 뒤 첫 rebuild 전이라 「이메일로 계속」 이 아직 눌린다.
+      await tester.tap(findSocialButton(kProviderIdGoogle));
+      await tester.tap(find.byType(EmailAuthCta), warnIfMissed: false);
+      await tester.pumpAndSettle();
+
+      expect(find.byType(LoginPromptSheet), findsNothing);
+      expect(find.text('EmailLoginStub'), findsOneWidget);
+      expect(recorder.events, const <AppLoginEvent>[
+        _sheetOpened,
+        _googlePressed,
+        AppLoginEvent(
+          kind: AppLoginEventKind.pressed,
+          surface: AppLoginSurface.loginSheet,
+          method: AccountProvider.email,
+        ),
+      ]);
+
+      pending.complete(createSignInSuccess());
+      await tester.pumpAndSettle();
+
+      expect(recorder.events, const <AppLoginEvent>[
+        _sheetOpened,
+        _googlePressed,
+        AppLoginEvent(
+          kind: AppLoginEventKind.pressed,
+          surface: AppLoginSurface.loginSheet,
+          method: AccountProvider.email,
+        ),
+      ]);
+    });
   });
 }

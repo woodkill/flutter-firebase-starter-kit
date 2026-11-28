@@ -181,14 +181,15 @@ class _LoginPromptSheetState extends ConsumerState<LoginPromptSheet> {
 
   /// 시트가 완전히 사라질 때 로그인 이벤트를 한 번 판정한다.
   ///
-  /// 이 시트가 본 성공 · 「이메일로 계속」 으로 떠남 · 정식 사용자 판정
-  /// ([readLoginSignedIn]) 중 하나면 끝남이 남은 수단마다 성공을 보내고,
-  /// 아니면 로그인 없이 닫힘 하나를 보낸다 — 닫힘과 성공이 함께 오지 않는다.
+  /// 이 시트가 본 성공 · 정식 사용자 판정([readLoginSignedIn]) 중 하나면 끝남이
+  /// 남은 수단마다 성공을 보내고, 아니면 「이메일로 계속」 으로 떠난 경우를
+  /// 빼고 로그인 없이 닫힘 하나를 보낸다 — 닫힘과 성공이 함께 오지 않는다.
+  /// 「이메일로 계속」 으로 떠난 게스트에게는 성공도 닫힘도 보내지 않는다.
   @override
   void dispose() {
     final ProviderContainer? container = _container;
     if (container != null) {
-      if (_sawSuccess || _leftForEmail || readLoginSignedIn(container)) {
+      if (_sawSuccess || readLoginSignedIn(container)) {
         for (final AccountProvider method in _pendingMethods) {
           _emit(
             AppLoginEvent(
@@ -199,7 +200,7 @@ class _LoginPromptSheetState extends ConsumerState<LoginPromptSheet> {
             ),
           );
         }
-      } else {
+      } else if (!_leftForEmail) {
         _emit(
           const AppLoginEvent(
             kind: AppLoginEventKind.closed,
