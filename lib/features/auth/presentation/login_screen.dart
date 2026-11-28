@@ -17,6 +17,7 @@ import '../../../core/theme/theme_extensions.dart';
 import '../../../shared/widgets/keep_hangul_words_text.dart';
 import '../data/auth_repository.dart'
     show authRepositoryProvider, currentUserProvider;
+import '_helpers/app_login_event_dispatch.dart';
 import '_helpers/social_provider_resolver.dart';
 import '_widgets/account_linking_sheet.dart';
 import '_widgets/auth_in_progress_overlay.dart';
@@ -24,6 +25,8 @@ import '_widgets/auth_scaffold.dart';
 import '_widgets/email_auth_cta.dart';
 import '_widgets/form_error_banner.dart';
 import '_widgets/social_sign_in_section.dart';
+import 'app_login_event_slot.dart';
+import 'app_login_events.dart';
 import 'login_notifier.dart';
 import 'reauth_notifier.dart';
 
@@ -51,10 +54,17 @@ import 'reauth_notifier.dart';
 /// 를 호출하며, 가입 링크는 없고, 성공 시 설정으로 돌아가 SnackBar 를 띄운다.
 class LoginScreen extends ConsumerStatefulWidget {
   /// [LoginScreen] 을 생성한다.
-  const LoginScreen({this.isReauth = false, super.key});
+  const LoginScreen({this.isReauth = false, this.onLoginEvent, super.key});
 
   /// 재인증 모드 여부 — 라우터가 `/login?reauth=1` 표시로 결정한다.
   final bool isReauth;
+
+  /// 화면에서 난 일을 받는 함수 — null 이면 사용자 파일의
+  /// [handleAppLoginEvent] 다.
+  ///
+  /// 라우터는 넘기지 않는다(사용자 함수). 화면을 직접 그리는 킷 시험은 빈
+  /// 함수를 넣는다. 재인증 모드에서는 아무것도 보내지 않는다.
+  final AppLoginEventHandler? onLoginEvent;
 
   @override
   ConsumerState<LoginScreen> createState() => _LoginScreenState();
@@ -63,6 +73,40 @@ class LoginScreen extends ConsumerStatefulWidget {
 class _LoginScreenState extends ConsumerState<LoginScreen> {
   /// 소셜 로그인 에러를 소셜 버튼 영역에 표시하기 위한 상태.
   AppException? _socialError;
+
+  /// 로그인 이벤트 입력의 읽기 함수에 쓰는 container — 일반 모드에서만 잡는다
+  /// (재인증 모드는 null 이라 아무것도 보내지 않는다).
+  ProviderContainer? _container;
+
+  /// 일반 모드면 container 를 잡고 화면 열림을 앱 함수에 넘긴다.
+  ///
+  /// 재인증 모드는 로그인이 아니라 본인 확인이라 보내지 않는다.
+  @override
+  void initState() {
+    super.initState();
+    if (widget.isReauth) return;
+    _container = ProviderScope.containerOf(context, listen: false);
+    _emit(
+      const AppLoginEvent(
+        kind: AppLoginEventKind.opened,
+        surface: AppLoginSurface.loginScreen,
+      ),
+    );
+  }
+
+  /// 화면에서 난 일 [event] 를 앱 로그인 이벤트 함수에 넘긴다.
+  ///
+  /// 앱 함수가 실패해도 화면 동작은 그대로다(킷 내부 가드가 오류를 멈춘다).
+  void _emit(AppLoginEvent event) {
+    final ProviderContainer? container = _container;
+    if (container == null) return;
+    final AppLoginEventHandler handleLoginEvent =
+        widget.onLoginEvent ?? handleAppLoginEvent;
+    dispatchAppLoginEvent(
+      handleLoginEvent,
+      AppLoginEventInput(event: event, read: container.read),
+    );
+  }
 
   /// account-exists 충돌 시 [AccountLinkingSheet] 를 노출한다 (Phase 16 16-08
   /// native arm + 16-19 2단계 reactive 플로우).
@@ -136,6 +180,19 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
         // Kakao 가 실패했다고 오해했다. 이메일 폼 화면들은 제출 시작 시
         // `_emailError = null` 로 반드시 비우므로 그 규약에 일치시킨다.
         if (next is AsyncLoading) {
+          // 진행이 시작되면 그 수단의 누름을 앱 함수에 넘긴다.
+          final AccountProvider? method = AccountProvider.tryParse(
+            strategy.providerId,
+          );
+          if (method != null) {
+            _emit(
+              AppLoginEvent(
+                kind: AppLoginEventKind.pressed,
+                surface: AppLoginSurface.loginScreen,
+                method: method,
+              ),
+            );
+          }
           if (mounted && _socialError != null) {
             setState(() => _socialError = null);
           }

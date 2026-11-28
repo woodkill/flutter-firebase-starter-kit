@@ -6,6 +6,7 @@ import 'package:gap/gap.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../../core/auth/auth_strategies_registry.dart';
+import '../../../../core/auth/provider_id.dart';
 import '../../../../core/error/app_exception.dart';
 import '../../../../core/l10n/l10n_extensions.dart';
 import '../../../../core/providers/firebase_providers.dart'
@@ -13,7 +14,10 @@ import '../../../../core/providers/firebase_providers.dart'
 import '../../../../core/router/app_routes.dart';
 import '../../../../core/theme/theme_extensions.dart';
 import '../../../../shared/widgets/keep_hangul_words_text.dart';
+import '../_helpers/app_login_event_dispatch.dart';
 import '../_helpers/social_provider_resolver.dart';
+import '../app_login_event_slot.dart';
+import '../app_login_events.dart';
 import 'account_linking_sheet.dart';
 import 'auth_in_progress_overlay.dart';
 import 'email_auth_cta.dart';
@@ -32,15 +36,40 @@ const double _kLoginPromptMaxHeightFactor = 0.9;
 /// 최대 높이는 화면 높이에 [_kLoginPromptMaxHeightFactor] 를 곱한 값이다.
 /// 이는 상한일 뿐이며, 콘텐츠가 작으면 sheet 는 그보다 낮은 콘텐츠 높이로
 /// 줄어든다.
-Future<void> showLoginPromptSheet(BuildContext context) {
-  return showModalBottomSheet<void>(
+///
+/// [onLoginEvent] 는 시트에서 난 일을 받는 함수다. null 이면 사용자 파일의
+/// [handleAppLoginEvent] 를 쓴다 — 시트를 직접 그리는 킷 시험은 빈 함수를
+/// 넣는다. 시트가 뜰 때 열림을 보낸다.
+Future<void> showLoginPromptSheet(
+  BuildContext context, {
+  AppLoginEventHandler? onLoginEvent,
+}) async {
+  // 형을 적은 지역 변수로 묶는다 — 사용자 파일 함수의 꼴이 typedef 와
+  // 어긋나면 이 줄에서 컴파일 오류가 난다.
+  final AppLoginEventHandler handleLoginEvent =
+      onLoginEvent ?? handleAppLoginEvent;
+  final ProviderContainer container = ProviderScope.containerOf(
+    context,
+    listen: false,
+  );
+  void emit(AppLoginEvent event) => dispatchAppLoginEvent(
+    handleLoginEvent,
+    AppLoginEventInput(event: event, read: container.read),
+  );
+  emit(
+    const AppLoginEvent(
+      kind: AppLoginEventKind.opened,
+      surface: AppLoginSurface.loginSheet,
+    ),
+  );
+  await showModalBottomSheet<void>(
     context: context,
     isScrollControlled: true,
     constraints: BoxConstraints(
       maxHeight:
           MediaQuery.sizeOf(context).height * _kLoginPromptMaxHeightFactor,
     ),
-    builder: (_) => const LoginPromptSheet(),
+    builder: (_) => LoginPromptSheet(onLoginEvent: handleLoginEvent),
   );
 }
 
@@ -93,7 +122,11 @@ const double _minPinnedListHeight = 56;
 /// 세로 폰과 780x360 처럼 창이 충분하면 지금의 고정 배치 그대로다.
 class LoginPromptSheet extends ConsumerStatefulWidget {
   /// [LoginPromptSheet] 를 생성한다.
-  const LoginPromptSheet({super.key});
+  const LoginPromptSheet({this.onLoginEvent, super.key});
+
+  /// 시트에서 난 일을 받는 함수 — null 이면 사용자 파일의
+  /// [handleAppLoginEvent] 다(시트를 직접 만들 때도 같다).
+  final AppLoginEventHandler? onLoginEvent;
 
   @override
   ConsumerState<LoginPromptSheet> createState() => _LoginPromptSheetState();
@@ -111,6 +144,30 @@ class _LoginPromptSheetState extends ConsumerState<LoginPromptSheet> {
 
   /// 저높이 전체 스크롤 모드 여부 — 기본은 고정 헤더 · footer 배치.
   bool _isAllScroll = false;
+
+  /// 로그인 이벤트 입력의 읽기 함수에 쓰는 container — 시트가 닫힌 뒤에도
+  /// 앱 함수가 provider 를 읽을 수 있게 처음에 잡아 둔다.
+  ProviderContainer? _container;
+
+  @override
+  void initState() {
+    super.initState();
+    _container = ProviderScope.containerOf(context, listen: false);
+  }
+
+  /// 시트에서 난 일 [event] 를 앱 로그인 이벤트 함수에 넘긴다.
+  ///
+  /// 앱 함수가 실패해도 시트 동작은 그대로다(킷 내부 가드가 오류를 멈춘다).
+  void _emit(AppLoginEvent event) {
+    final ProviderContainer? container = _container;
+    if (container == null) return;
+    final AppLoginEventHandler handleLoginEvent =
+        widget.onLoginEvent ?? handleAppLoginEvent;
+    dispatchAppLoginEvent(
+      handleLoginEvent,
+      AppLoginEventInput(event: event, read: container.read),
+    );
+  }
 
   /// account-exists 충돌 시 계정 연결 시트를 본 sheet **위에** 노출한다
   /// (quick 260910-uff -- Surface A 의 동명 메서드 1:1 mirror).
@@ -164,6 +221,19 @@ class _LoginPromptSheetState extends ConsumerState<LoginPromptSheet> {
         // 배너를 비운다 (Surface A `login_screen` 과 동일 규약 — 두 surface
         // 의 소셜 에러 표시 계약은 대칭을 유지해야 한다).
         if (next is AsyncLoading) {
+          // 진행이 시작되면 그 수단의 누름을 앱 함수에 넘긴다.
+          final AccountProvider? method = AccountProvider.tryParse(
+            strategy.providerId,
+          );
+          if (method != null) {
+            _emit(
+              AppLoginEvent(
+                kind: AppLoginEventKind.pressed,
+                surface: AppLoginSurface.loginSheet,
+                method: method,
+              ),
+            );
+          }
           if (mounted && _socialError != null) {
             setState(() => _socialError = null);
           }

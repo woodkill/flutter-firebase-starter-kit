@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../core/providers/firebase_providers.dart';
+import '../app_login_event_slot.dart';
 import 'login_prompt_sheet.dart';
 
 /// 보호된 UI 요소를 감싸서 탭 시점에 isAnonymous 체크를 수행한다 (Phase 10 D-12).
@@ -33,6 +34,7 @@ class AuthRequired extends ConsumerWidget {
   const AuthRequired({
     required this.child,
     required this.onAuthenticated,
+    this.onLoginEvent,
     super.key,
   });
 
@@ -44,6 +46,10 @@ class AuthRequired extends ConsumerWidget {
   /// 미인증/익명 사용자의 탭에는 [LoginPromptSheet] 만 노출되며
   /// 본 콜백은 호출되지 않는다.
   final VoidCallback onAuthenticated;
+
+  /// 로그인 시트에 넘길 로그인 이벤트 함수 — null 이면 사용자 파일의 함수다
+  /// ([showLoginPromptSheet] 가 정한다).
+  final AppLoginEventHandler? onLoginEvent;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -68,7 +74,7 @@ class AuthRequired extends ConsumerWidget {
     }
     final user = ref.read(firebaseAuthProvider).currentUser;
     if (user == null || user.isAnonymous) {
-      await showLoginPromptSheet(context);
+      await showLoginPromptSheet(context, onLoginEvent: onLoginEvent);
       return;
     }
     onAuthenticated();
