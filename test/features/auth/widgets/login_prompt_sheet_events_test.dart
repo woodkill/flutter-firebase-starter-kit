@@ -910,5 +910,141 @@ void main() {
         _sheetClosed,
       ]);
     });
+
+    testWidgets('T-34-SHEET-22: 시트가 완전히 치워진 뒤에도 닫힘과 함께 온 읽기 함수가 '
+        '앱 provider 를 읽는다', (tester) async {
+      final recorder = LoginEventRecorder();
+      final firebaseAuth = createSignedOutFirebaseAuth();
+      final fb.User guest = createAnonymousFirebaseUser();
+      when(() => firebaseAuth.currentUser).thenReturn(guest);
+
+      await pumpSheetEventsHarness(
+        tester,
+        onLoginEvent: recorder.record,
+        firebaseAuth: firebaseAuth,
+        isFirebaseInitialized: true,
+      );
+      await tester.tap(find.text('Trigger'));
+      await tester.pumpAndSettle();
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+
+      expect(find.byType(LoginPromptSheet), findsNothing);
+      expect(recorder.events, const <AppLoginEvent>[
+        _sheetOpened,
+        _sheetClosed,
+      ]);
+      // 시트가 사라진 뒤에도 읽기는 던지지 않고 덮어 쓴 값을 돌려준다.
+      expect(recorder.inputs.last.read(isFirebaseInitializedProvider), isTrue);
+    });
+
+    testWidgets('T-34-SHEET-23: 실패로 시트가 남은 뒤 같은 수단을 다시 누르면 누름이 '
+        '다시 오고 취소 끝남으로 끝난다', (tester) async {
+      final recorder = LoginEventRecorder();
+      final repository = createCancellingAuthRepository();
+      var callCount = 0;
+      when(repository.signInWithGoogle).thenAnswer((_) async {
+        callCount++;
+        if (callCount == 1) {
+          return const Result<User>.failure(NoInternetConnection());
+        }
+        return null;
+      });
+
+      await pumpSheetEventsHarness(
+        tester,
+        onLoginEvent: recorder.record,
+        repository: repository,
+      );
+      await tester.tap(find.text('Trigger'));
+      await tester.pumpAndSettle();
+      await tester.tap(findSocialButton(kProviderIdGoogle));
+      await tester.pumpAndSettle();
+      await tester.tap(findSocialButton(kProviderIdGoogle));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(LoginPromptSheet), findsOneWidget);
+      expect(
+        recorder.events,
+        equals(const <AppLoginEvent>[
+          _sheetOpened,
+          _googlePressed,
+          AppLoginEvent(
+            kind: AppLoginEventKind.finished,
+            surface: AppLoginSurface.loginSheet,
+            method: AccountProvider.google,
+            outcome: AppLoginOutcome.failed,
+            failure: AppLoginFailure.network,
+          ),
+          _googlePressed,
+          AppLoginEvent(
+            kind: AppLoginEventKind.finished,
+            surface: AppLoginSurface.loginSheet,
+            method: AccountProvider.google,
+            outcome: AppLoginOutcome.cancelled,
+          ),
+        ]),
+      );
+    });
+
+    testWidgets('T-34-SHEET-24: 계정 연결 시트의 재인증 필요 경로는 화면 열림과 시트 '
+        '닫힘을 잇달아 한 번씩 보낸다', (tester) async {
+      registerFallbackValue(AccountProvider.google);
+      final recorder = LoginEventRecorder();
+      final repository = createCancellingAuthRepository();
+      when(repository.signInWithGoogle).thenAnswer(
+        (_) async => const Result<User>.failure(
+          AccountExistsWithDifferentCredential(
+            existingProvider: AccountProvider.google,
+            pendingCredential: _kPendingCredential,
+          ),
+        ),
+      );
+      when(
+        () => repository.linkPendingNativeCredential(
+          existingProvider: any(named: 'existingProvider'),
+          pendingCredential: any(named: 'pendingCredential'),
+        ),
+      ).thenAnswer(
+        (_) async =>
+            const Result<User>.failure(ReauthenticationRequiredException()),
+      );
+
+      await pumpSheetEventsHarness(
+        tester,
+        onLoginEvent: recorder.record,
+        repository: repository,
+        loginPage: LoginScreen(onLoginEvent: recorder.record),
+      );
+      await tester.tap(find.text('Trigger'));
+      await tester.pumpAndSettle();
+      await tester.tap(findSocialButton(kProviderIdGoogle));
+      await tester.pumpAndSettle();
+      final Finder linkButton = find.descendant(
+        of: find.byType(AccountLinkingSheet),
+        matching: find.byType(BrandedSocialButton),
+      );
+      await tester.ensureVisible(linkButton);
+      await tester.tap(linkButton);
+      await tester.pumpAndSettle();
+
+      const screenOpened = AppLoginEvent(
+        kind: AppLoginEventKind.opened,
+        surface: AppLoginSurface.loginScreen,
+      );
+      final List<AppLoginEvent> events = recorder.events;
+      expect(events.length, 5);
+      expect(events.sublist(0, 3), const <AppLoginEvent>[
+        _sheetOpened,
+        _googlePressed,
+        _googleAccountExists,
+      ]);
+      expect(
+        events.sublist(3),
+        unorderedEquals(const <AppLoginEvent>[screenOpened, _sheetClosed]),
+      );
+      expect(events.where((e) => e == _sheetClosed).length, 1);
+      expect(events.where((e) => e == screenOpened).length, 1);
+    });
   });
 }

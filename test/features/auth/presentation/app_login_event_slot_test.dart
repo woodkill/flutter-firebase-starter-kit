@@ -309,5 +309,55 @@ void main() {
         'AppLoginEvent(finished, login_sheet, google, failed, account_exists)',
       );
     });
+
+    test('T-34-EVENT-02: 다섯 필드 중 하나만 달라도 이벤트는 서로 다르다', () {
+      const base = AppLoginEvent(
+        kind: AppLoginEventKind.finished,
+        surface: AppLoginSurface.loginSheet,
+        method: AccountProvider.google,
+        outcome: AppLoginOutcome.failed,
+        failure: AppLoginFailure.accountExists,
+      );
+      const differByKind = AppLoginEvent(
+        kind: AppLoginEventKind.pressed,
+        surface: AppLoginSurface.loginSheet,
+        method: AccountProvider.google,
+        outcome: AppLoginOutcome.failed,
+        failure: AppLoginFailure.accountExists,
+      );
+      const differBySurface = AppLoginEvent(
+        kind: AppLoginEventKind.finished,
+        surface: AppLoginSurface.loginScreen,
+        method: AccountProvider.google,
+        outcome: AppLoginOutcome.failed,
+        failure: AppLoginFailure.accountExists,
+      );
+      const differByMethod = AppLoginEvent(
+        kind: AppLoginEventKind.finished,
+        surface: AppLoginSurface.loginSheet,
+        method: AccountProvider.apple,
+        outcome: AppLoginOutcome.failed,
+        failure: AppLoginFailure.accountExists,
+      );
+      const differByOutcome = AppLoginEvent(
+        kind: AppLoginEventKind.finished,
+        surface: AppLoginSurface.loginSheet,
+        method: AccountProvider.google,
+        outcome: AppLoginOutcome.cancelled,
+        failure: AppLoginFailure.accountExists,
+      );
+      const differByFailure = AppLoginEvent(
+        kind: AppLoginEventKind.finished,
+        surface: AppLoginSurface.loginSheet,
+        method: AccountProvider.google,
+        outcome: AppLoginOutcome.failed,
+        failure: AppLoginFailure.network,
+      );
+      expect(base == differByKind, isFalse);
+      expect(base == differBySurface, isFalse);
+      expect(base == differByMethod, isFalse);
+      expect(base == differByOutcome, isFalse);
+      expect(base == differByFailure, isFalse);
+    });
   });
 }

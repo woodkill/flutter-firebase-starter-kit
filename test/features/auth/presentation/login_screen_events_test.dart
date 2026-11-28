@@ -674,5 +674,123 @@ void main() {
         unorderedEquals(const <AppLoginEvent>[_screenOpened, _screenClosed]),
       );
     });
+
+    testWidgets('T-34-SCREEN-14: 화면이 완전히 내려간 뒤에도 닫힘과 함께 온 읽기 함수가 '
+        '앱 provider 를 읽는다', (tester) async {
+      final recorder = LoginEventRecorder();
+      final repository = createCancellingAuthRepository(
+        shouldStubReloadUser: true,
+      );
+      final firebaseAuth = createSignedOutFirebaseAuth();
+      final fb.User guest = createAnonymousFirebaseUser();
+      when(() => firebaseAuth.currentUser).thenReturn(guest);
+
+      await pumpScreenEventsHarness(
+        tester,
+        onLoginEvent: recorder.record,
+        repository: repository,
+        firebaseAuth: firebaseAuth,
+        isFirebaseInitialized: true,
+      );
+      await pushLoginFromTrigger(tester);
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+
+      expect(find.byType(LoginScreen), findsNothing);
+      expect(
+        recorder.events,
+        equals(const <AppLoginEvent>[_screenOpened, _screenClosed]),
+      );
+      // 화면이 사라진 뒤에도 읽기는 던지지 않고 덮어 쓴 값을 돌려준다.
+      expect(recorder.inputs.last.read(isFirebaseInitializedProvider), isTrue);
+    });
+
+    testWidgets('T-34-SCREEN-15: 실패로 화면이 남은 뒤 같은 수단을 다시 누르면 누름이 '
+        '다시 오고 취소 끝남으로 끝난다', (tester) async {
+      final recorder = LoginEventRecorder();
+      final repository = createCancellingAuthRepository(
+        shouldStubReloadUser: true,
+      );
+      var callCount = 0;
+      when(repository.signInWithGoogle).thenAnswer((_) async {
+        callCount++;
+        if (callCount == 1) {
+          return const Result<User>.failure(TooManyRequests());
+        }
+        return null;
+      });
+
+      await pumpScreenEventsHarness(
+        tester,
+        onLoginEvent: recorder.record,
+        repository: repository,
+      );
+      await pushLoginFromTrigger(tester);
+      await tester.tap(findSocialButton(kProviderIdGoogle));
+      await tester.pumpAndSettle();
+      await tester.tap(findSocialButton(kProviderIdGoogle));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(LoginScreen), findsOneWidget);
+      expect(
+        recorder.events,
+        equals(const <AppLoginEvent>[
+          _screenOpened,
+          _googlePressed,
+          AppLoginEvent(
+            kind: AppLoginEventKind.finished,
+            surface: AppLoginSurface.loginScreen,
+            method: AccountProvider.google,
+            outcome: AppLoginOutcome.failed,
+            failure: AppLoginFailure.tooManyRequests,
+          ),
+          _googlePressed,
+          _googleCancelled,
+        ]),
+      );
+    });
+
+    testWidgets('T-34-SCREEN-17: go 로 연 화면 위 계정 연결 시트의 이메일 경로는 화면이 '
+        '그대로라 열림 · 닫힘을 더 보내지 않는다', (tester) async {
+      final recorder = LoginEventRecorder();
+      final repository = createCancellingAuthRepository(
+        shouldStubReloadUser: true,
+      );
+      when(repository.signInWithGoogle).thenAnswer(
+        (_) async => const Result<User>.failure(
+          AccountExistsWithDifferentCredential(
+            existingProvider: AccountProvider.email,
+          ),
+        ),
+      );
+
+      final GoRouter router = await pumpScreenEventsHarness(
+        tester,
+        onLoginEvent: recorder.record,
+        repository: repository,
+      );
+      router.go(AppRoutes.login);
+      await tester.pumpAndSettle();
+      expect(find.byType(LoginScreen), findsOneWidget);
+      await tester.tap(findSocialButton(kProviderIdGoogle));
+      await tester.pumpAndSettle();
+      final Finder emailButton = find.descendant(
+        of: find.byType(AccountLinkingSheet),
+        matching: find.byType(FilledButton),
+      );
+      await tester.ensureVisible(emailButton);
+      await tester.tap(emailButton);
+      await tester.pumpAndSettle();
+
+      expect(find.text('EmailLoginStub'), findsOneWidget);
+      expect(
+        recorder.events,
+        equals(const <AppLoginEvent>[
+          _screenOpened,
+          _googlePressed,
+          _googleAccountExists,
+        ]),
+      );
+    });
   });
 }
