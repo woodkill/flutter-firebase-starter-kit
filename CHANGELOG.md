@@ -14,6 +14,10 @@
 
 ## [Unreleased]
 
+### Added
+
+- 로그인 시트와 로그인 화면(`/login`)에서 일어난 일(열림 · 누른 수단 · 끝난 방식 · 로그인 없이 닫힘)을 앱이 받는 자리가 생긴다. `lib/features/auth/presentation/app_login_events.dart` 의 `handleAppLoginEvent`(킷 판은 빈 함수)가 고정 문자열 값(`AppLoginEvent` — 종류 · 출처 · 수단 · 결과 · 실패 묶음)을 받고, 킷은 이 값을 Analytics 에 기록하지 않으므로 함수를 채우지 않으면 수집 항목 · 화면 · 동작이 그대로다. 이메일은 누름까지 알리고 재인증(본인 확인)은 알리지 않는다. `showLoginPromptSheet` · `AuthRequired` · `LoginScreen` 에 선택 인자 `onLoginEvent` 가 더해지고 반환형은 그대로라 이 이름을 쓰는 내 코드는 고칠 곳이 없다. 이 파일은 사용자 소유 표면 43행(킷이 고칠 가능성 `없음`)이고, 쓰는 법과 받는 값 표는 `docs/guide.md` 「로그인 시트 · 화면 이벤트 받기」 에 있다. 로그인 시트 · 화면을 직접 그리는 킷 시험은 이 함수 대신 빈 함수를 넘긴다. 바뀐 파일은 `_widgets/login_prompt_sheet.dart` · `_widgets/auth_required.dart` · `login_screen.dart` · `app_login_event_slot.dart`(새) · `_helpers/app_login_event_dispatch.dart`(새) · `app_login_events.dart`(새) · `docs/guide.md` · `docs/setup.md` · 시험이고, 그 파일들을 고치지 않았다면 merge 로 끝난다.
+
 ## [1.0.0-rc.16] - 2026-11-26
 
 ### 사용자 조치
