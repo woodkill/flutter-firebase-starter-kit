@@ -952,5 +952,47 @@ void main() {
         ),
       ]);
     });
+
+    testWidgets('T-34-SHEET-21: 진행 중 게스트로 시트가 치워지면 닫힘만 오고, 그 뒤 '
+        '시도가 끝나도 끝남은 오지 않는다', (tester) async {
+      final recorder = LoginEventRecorder();
+      final repository = createCancellingAuthRepository();
+      final firebaseAuth = createSignedOutFirebaseAuth();
+      final fb.User guest = createAnonymousFirebaseUser();
+      when(() => firebaseAuth.currentUser).thenReturn(guest);
+      final pending = Completer<Result<User>?>();
+      when(repository.signInWithGoogle).thenAnswer((_) => pending.future);
+
+      final GoRouter router = await pumpSheetEventsHarness(
+        tester,
+        onLoginEvent: recorder.record,
+        repository: repository,
+        firebaseAuth: firebaseAuth,
+        isFirebaseInitialized: true,
+      );
+      await tester.tap(find.text('Trigger'));
+      await tester.pumpAndSettle();
+      await tester.tap(findSocialButton(kProviderIdGoogle));
+      // 진행 표시가 돌아 settle 하지 않는다.
+      await tester.pump();
+      router.go(AppRoutes.home);
+      await tester.pumpAndSettle();
+
+      expect(find.byType(LoginPromptSheet), findsNothing);
+      expect(recorder.events, const <AppLoginEvent>[
+        _sheetOpened,
+        _googlePressed,
+        _sheetClosed,
+      ]);
+
+      pending.complete(createSignInSuccess());
+      await tester.pumpAndSettle();
+
+      expect(recorder.events, const <AppLoginEvent>[
+        _sheetOpened,
+        _googlePressed,
+        _sheetClosed,
+      ]);
+    });
   });
 }

@@ -653,5 +653,53 @@ void main() {
         ]),
       );
     });
+
+    testWidgets('T-34-SCREEN-12: 진행 중 게스트로 뒤로 가 화면이 내려가면 닫힘만 '
+        '오고, 그 뒤 시도가 끝나도 끝남은 오지 않는다', (tester) async {
+      final recorder = LoginEventRecorder();
+      final repository = createCancellingAuthRepository();
+      final firebaseAuth = createSignedOutFirebaseAuth();
+      final fb.User guest = createAnonymousFirebaseUser();
+      when(() => firebaseAuth.currentUser).thenReturn(guest);
+      final pending = Completer<Result<User>?>();
+      when(repository.signInWithGoogle).thenAnswer((_) => pending.future);
+
+      await pumpScreenEventsHarness(
+        tester,
+        onLoginEvent: recorder.record,
+        repository: repository,
+        firebaseAuth: firebaseAuth,
+        isFirebaseInitialized: true,
+      );
+      await pushLoginFromTrigger(tester);
+      await tester.tap(findSocialButton(kProviderIdGoogle));
+      // 진행 표시가 돌아 settle 하지 않는다.
+      await tester.pump();
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+
+      expect(find.byType(LoginScreen), findsNothing);
+      expect(find.text('Trigger'), findsOneWidget);
+      expect(
+        recorder.events,
+        equals(const <AppLoginEvent>[
+          _screenOpened,
+          _googlePressed,
+          _screenClosed,
+        ]),
+      );
+
+      pending.complete(createSignInSuccess());
+      await tester.pumpAndSettle();
+
+      expect(
+        recorder.events,
+        equals(const <AppLoginEvent>[
+          _screenOpened,
+          _googlePressed,
+          _screenClosed,
+        ]),
+      );
+    });
   });
 }
