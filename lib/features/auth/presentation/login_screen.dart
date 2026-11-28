@@ -52,6 +52,11 @@ import 'reauth_notifier.dart';
 /// 현재 계정 재인증 전용 화면을 그린다 (debug reauth-login-auto-merge, 사용자
 /// sign-off Q1~Q7) — 연결된 provider 만 노출하고 `AuthRepository.reauthenticate`
 /// 를 호출하며, 가입 링크는 없고, 성공 시 설정으로 돌아가 SnackBar 를 띄운다.
+/// 재인증 모드는 [onLoginEvent] 로 아무것도 보내지 않는다.
+///
+/// **로그인 이벤트 (일반 모드):** 열림 · 소셜 누름 · 끝남(성공 · 취소 · 실패
+/// 묶음) · 로그인 없이 떠남을 [onLoginEvent] 로 알린다 — 이메일 · 가입은
+/// 누름까지다. 값 꼴과 판정은 로그인 시트와 같다(두 surface 의 계약은 대칭).
 class LoginScreen extends ConsumerStatefulWidget {
   /// [LoginScreen] 을 생성한다.
   const LoginScreen({this.isReauth = false, this.onLoginEvent, super.key});
@@ -78,6 +83,18 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
   /// (재인증 모드는 null 이라 아무것도 보내지 않는다).
   ProviderContainer? _container;
 
+  /// 이 화면에서 누름을 보낸 소셜 수단.
+  ///
+  /// 끝남은 수단이 이 집합에 있을 때만 보내고 그때 지운다 — 누름 · 끝남 짝은
+  /// 한 번이다. 화면이 내려갈 때 정식 사용자면 남은 수단의 성공을 보내고,
+  /// 게스트면 버린다. 이메일은 끝남이 없어 넣지 않는다.
+  final Set<AccountProvider> _pendingMethods = <AccountProvider>{};
+
+  /// 이 화면이 본 소셜 성공 — 떠날 때 닫힘을 보내지 않는다.
+  ///
+  /// 화면이 내려갈 때의 한 번 판정에서 인증 상태보다 먼저 본다.
+  bool _sawSuccess = false;
+
   /// 일반 모드면 container 를 잡고 화면 열림을 앱 함수에 넘긴다.
   ///
   /// 재인증 모드는 로그인이 아니라 본인 확인이라 보내지 않는다.
@@ -90,6 +107,86 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
       const AppLoginEvent(
         kind: AppLoginEventKind.opened,
         surface: AppLoginSurface.loginScreen,
+      ),
+    );
+  }
+
+  /// 화면이 내려갈 때 로그인 이벤트를 한 번 판정한다.
+  ///
+  /// 이 화면이 본 성공 · 정식 사용자 판정([readLoginSignedIn]) 중 하나면 끝남이
+  /// 남은 수단마다 성공을 보내고, 아니면 로그인 없이 떠남(닫힘) 하나를 보낸다 —
+  /// 닫힘과 성공이 함께 오지 않는다. 이메일 · 가입 화면이 위에 있는 동안은
+  /// 이 화면이 내려가지 않아 판정하지 않는다. `ref` 를 쓰지 않고 [initState]
+  /// 에서 잡은 container 로 읽는다(재인증 모드는 container 가 없어 보내지
+  /// 않는다).
+  @override
+  void dispose() {
+    final ProviderContainer? container = _container;
+    if (container != null) {
+      if (_sawSuccess || readLoginSignedIn(container)) {
+        for (final AccountProvider method in _pendingMethods) {
+          _emit(
+            AppLoginEvent(
+              kind: AppLoginEventKind.finished,
+              surface: AppLoginSurface.loginScreen,
+              method: method,
+              outcome: AppLoginOutcome.success,
+            ),
+          );
+        }
+      } else {
+        _emit(
+          const AppLoginEvent(
+            kind: AppLoginEventKind.closed,
+            surface: AppLoginSurface.loginScreen,
+          ),
+        );
+      }
+    }
+    _pendingMethods.clear();
+    super.dispose();
+  }
+
+  /// 이메일 누름(수단 email)을 앱 함수에 넘긴다 — 이메일은 끝남이 없다.
+  void _emitEmailPressed() {
+    _emit(
+      const AppLoginEvent(
+        kind: AppLoginEventKind.pressed,
+        surface: AppLoginSurface.loginScreen,
+        method: AccountProvider.email,
+      ),
+    );
+  }
+
+  /// 「이메일로 계속」 — 이메일 누름을 보내고 이메일 로그인 화면을 위에 연다.
+  ///
+  /// 이 화면의 재인증 표시를 다음 화면에 전달한다. GoRouterState 는 탭 시점에만
+  /// 읽는다 — build 에서 읽으면 GoRouter 없이 pump 하는 화면 테스트가 GoError
+  /// 로 깨진다.
+  void _handleEmailPressed(BuildContext context) {
+    _emitEmailPressed();
+    unawaited(
+      context.push(
+        AppRoutes.forwardReauthMarker(
+          AppRoutes.emailLogin,
+          from: GoRouterState.of(context).uri,
+        ),
+      ),
+    );
+  }
+
+  /// 가입 링크 — 이메일 누름을 보내고 가입 화면을 위에 연다.
+  ///
+  /// 가입도 이메일 수단이라 [_emitEmailPressed] 를 같이 쓴다. GoRouterState 는
+  /// 탭 시점에만 읽는다.
+  void _handleSignUpPressed(BuildContext context) {
+    _emitEmailPressed();
+    unawaited(
+      context.push(
+        AppRoutes.forwardReauthMarker(
+          AppRoutes.signup,
+          from: GoRouterState.of(context).uri,
+        ),
       ),
     );
   }
@@ -169,6 +266,9 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
     // 성공 -> Home safety net (Issue #3), 에러 -> 배너 + D-10.
     final strategies = ref.watch(activeStrategiesProvider);
     for (final strategy in strategies) {
+      final AccountProvider? method = AccountProvider.tryParse(
+        strategy.providerId,
+      );
       ref.listen<AsyncValue<void>>(resolveSocialProvider(strategy.providerId), (
         previous,
         next,
@@ -180,11 +280,9 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
         // Kakao 가 실패했다고 오해했다. 이메일 폼 화면들은 제출 시작 시
         // `_emailError = null` 로 반드시 비우므로 그 규약에 일치시킨다.
         if (next is AsyncLoading) {
-          // 진행이 시작되면 그 수단의 누름을 앱 함수에 넘긴다.
-          final AccountProvider? method = AccountProvider.tryParse(
-            strategy.providerId,
-          );
-          if (method != null) {
+          // 진행이 시작되면 그 수단의 누름을 앱 함수에 넘긴다 — 같은 수단의
+          // 누름은 끝남이 올 때까지 한 번이다.
+          if (method != null && _pendingMethods.add(method)) {
             _emit(
               AppLoginEvent(
                 kind: AppLoginEventKind.pressed,
@@ -202,7 +300,22 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
         if (previous is AsyncLoading && next is AsyncData) {
           if (!mounted) return;
           final user = ref.read(firebaseAuthProvider).currentUser;
-          if (user != null && !user.isAnonymous) {
+          final bool signedIn = user != null && !user.isAnonymous;
+          // 끝남 — 정식 사용자면 성공, 여전히 게스트 · 없음이면 취소다.
+          if (method != null && _pendingMethods.remove(method)) {
+            _emit(
+              AppLoginEvent(
+                kind: AppLoginEventKind.finished,
+                surface: AppLoginSurface.loginScreen,
+                method: method,
+                outcome: signedIn
+                    ? AppLoginOutcome.success
+                    : AppLoginOutcome.cancelled,
+              ),
+            );
+          }
+          if (signedIn) {
+            _sawSuccess = true;
             context.go(AppRoutes.home);
           }
           return;
@@ -211,6 +324,19 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
           // WR-04 hotfix: dispose 후 ref.listen 콜백 race 방어.
           if (!mounted) return;
           final err = next.error;
+          // 끝남 · 실패 — 값에는 실패 묶음만 싣는다(예외 안의 이메일 · 원인을
+          // 싣지 않는다). 계정 연결 시트 · 배너 갈래 앞이다.
+          if (method != null && _pendingMethods.remove(method)) {
+            _emit(
+              AppLoginEvent(
+                kind: AppLoginEventKind.finished,
+                surface: AppLoginSurface.loginScreen,
+                method: method,
+                outcome: AppLoginOutcome.failed,
+                failure: classifyAppLoginFailure(err),
+              ),
+            );
+          }
           // Phase 16 16-08 native arm + 16-19 2단계 reactive 플로우 —
           // existingProvider 식별 시 (native + Custom Token 모두)
           // AccountLinkingSheet 노출. native + pendingCredential 보존은
@@ -263,26 +389,13 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
               // WR-08 — 소셜 OAuth 진행 중에는 null 을 넘겨 disabled 시각·
               // 시맨틱을 AuthInProgressOverlay 의 탭 차단과 일치시킨다.
               EmailAuthCta(
-                // 재인증 표시 전달 (R_EXTRA_G3_REAUTH_LOGIN_BOUNCE). GoRouterState
-                // 는 탭 시점에만 읽는다 — build 에서 읽으면 GoRouter 없이 pump
-                // 하는 화면 테스트가 GoError 로 깨진다.
                 onPressed: isSocialLoading
                     ? null
-                    : () => context.push(
-                        AppRoutes.forwardReauthMarker(
-                          AppRoutes.emailLogin,
-                          from: GoRouterState.of(context).uri,
-                        ),
-                      ),
+                    : () => _handleEmailPressed(context),
               ),
               Gap(spacing.sm),
               TextButton(
-                onPressed: () => context.push(
-                  AppRoutes.forwardReauthMarker(
-                    AppRoutes.signup,
-                    from: GoRouterState.of(context).uri,
-                  ),
-                ),
+                onPressed: () => _handleSignUpPressed(context),
                 child: KeepHangulWordsText(l10n.authLoginNoAccount),
               ),
             ],
