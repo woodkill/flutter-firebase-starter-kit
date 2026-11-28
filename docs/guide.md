@@ -3495,6 +3495,9 @@ release 빌드에도 보이는 내 앱 설정(예: 거리 단위 · 기능 켜�
 - 함수 안에서는 기록만 한다 — 화면 이동 · 대화상자 · 시트를 띄우지 않는다.
 - 함수 안에서 만든 Future 는 `await` 하거나 돌려준다 — 떼어 낸 Future 의 오류는 앱 오류 보고에 치명 오류로 올라간다.
 - 함수가 오류를 던지거나 오래 걸려도 로그인 흐름 · 시트 닫힘 · 화면 이동은 그대로다 — 킷은 함수를 기다리지 않는다.
+- debug 빌드 로그에 `app login event handler failed: <오류 타입>` 이 보이면 내 함수가 던졌거나 내 함수가 돌려준 Future 가 실패한 것이다(킷이 오류를 멈춰 화면은 그대로다).
+  - 로그에는 오류 타입만 남는다(메시지 · 원인은 남지 않는다).
+  - 타입이 `_AssertionError` 면 `AnalyticsService.logEvent` 의 assert(이벤트 이름 규칙 · 파라미터 값은 문자열 · 숫자만)일 수 있으니 이벤트 이름과 파라미터 값부터 본다 — 내 함수 안의 다른 assert 도 같은 타입이다.
 
 되돌리기: 함수를 킷 판 줄 `void handleAppLoginEvent(AppLoginEventInput input) {}` 로 되돌리고 더한 import 를 지운다 — 기록이 멈춘다.
 
