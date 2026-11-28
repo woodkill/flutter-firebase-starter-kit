@@ -120,6 +120,12 @@ const double _minPinnedListHeight = 56;
 /// 목록 · footer 를 스크롤 뷰 1겹에 함께 넣는다. 판정은 그려진 헤더 ·
 /// footer 의 실측 높이로 하므로 언어 · 폭 · 글꼴 크기가 바뀌어도 맞는다.
 /// 세로 폰과 780x360 처럼 창이 충분하면 지금의 고정 배치 그대로다.
+///
+/// **로그인 이벤트:** 소셜 수단을 누르면 누름, 그 시도가 끝나면 끝남(성공 ·
+/// 취소 · 실패 묶음), 「이메일로 계속」 을 누르면 이메일 누름을 보낸다.
+/// 시트가 완전히 사라질 때 한 번 판정한다 — 로그인 없이 닫히면(바깥 탭 ·
+/// 끌어내림 · 뒤로 · 다른 화면으로 이동) 닫힘, 정식 사용자면 끝남이 남은
+/// 수단의 성공을 보낸다. 「이메일로 계속」 은 닫힘이 아니다.
 class LoginPromptSheet extends ConsumerStatefulWidget {
   /// [LoginPromptSheet] 를 생성한다.
   const LoginPromptSheet({this.onLoginEvent, super.key});
@@ -149,10 +155,61 @@ class _LoginPromptSheetState extends ConsumerState<LoginPromptSheet> {
   /// 앱 함수가 provider 를 읽을 수 있게 처음에 잡아 둔다.
   ProviderContainer? _container;
 
+  /// 이 시트에서 누름을 보낸 소셜 수단.
+  ///
+  /// 끝남은 수단이 이 집합에 있을 때만 보내고 그때 지운다 — 누름 · 끝남 짝은
+  /// 한 번이다. 시트가 사라질 때 사용자가 정식이면 남은 수단마다 성공을
+  /// 보내고, 게스트면 버린다. 이메일은 끝남이 없어 넣지 않는다.
+  final Set<AccountProvider> _pendingMethods = <AccountProvider>{};
+
+  /// 이 시트가 본 소셜 성공 — 계정 연결 시트의 성공도 포함한다.
+  ///
+  /// 시트가 사라질 때의 한 번 판정에서 인증 상태보다 먼저 본다. 참이면
+  /// 닫힘을 보내지 않는다.
+  bool _sawSuccess = false;
+
+  /// 「이메일로 계속」 으로 시트를 떠났는지 — 참이면 시트가 사라질 때 닫힘을
+  /// 보내지 않는다(이메일 화면으로 넘어간 것이지 로그인 없이 닫은 것이
+  /// 아니다).
+  bool _leftForEmail = false;
+
   @override
   void initState() {
     super.initState();
     _container = ProviderScope.containerOf(context, listen: false);
+  }
+
+  /// 시트가 완전히 사라질 때 로그인 이벤트를 한 번 판정한다.
+  ///
+  /// 이 시트가 본 성공 · 「이메일로 계속」 으로 떠남 · 정식 사용자 판정
+  /// ([readLoginSignedIn]) 중 하나면 끝남이 남은 수단마다 성공을 보내고,
+  /// 아니면 로그인 없이 닫힘 하나를 보낸다 — 닫힘과 성공이 함께 오지 않는다.
+  @override
+  void dispose() {
+    final ProviderContainer? container = _container;
+    if (container != null) {
+      if (_sawSuccess || _leftForEmail || readLoginSignedIn(container)) {
+        for (final AccountProvider method in _pendingMethods) {
+          _emit(
+            AppLoginEvent(
+              kind: AppLoginEventKind.finished,
+              surface: AppLoginSurface.loginSheet,
+              method: method,
+              outcome: AppLoginOutcome.success,
+            ),
+          );
+        }
+      } else {
+        _emit(
+          const AppLoginEvent(
+            kind: AppLoginEventKind.closed,
+            surface: AppLoginSurface.loginSheet,
+          ),
+        );
+      }
+    }
+    _pendingMethods.clear();
+    super.dispose();
   }
 
   /// 시트에서 난 일 [event] 를 앱 로그인 이벤트 함수에 넘긴다.
@@ -195,6 +252,7 @@ class _LoginPromptSheetState extends ConsumerState<LoginPromptSheet> {
         linkResult.then((linked) {
           if (linked != true) return;
           if (!mounted) return;
+          _sawSuccess = true;
           if (navigator.canPop()) navigator.pop();
         }),
       );
@@ -213,6 +271,9 @@ class _LoginPromptSheetState extends ConsumerState<LoginPromptSheet> {
     // (Phase 11-04 Pattern I, corrections 3번 / Pitfall 6 — 4곳 중 1곳).
     final strategies = ref.watch(activeStrategiesProvider);
     for (final strategy in strategies) {
+      final AccountProvider? method = AccountProvider.tryParse(
+        strategy.providerId,
+      );
       ref.listen<AsyncValue<void>>(resolveSocialProvider(strategy.providerId), (
         previous,
         next,
@@ -221,11 +282,9 @@ class _LoginPromptSheetState extends ConsumerState<LoginPromptSheet> {
         // 배너를 비운다 (Surface A `login_screen` 과 동일 규약 — 두 surface
         // 의 소셜 에러 표시 계약은 대칭을 유지해야 한다).
         if (next is AsyncLoading) {
-          // 진행이 시작되면 그 수단의 누름을 앱 함수에 넘긴다.
-          final AccountProvider? method = AccountProvider.tryParse(
-            strategy.providerId,
-          );
-          if (method != null) {
+          // 진행이 시작되면 그 수단의 누름을 앱 함수에 넘긴다 — 같은 수단의
+          // 누름은 끝남이 올 때까지 한 번이다.
+          if (method != null && _pendingMethods.add(method)) {
             _emit(
               AppLoginEvent(
                 kind: AppLoginEventKind.pressed,
@@ -242,7 +301,22 @@ class _LoginPromptSheetState extends ConsumerState<LoginPromptSheet> {
         if (previous is AsyncLoading && next is AsyncData) {
           if (!mounted) return;
           final user = ref.read(firebaseAuthProvider).currentUser;
-          if (user != null && !user.isAnonymous) {
+          final bool signedIn = user != null && !user.isAnonymous;
+          // 끝남 — 정식 사용자면 성공, 여전히 게스트 · 없음이면 취소다.
+          if (method != null && _pendingMethods.remove(method)) {
+            _emit(
+              AppLoginEvent(
+                kind: AppLoginEventKind.finished,
+                surface: AppLoginSurface.loginSheet,
+                method: method,
+                outcome: signedIn
+                    ? AppLoginOutcome.success
+                    : AppLoginOutcome.cancelled,
+              ),
+            );
+          }
+          if (signedIn) {
+            _sawSuccess = true;
             if (Navigator.of(context).canPop()) {
               Navigator.of(context).pop();
             }
@@ -254,6 +328,19 @@ class _LoginPromptSheetState extends ConsumerState<LoginPromptSheet> {
           // dispose 후 ref.listen 콜백 race 방어 (Surface A WR-04 계승).
           if (!mounted) return;
           final err = next.error;
+          // 끝남 · 실패 — 값에는 실패 묶음만 싣는다(예외 안의 이메일 · 원인을
+          // 싣지 않는다). 계정 연결 시트 · 배너 갈래 앞이다.
+          if (method != null && _pendingMethods.remove(method)) {
+            _emit(
+              AppLoginEvent(
+                kind: AppLoginEventKind.finished,
+                surface: AppLoginSurface.loginSheet,
+                method: method,
+                outcome: AppLoginOutcome.failed,
+                failure: classifyAppLoginFailure(err),
+              ),
+            );
+          }
           // 기존 provider 를 식별한 충돌만 계정 연결 시트로 안내하고,
           // 식별 실패 (unknown) 는 배너 inline fallback 으로 남긴다
           // (Surface A 의 R2 회귀 0 계약 동형). 실패 경로는 본 sheet 를
@@ -422,7 +509,18 @@ class _LoginPromptSheetState extends ConsumerState<LoginPromptSheet> {
   /// push 한다. Phase 16.1 — 쿼리 파라미터 기반 포커스 진입 계약은 전용
   /// route 로 대체됐다. 앱이 쿼리 문자열을 생성하는 지점이 사라지므로
   /// 임의 쿼리 주입으로 UI 동작을 바꿀 표면 자체가 없다 (T-16.1-02).
+  ///
+  /// 이메일 누름만 보낸다 — 이메일은 끝남이 없고, 이렇게 떠나는 것은 로그인
+  /// 없이 닫힘이 아니다.
   void _handleContinueWithEmail(BuildContext context) {
+    _emit(
+      const AppLoginEvent(
+        kind: AppLoginEventKind.pressed,
+        surface: AppLoginSurface.loginSheet,
+        method: AccountProvider.email,
+      ),
+    );
+    _leftForEmail = true;
     Navigator.of(context).pop();
     unawaited(context.push(AppRoutes.emailLogin));
   }

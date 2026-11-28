@@ -1,6 +1,6 @@
-// 로그인 시트가 열림 · 소셜 누름을 넘어온 로그인 이벤트 함수로 보내는지 고정한다.
-// 시험은 사용자 파일의 함수 대신 기록용 함수를 넣어 넘어온 값의 순서 · 내용을
-// 본다.
+// 로그인 시트가 열림 · 누름 · 끝남 · 로그인 없이 닫힘을 넘어온 로그인 이벤트
+// 함수로 보내는지 고정한다. 시험은 사용자 파일의 함수 대신 기록용 함수를
+// 넣어 넘어온 값의 순서 · 내용을 본다.
 import 'dart:async';
 
 import 'package:firebase_auth/firebase_auth.dart' as fb;
@@ -18,6 +18,7 @@ import 'package:flutter_starter_kit/core/router/app_routes.dart';
 import 'package:flutter_starter_kit/core/theme/app_theme.dart';
 import 'package:flutter_starter_kit/features/auth/data/auth_repository.dart';
 import 'package:flutter_starter_kit/features/auth/domain/user.dart';
+import 'package:flutter_starter_kit/features/auth/presentation/_widgets/auth_required.dart';
 import 'package:flutter_starter_kit/features/auth/presentation/_widgets/login_prompt_sheet.dart';
 import 'package:flutter_starter_kit/features/auth/presentation/_widgets/social_button.dart';
 import 'package:flutter_starter_kit/features/auth/presentation/app_login_event_slot.dart';
@@ -31,6 +32,9 @@ class _MockAuthRepository extends Mock implements AuthRepository {}
 
 /// [fb.FirebaseAuth] mock.
 class _MockFirebaseAuth extends Mock implements fb.FirebaseAuth {}
+
+/// [fb.User] mock.
+class _MockFirebaseUser extends Mock implements fb.User {}
 
 /// 넘어온 로그인 이벤트 입력을 순서대로 모으는 기록용 함수 묶음.
 class LoginEventRecorder {
@@ -63,15 +67,48 @@ fb.FirebaseAuth createSignedOutFirebaseAuth() {
   return auth;
 }
 
-/// 로그인 시트 이벤트 시험 harness 를 pump 한다.
+/// 정식(익명 아님) Firebase 사용자 mock 을 만든다.
+fb.User createSignedInFirebaseUser() {
+  final user = _MockFirebaseUser();
+  when(() => user.isAnonymous).thenReturn(false);
+  when(() => user.uid).thenReturn('signed-in-uid');
+  return user;
+}
+
+/// 익명(게스트) Firebase 사용자 mock 을 만든다.
+fb.User createAnonymousFirebaseUser() {
+  final user = _MockFirebaseUser();
+  when(() => user.isAnonymous).thenReturn(true);
+  when(() => user.uid).thenReturn('guest-uid');
+  return user;
+}
+
+/// 성공 결과로 돌려줄 킷 사용자 값을 만든다.
+Result<User> createSignInSuccess() => Result<User>.success(
+  User(
+    uid: 'signed-in-uid',
+    email: 'signed-in@example.com',
+    emailVerified: true,
+    createdAt: DateTime.utc(2026),
+  ),
+);
+
+/// 트리거 페이지 경로 — [AppRoutes.home] 이 `/` 라 트리거를 따로 둔다(그래야
+/// home 으로 가면 트리거 페이지와 그 위의 시트가 치워진다). 최상위 route
+/// 하나라 시트 아래에서 더 pop 할 화면이 없다.
+const String _kTriggerPath = '/gated';
+
+/// 로그인 시트 이벤트 시험 harness 를 pump 하고 그 라우터를 돌려준다.
 ///
-/// - `/` 의 트리거 버튼(`Trigger`)이 [showLoginPromptSheet] 를
-///   [onLoginEvent] 와 함께 연다.
-/// - `/login` · `/login/email` · `/home` 은 문구 stub 이다.
+/// - `/gated` 의 트리거 버튼(`Trigger`)이 [showLoginPromptSheet] 를
+///   [onLoginEvent] 와 함께 연다. [useAuthRequired] 가 참이면 트리거를
+///   `AuthRequired` 로 감싸 그 위젯이 시트를 연다.
+/// - `/login` 은 [loginPage](기본 문구 stub) · `/login/email` · home(`/`) 은
+///   문구 stub 이다.
 /// - [repository] · [firebaseAuth] · [strategies] · [isFirebaseInitialized] 로
 ///   provider 를 바꿀 수 있다. 기본은 취소로 끝나는 repository · 로그인하지
 ///   않은 Firebase Auth · Google · Apple · Facebook · 초기화 플래그 거짓이다.
-Future<void> pumpSheetEventsHarness(
+Future<GoRouter> pumpSheetEventsHarness(
   WidgetTester tester, {
   required AppLoginEventHandler onLoginEvent,
   AuthRepository? repository,
@@ -82,29 +119,35 @@ Future<void> pumpSheetEventsHarness(
     FacebookAuthStrategy(),
   ],
   bool isFirebaseInitialized = false,
+  Widget loginPage = const Scaffold(body: Center(child: Text('LoginStub'))),
+  bool useAuthRequired = false,
 }) async {
   final router = GoRouter(
-    initialLocation: '/',
+    initialLocation: _kTriggerPath,
     routes: [
       GoRoute(
-        path: '/',
+        path: _kTriggerPath,
         builder: (_, _) => Scaffold(
           body: Builder(
             builder: (context) => Center(
-              child: ElevatedButton(
-                onPressed: () =>
-                    showLoginPromptSheet(context, onLoginEvent: onLoginEvent),
-                child: const Text('Trigger'),
-              ),
+              child: useAuthRequired
+                  ? AuthRequired(
+                      onAuthenticated: () {},
+                      onLoginEvent: onLoginEvent,
+                      child: const Text('Trigger'),
+                    )
+                  : ElevatedButton(
+                      onPressed: () => showLoginPromptSheet(
+                        context,
+                        onLoginEvent: onLoginEvent,
+                      ),
+                      child: const Text('Trigger'),
+                    ),
             ),
           ),
         ),
       ),
-      GoRoute(
-        path: AppRoutes.login,
-        builder: (_, _) =>
-            const Scaffold(body: Center(child: Text('LoginStub'))),
-      ),
+      GoRoute(path: AppRoutes.login, builder: (_, _) => loginPage),
       GoRoute(
         path: AppRoutes.emailLogin,
         builder: (_, _) =>
@@ -140,6 +183,7 @@ Future<void> pumpSheetEventsHarness(
     ),
   );
   await tester.pumpAndSettle();
+  return router;
 }
 
 /// [providerId] 수단의 소셜 버튼 finder.
@@ -182,6 +226,97 @@ void main() {
       ]);
       // 읽기 함수는 앱의 container 를 읽는다.
       expect(recorder.inputs.last.read(isFirebaseInitializedProvider), isFalse);
+    });
+
+    testWidgets('T-34-SHEET-02: 소셜 성공이면 성공 끝남이 오고 시트가 닫혀도 닫힘은 '
+        '오지 않는다', (tester) async {
+      final recorder = LoginEventRecorder();
+      final repository = createCancellingAuthRepository();
+      final firebaseAuth = createSignedOutFirebaseAuth();
+      final fb.User signedInUser = createSignedInFirebaseUser();
+      when(repository.signInWithGoogle).thenAnswer((_) async {
+        when(() => firebaseAuth.currentUser).thenReturn(signedInUser);
+        return createSignInSuccess();
+      });
+
+      await pumpSheetEventsHarness(
+        tester,
+        onLoginEvent: recorder.record,
+        repository: repository,
+        firebaseAuth: firebaseAuth,
+      );
+      await tester.tap(find.text('Trigger'));
+      await tester.pumpAndSettle();
+      await tester.tap(findSocialButton(kProviderIdGoogle));
+      await tester.pumpAndSettle();
+
+      expect(recorder.events, const <AppLoginEvent>[
+        AppLoginEvent(
+          kind: AppLoginEventKind.opened,
+          surface: AppLoginSurface.loginSheet,
+        ),
+        AppLoginEvent(
+          kind: AppLoginEventKind.pressed,
+          surface: AppLoginSurface.loginSheet,
+          method: AccountProvider.google,
+        ),
+        AppLoginEvent(
+          kind: AppLoginEventKind.finished,
+          surface: AppLoginSurface.loginSheet,
+          method: AccountProvider.google,
+          outcome: AppLoginOutcome.success,
+        ),
+      ]);
+      expect(find.text('HomeStub'), findsOneWidget);
+      expect(find.byType(LoginPromptSheet), findsNothing);
+    });
+
+    testWidgets('T-34-SHEET-03: 취소면 취소 끝남이 오고, 그 뒤 바깥을 눌러 닫으면 '
+        '닫힘이 온다', (tester) async {
+      final recorder = LoginEventRecorder();
+
+      await pumpSheetEventsHarness(tester, onLoginEvent: recorder.record);
+      await tester.tap(find.text('Trigger'));
+      await tester.pumpAndSettle();
+      await tester.tap(findSocialButton(kProviderIdGoogle));
+      await tester.pumpAndSettle();
+
+      expect(
+        recorder.events.last,
+        const AppLoginEvent(
+          kind: AppLoginEventKind.finished,
+          surface: AppLoginSurface.loginSheet,
+          method: AccountProvider.google,
+          outcome: AppLoginOutcome.cancelled,
+        ),
+      );
+      expect(find.byType(LoginPromptSheet), findsOneWidget);
+
+      await tester.tapAt(const Offset(10, 10));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(LoginPromptSheet), findsNothing);
+      expect(recorder.events, const <AppLoginEvent>[
+        AppLoginEvent(
+          kind: AppLoginEventKind.opened,
+          surface: AppLoginSurface.loginSheet,
+        ),
+        AppLoginEvent(
+          kind: AppLoginEventKind.pressed,
+          surface: AppLoginSurface.loginSheet,
+          method: AccountProvider.google,
+        ),
+        AppLoginEvent(
+          kind: AppLoginEventKind.finished,
+          surface: AppLoginSurface.loginSheet,
+          method: AccountProvider.google,
+          outcome: AppLoginOutcome.cancelled,
+        ),
+        AppLoginEvent(
+          kind: AppLoginEventKind.closed,
+          surface: AppLoginSurface.loginSheet,
+        ),
+      ]);
     });
   });
 }
