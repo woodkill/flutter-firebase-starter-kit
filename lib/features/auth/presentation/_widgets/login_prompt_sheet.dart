@@ -125,7 +125,8 @@ const double _minPinnedListHeight = 56;
 /// 취소 · 실패 묶음), 「이메일로 계속」 을 누르면 이메일 누름을 보낸다.
 /// 시트가 완전히 사라질 때 한 번 판정한다 — 로그인 없이 닫히면(바깥 탭 ·
 /// 끌어내림 · 뒤로 · 다른 화면으로 이동) 닫힘, 정식 사용자면 끝남이 남은
-/// 수단의 성공을 보낸다. 「이메일로 계속」 은 닫힘이 아니다.
+/// 수단의 성공을 보낸다. 「이메일로 계속」 은 닫힘이 아니다. 시트를 직접
+/// 만들면 열림은 오지 않는다 — 열림은 [showLoginPromptSheet] 가 보낸다.
 class LoginPromptSheet extends ConsumerStatefulWidget {
   /// [LoginPromptSheet] 를 생성한다.
   const LoginPromptSheet({this.onLoginEvent, super.key});
