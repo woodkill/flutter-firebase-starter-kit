@@ -780,7 +780,7 @@ void main() {
       );
     });
 
-    testWidgets('T-34-SCREEN-14:화면이 완전히 내려간 뒤에도 닫힘과 함께 온 읽기 함수가 '
+    testWidgets('T-34-SCREEN-14: 화면이 완전히 내려간 뒤에도 닫힘과 함께 온 읽기 함수가 '
         '앱 provider 를 읽는다', (tester) async {
       final recorder = LoginEventRecorder();
       final repository = createCancellingAuthRepository(
