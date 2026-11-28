@@ -3488,7 +3488,7 @@ release 빌드에도 보이는 내 앱 설정(예: 거리 단위 · 기능 켜�
 - 계정 연결 시트에서 이메일 로그인으로 넘어가면 로그인 시트의 `closed` 와 로그인 화면의 `opened` 가 잇달아 온다(순서는 정해져 있지 않다) — 「로그인 화면으로 넘어감」 은 이 짝으로 가른다.
 - 진행 중에 시트 · 화면이 사라질 때 이미 정식 사용자면 그 수단의 `finished`(`success`)가 오고, 아니면 `closed` 만 온다 — 그 뒤에 로그인이 끝났는지는 인증 상태로 본다.
 - 재인증(설정에서 탈퇴 · 계정 연결 전에 하는 본인 확인)은 알리지 않는다.
-- Analytics 수집을 끄면(`FirebaseAnalytics.instance.setAnalyticsCollectionEnabled(false)`) 다시 켤 때까지 수집이 멈추고, 이 함수가 남기는 기록도 그 설정을 따른다.
+- Analytics 수집을 끄면(`FirebaseAnalytics.instance.setAnalyticsCollectionEnabled(false)`) 이 이벤트도 남지 않는다 — 끈 동안 보낸 기록은 다시 켠 뒤에도 올라가지 않는다.
 - 함수 안에서는 기록만 한다 — 화면 이동 · 대화상자 · 시트를 띄우지 않는다.
 - 함수 안에서 만든 Future 는 `await` 하거나 돌려준다 — 떼어 낸 Future 의 오류는 앱 오류 보고에 치명 오류로 올라간다.
 - 함수가 오류를 던지거나 오래 걸려도 로그인 흐름 · 시트 닫힘 · 화면 이동은 그대로다 — 킷은 함수를 기다리지 않는다.
