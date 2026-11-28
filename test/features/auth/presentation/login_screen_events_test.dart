@@ -701,5 +701,47 @@ void main() {
         ]),
       );
     });
+
+    testWidgets('T-34-SCREEN-13: push 로 연 화면 위 계정 연결 시트의 이메일 경로는 '
+        '화면 열림과 화면 닫힘을 잇달아 한 번씩 보낸다', (tester) async {
+      final recorder = LoginEventRecorder();
+      final repository = createCancellingAuthRepository();
+      when(repository.signInWithGoogle).thenAnswer(
+        (_) async => const Result<User>.failure(
+          AccountExistsWithDifferentCredential(
+            existingProvider: AccountProvider.email,
+          ),
+        ),
+      );
+
+      await pumpScreenEventsHarness(
+        tester,
+        onLoginEvent: recorder.record,
+        repository: repository,
+      );
+      await pushLoginFromTrigger(tester);
+      await tester.tap(findSocialButton(kProviderIdGoogle));
+      await tester.pumpAndSettle();
+      final Finder emailButton = find.descendant(
+        of: find.byType(AccountLinkingSheet),
+        matching: find.byType(FilledButton),
+      );
+      await tester.ensureVisible(emailButton);
+      await tester.tap(emailButton);
+      await tester.pumpAndSettle();
+
+      expect(find.text('EmailLoginStub'), findsOneWidget);
+      final List<AppLoginEvent> events = recorder.events;
+      expect(events.length, 5);
+      expect(events.sublist(0, 3), const <AppLoginEvent>[
+        _screenOpened,
+        _googlePressed,
+        _googleAccountExists,
+      ]);
+      expect(
+        events.sublist(3),
+        unorderedEquals(const <AppLoginEvent>[_screenOpened, _screenClosed]),
+      );
+    });
   });
 }
