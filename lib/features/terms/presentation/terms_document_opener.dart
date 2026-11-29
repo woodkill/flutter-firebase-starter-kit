@@ -34,8 +34,9 @@ AppTermsDocumentsBuilder appTermsDocumentsBuilder(Ref ref) =>
 
 /// 웹 문서를 인앱 브라우저(iOS Safari 보기 · Android Custom Tabs)로 여는 함수.
 ///
-/// http(s) 아닌 주소는 `ArgumentError` 로 끝나 외부 앱으로 넘어가지 않는다.
-/// 시험은 가짜 함수로 바꾼다.
+/// Android 는 https 주소를 열 앱이 없으면 앱 안 WebView 화면으로 연다
+/// (`url_launcher_android` 6.3.33). http(s) 아닌 주소는 `ArgumentError` 로
+/// 끝나 외부 앱으로 넘어가지 않는다. 시험은 가짜 함수로 바꾼다.
 @Riverpod(keepAlive: true)
 TermsDocumentLauncher termsDocumentLauncher(Ref ref) =>
     (url) => launchUrl(url, mode: LaunchMode.inAppBrowserView);
