@@ -3324,7 +3324,8 @@ release 빌드에도 보이는 내 앱 설정(예: 거리 단위 · 기능 켜�
 
 가입할 때 사용자가 꼭 체크해야 하는 확인 행(예: 나이 확인 「만 14세 이상입니다」)을 약관 동의 묶음에 더할 때 보는 절이다.
 - 행은 `lib/features/onboarding/presentation/app_terms_confirmations.dart` 의 `buildAppTermsConfirmations` 가 돌려주는 `AppTermsConfirmation`(행 문구 · 안내 문구)이고, 이 파일은 내 파일이다(킷 판은 빈 목록).
-- 행은 온보딩 마지막 화면의 약관 묶음에서 개인정보처리방침 아래 · 마케팅 위에 [필수] 배지와 함께 뜨고, 행 제목은 링크가 아니다.
+- 행은 온보딩 마지막 화면의 약관 묶음에서 개인정보처리방침 아래 · 마케팅 위에 [필수] 배지와 함께 뜬다.
+  - 행 제목은 기본으로 링크가 아니고, `detailUrl` 을 주면 킷 두 약관 행과 같은 밑줄 링크가 된다(아래 단계 4).
   - 킷의 이용약관 · 개인정보처리방침 두 행은 제목이 밑줄 링크라 제목을 누르면 약관이 열리고, 체크는 체크박스 · 배지 · 행의 빈 자리 · 「전체 동의」 로 한다.
 - 행을 체크해야 「시작하기」 로 진행하고, 「전체 동의」 가 이 행도 함께 켜고 끈다.
 - 체크하지 않고 「시작하기」 를 누르면 묶음 아래 공통 문구가 뜨고, 안내 문구를 준 행에는 행 문구 밑에 그 안내가 오류 색으로 뜬다.
@@ -3399,6 +3400,50 @@ release 빌드에도 보이는 내 앱 설정(예: 거리 단위 · 기능 켜�
    fvm flutter test
    ```
 
+4. **(선택) 행 제목을 웹 문서 링크로 — `detailUrl` 을 준다.**
+   - 이름에 (필수) 를 넣지 않아도 [필수] 배지가 보인다.
+   - 문구 키는 단계 1 과 같은 자리 · 규칙으로 ARB 세 파일에 더하고 `fvm flutter gen-l10n` 을 돌린다.
+   - 행은 단계 2 와 같은 자리에 넣고, `detailUrl:` 에 문서 주소를 준다.
+   - 제목을 누르면 문서가 인앱 브라우저로 열리고, 체크는 바뀌지 않는다.
+   - `detailUrl` 을 준 행은 `const` 로 만들 수 없다 — 그 행과 목록에 `const` 를 붙이지 않는다.
+   - 근거 — 별도 약관에 동의를 받는 행은 본문을 열어 볼 수 있게 링크를 단다(법률 자문이 아니다).
+
+   `lib/l10n/app_en.arb`:
+
+   ```json
+     "termsLocationConfirmation": "Location-Based Services Terms",
+     "@termsLocationConfirmation": {
+       "description": "Required confirmation row with a document link on the onboarding terms step"
+     },
+
+     "termsLocationConfirmationHint": "Please agree to these terms.",
+     "@termsLocationConfirmationHint": {
+       "description": "Hint under the document row when it is left unchecked"
+     }
+   ```
+
+   `lib/l10n/app_ko.arb`:
+
+   ```json
+     "termsLocationConfirmation": "위치기반서비스 이용약관",
+     "termsLocationConfirmationHint": "이 약관에 동의해 주세요."
+   ```
+
+   `lib/l10n/app_ja.arb`:
+
+   ```json
+     "termsLocationConfirmation": "位置情報サービス利用規約",
+     "termsLocationConfirmationHint": "この規約に同意してください。"
+   ```
+
+   ```dart
+     AppTermsConfirmation(
+       label: input.context.l10n.termsLocationConfirmation,
+       missingHint: input.context.l10n.termsLocationConfirmationHint,
+       detailUrl: Uri.parse('https://example.com/location-terms'),
+     ),
+   ```
+
 알아 둘 동작:
 - 체크했다는 사실은 동의 기록(`users/{uid}.termsAccepted`)에 따로 남지 않는다 — 행을 첫 사용자를 받기 전에 켰다면, 행을 켠 앱 판에서 `termsAccepted` 가 생긴 계정이 곧 확인을 거친 계정이다.
 - 확인 전에는 앱을 쓸 수 없지만, 세션이 끊긴 뒤 로그인 화면에서 새로 가입한 계정은 확인 전에도 로그인 계정이 남는다.
@@ -3407,11 +3452,79 @@ release 빌드에도 보이는 내 앱 설정(예: 거리 단위 · 기능 켜�
   - 그런 계정을 가르려면 `termsAccepted.acceptedAt` 을 행을 켠 날짜와 견준다.
   - 이미 동의한 사용자에게 행을 다시 받는 기능은 킷에 없다.
 - 행 1개(안내 문구 포함)는 360×780 dp · 3버튼 내비게이션 폰의 기본 글자 크기에서 체크하지 않고 「시작하기」 를 누른 뒤에도 약관 화면이 스크롤 없이 한 화면이고 공통 문구와 안내가 보인다.
+  - 제목이 링크인 행(`detailUrl` 을 준 행)도 같다.
   - 행이 있을 때만 슬라이드 본문과 약관 묶음 사이 간격이 좁아진다(행이 없으면 그대로).
   - 행을 2개 이상 넣으면 같은 폰에서도 약관 화면이 스크롤될 수 있다 — 한 화면을 지키는 것은 행 1개까지다.
   - 예시 문구 길이로 잰 값이다 — 행 문구나 안내가 길어 줄이 늘면 스크롤될 수 있다.
 
 되돌리기: 목록에서 그 행 항목을 지운다(킷 판처럼 빈 목록) — 약관 화면이 행이 없던 모양으로 돌아간다.
+
+### 약관 문서를 웹 주소로 열기
+
+이용약관 · 개인정보처리방침의 「상세 보기」 가 앱 안 임시 글 대신 내 웹 문서를 열게 할 때 보는 절이다.
+- 두 약관의 주소는 `lib/features/terms/presentation/app_terms_documents.dart` 의 `buildAppTermsDocuments` 가 돌려주고, 이 파일은 내 파일이다(킷 판은 두 약관 모두 앱 안 화면).
+- 두 약관은 따로 정한다 — 하나만 주소를 줘도 되고, 주소가 없는 약관은 앱 안 약관 화면이 열린다.
+- 웹 문서는 앱 위에 덮이는 브라우저(iOS Safari 보기 · Android Custom Tabs)로 열리고, 닫으면 연 화면으로 돌아온다.
+- 킷의 앱 안 약관 화면은 두 약관 모두 같은 임시 글만 보인다 — 출시 전에 두 문서 URL 을 정한다.
+  - 스토어와 로그인 수단 콘솔이 개인정보처리방침 주소를 요구한다.
+- 설정 위저드는 이 자리를 다루지 않는다 — 켜고 끄는 곳은 이 파일 하나다.
+
+1. **`app_terms_documents.dart` 에 import 를 더하고 함수를 두 약관의 주소를 돌려주는 함수로 바꾼다.**
+   - `import 'app_terms_document_slot.dart';` 바로 위에 아래 import 세 줄(빈 줄 포함)을 더한다.
+   - 킷 판 함수(`=> const AppTermsDocuments();` 로 끝나는 두 줄)를 아래 함수로 바꾼다 — 예는 앱 언어 코드와 flavor 로 주소를 고른다.
+   - 언어마다 문서가 따로 없으면 `language` 를 빼고, flavor 마다 같은 문서면 `base` 를 한 주소로 둔다.
+
+   ```dart
+   import 'package:flutter/widgets.dart';
+
+   import '../../../core/config/app_config.dart';
+   ```
+
+   ```dart
+   AppTermsDocuments buildAppTermsDocuments(AppTermsDocumentsInput input) {
+     final String language = Localizations.localeOf(input.context).languageCode;
+     const base = AppConfig.flavor == 'prod'
+         ? 'https://example.com/'
+         : 'https://example.com/staging/';
+     return AppTermsDocuments(
+       service: Uri.parse('${base}terms/$language'),
+       privacy: Uri.parse('${base}privacy/$language'),
+     );
+   }
+   ```
+
+2. **내 화면의 약관 진입점(예: 설정 화면의 행)은 `openTermsDocument` 를 부른다.**
+   - `openTermsDocument` 는 `lib/features/terms/presentation/terms_document_opener.dart` 에, `TermsType` 은 `lib/features/terms/presentation/terms_detail_screen.dart` 에 있다 — 내 파일에서 두 파일을 import 한다.
+   - 주소를 정한 약관은 웹 문서를, 정하지 않은 약관은 앱 안 약관 화면을 연다.
+
+   ```dart
+   ListTile(
+     title: Text(context.l10n.termsPrivacy),
+     onTap: () => openTermsDocument(context, TermsType.privacy),
+   ),
+   ```
+
+3. **분석 · 시험을 돌리고 앱에서 확인한다.**
+   - 약관을 그리는 킷 시험은 이 함수 대신 킷 판 함수를 넣어 그리므로 함수를 바꿔도 그대로 통과한다.
+   - 앱을 새로 설치해 온보딩 마지막 화면에서 이용약관 · 개인정보처리방침 제목을 누르면 내 웹 문서가 앱 위 브라우저로 열린다.
+
+   ```bash
+   fvm dart analyze
+   fvm flutter test
+   ```
+
+알아 둘 동작:
+- 웹 문서 열기 자체가 실패하면 그 화면에 하단 알림 한 줄이 뜨고, 체크와 「시작하기」 는 그대로다.
+- 오프라인이면 브라우저가 자기 화면으로 알린다 — 킷은 열기 자체가 실패했을 때만 하단 알림을 보인다.
+- iOS 는 오프라인에서 Safari 보기 오류 화면과 함께 뒤 화면에 하단 알림이 뜰 수 있다.
+- 브라우저를 닫고 돌아오면 체크는 그대로다.
+  - 앱이 종료되면 체크를 다시 한다.
+- 알림 탭의 `/terms/service` · `/terms/privacy` 는 그 약관에 주소를 정했으면 홈으로 간 뒤 웹 문서를 연다 — 닫으면 홈이다.
+  - 주소를 정하지 않은 약관은 앱 안 약관 화면이 열린다.
+- 내 화면에서 `context.push(AppRoutes.termsPrivacy)` 처럼 약관 경로를 직접 열면 주소를 정해도 앱 안 화면이 뜬다 — `openTermsDocument` 를 부른다.
+- 주소는 `http:` · `https:` 만 쓴다 — 다른 스킴은 열리지 않고 앱 오류로 드러난다.
+
+되돌리기: 함수를 킷 판 `=> const AppTermsDocuments();` 로 되돌리고 더한 import 를 지운다 — 두 약관 모두 앱 안 화면으로 돌아간다.
 
 ### 로그인 시트 · 화면 이벤트 받기
 
