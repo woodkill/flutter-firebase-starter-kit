@@ -3473,7 +3473,6 @@ release 빌드에도 보이는 내 앱 설정(예: 거리 단위 · 기능 켜�
 1. **`app_terms_documents.dart` 에 import 를 더하고 함수를 두 약관의 주소를 돌려주는 함수로 바꾼다.**
    - `import 'app_terms_document_slot.dart';` 바로 위에 아래 import 세 줄(빈 줄 포함)을 더한다.
    - 킷 판 함수(`=> const AppTermsDocuments();` 로 끝나는 두 줄)를 아래 함수로 바꾼다 — 예는 앱 언어 코드와 flavor 로 주소를 고른다.
-   - 언어마다 문서가 따로 없으면 `language` 를 빼고, flavor 마다 같은 문서면 `base` 를 한 주소로 둔다.
 
    ```dart
    import 'package:flutter/widgets.dart';
