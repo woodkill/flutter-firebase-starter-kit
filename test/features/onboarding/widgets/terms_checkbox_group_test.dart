@@ -79,6 +79,12 @@ const _confirmations = <AppTermsConfirmation>[
   ),
 ];
 
+/// 주소를 준 확인 행 시험의 행 문구.
+const _linkedLabel = 'Test linked confirmation';
+
+/// 주소를 준 확인 행 시험의 행 안내.
+const _linkedHint = 'Test linked confirmation is required.';
+
 /// 부모가 확인 행 체크 값을 보유하는 테스트 하네스 (WR-16 이후 계약).
 ///
 /// 안내 표시 여부는 [showConfirmationHints] 로 고정한다 — 체크해도 내리지 않아,
@@ -88,17 +94,24 @@ class _ConfirmationHarness extends StatefulWidget {
   const _ConfirmationHarness({
     required this.showConfirmationHints,
     required this.onConfirmationCalls,
+    this.confirmations = _confirmations,
   });
 
   final bool showConfirmationHints;
   final List<(int, bool?)> onConfirmationCalls;
+
+  /// 묶음에 넘길 확인 행 — 기본은 안내가 있는 주소 없는 행 하나다.
+  final List<AppTermsConfirmation> confirmations;
 
   @override
   State<_ConfirmationHarness> createState() => _ConfirmationHarnessState();
 }
 
 class _ConfirmationHarnessState extends State<_ConfirmationHarness> {
-  final List<bool> _checks = List<bool>.filled(_confirmations.length, false);
+  late final List<bool> _checks = List<bool>.filled(
+    widget.confirmations.length,
+    false,
+  );
 
   @override
   Widget build(BuildContext context) {
@@ -111,7 +124,7 @@ class _ConfirmationHarnessState extends State<_ConfirmationHarness> {
       onPrivacyChanged: (_) {},
       onMarketingChanged: (_) {},
       onAllChanged: (_) {},
-      confirmations: _confirmations,
+      confirmations: widget.confirmations,
       confirmationChecks: List<bool>.of(_checks),
       onConfirmationChanged: (index, value) {
         widget.onConfirmationCalls.add((index, value));
@@ -123,15 +136,26 @@ class _ConfirmationHarnessState extends State<_ConfirmationHarness> {
 }
 
 /// 확인 행 하네스를 앱 틀에 넣어 돌려준다.
+///
+/// [confirmations] 는 묶음에 넘길 확인 행이고, [locale] · [observers] ·
+/// [overrides] 는 [_wrapInApp] 에 그대로 넘긴다.
 Widget _wrapConfirmations({
   required bool showConfirmationHints,
   required List<(int, bool?)> onConfirmationCalls,
+  List<AppTermsConfirmation> confirmations = _confirmations,
+  Locale? locale,
+  List<NavigatorObserver> observers = const <NavigatorObserver>[],
+  List<Override>? overrides,
 }) {
   return _wrapInApp(
     _ConfirmationHarness(
       showConfirmationHints: showConfirmationHints,
       onConfirmationCalls: onConfirmationCalls,
+      confirmations: confirmations,
     ),
+    locale: locale,
+    observers: observers,
+    overrides: overrides,
   );
 }
 
@@ -797,6 +821,17 @@ void main() {
     AppTermsDocuments privacyOnly(AppTermsDocumentsInput input) =>
         AppTermsDocuments(privacy: privacyUrl);
 
+    final confirmationUrl = Uri.parse('https://example.com/confirmation');
+
+    /// 주소를 준 확인 행 하나 — 안내가 있다.
+    final linkedConfirmations = <AppTermsConfirmation>[
+      AppTermsConfirmation(
+        label: _linkedLabel,
+        missingHint: _linkedHint,
+        detailUrl: confirmationUrl,
+      ),
+    ];
+
     /// 제목 링크를 화면 안으로 옮긴 뒤 누르고 화면 이동이 끝날 때까지 그린다.
     Future<void> tapTitle(WidgetTester tester, String label) async {
       final link = findTermsTitleLink(_tileOf(label));
@@ -908,6 +943,35 @@ void main() {
         );
         expect(recorder.calls, 0);
         expect(readTermsTileValue(tester, _tileOf(l10n.termsPrivacy)), isFalse);
+      },
+    );
+
+    testWidgets(
+      'T-35-ROW-01: 주소를 준 확인 행은 제목 링크가 하나이고, 누르면 그 주소를 열며 push 와 체크 변화가 없다',
+      (tester) async {
+        final calls = <(int, bool?)>[];
+        final counter = _PushCounter();
+        final launcher = FakeTermsDocumentLauncher();
+        await tester.pumpWidget(
+          _wrapConfirmations(
+            showConfirmationHints: false,
+            onConfirmationCalls: calls,
+            confirmations: linkedConfirmations,
+            observers: [counter],
+            overrides: termsDocumentOverrides(launcher: launcher),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        final tile = _tileOf(_linkedLabel);
+        expect(findTermsTitleLink(tile), findsOneWidget);
+        final pushesBefore = counter.pushes;
+        await tapTitle(tester, _linkedLabel);
+
+        expect(launcher.calls, <Uri>[confirmationUrl]);
+        expect(counter.pushes - pushesBefore, 0);
+        expect(calls, isEmpty);
+        expect(readTermsTileValue(tester, tile), isFalse);
       },
     );
   });

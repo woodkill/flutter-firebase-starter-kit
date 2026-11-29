@@ -19,7 +19,8 @@ import '../app_terms_confirmation_slot.dart';
 /// 다음 줄). 약관 본문이 있는 이용약관 · 개인정보처리방침 행은 이름 자체가
 /// 강조색(`colorScheme.primary`) 밑줄 링크다 — 이름을 누르면 약관 화면이 열리고
 /// 체크는 바뀌지 않으며, 체크는 체크박스 · 배지 · 행의 빈 자리 · "전체 동의"
-/// 로 한다. 확인 행 · 마케팅 행 이름은 링크가 아니다(본문 색 · 밑줄 없음).
+/// 로 한다. 주소를 준 확인 행도 이름이 같은 링크다. 마케팅 행과 주소 없는
+/// 확인 행 이름은 링크가 아니다(본문 색 · 밑줄 없음).
 /// 스크린 리더는 체크 항목(행)과 링크를 따로 읽는다 — 링크는 약관 이름을
 /// 읽고 "상세 보기"(`termsViewDetail`)를 안내로 읽는다.
 ///
@@ -98,6 +99,10 @@ class TermsCheckboxGroup extends StatelessWidget {
       ? confirmations[index].missingHint
       : null;
 
+  /// 확인 행 주소 [url] 을 여는 콜백 — 주소가 없으면 null(링크 없는 행)이다.
+  VoidCallback? _detailOpenerFor(BuildContext context, Uri? url) =>
+      url == null ? null : () => openTermsDocumentUrl(context, url);
+
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
@@ -147,7 +152,7 @@ class TermsCheckboxGroup extends StatelessWidget {
                 : (v) => onConfirmation(i, v),
             label: confirmations[i].label,
             isRequired: true,
-            onViewDetail: null,
+            onViewDetail: _detailOpenerFor(context, confirmations[i].detailUrl),
             hint: _hintFor(i),
           ),
         _TermsRow(

@@ -24,9 +24,9 @@ class AppTermsConfirmationsInput {
 
 /// 약관 동의 묶음의 필수 확인 행 하나 — 행 문구와 체크하지 않았을 때의 안내다.
 ///
-/// - 행은 개인정보처리방침 아래 · 마케팅 위에 [필수] 배지와 함께 그려지고,
-///   행 제목은 링크가 아니다(약관 본문이 있는 킷 두 행만 제목이 링크다). 행이
-///   여럿이면 목록 순서대로 그린다.
+/// - 행은 개인정보처리방침 아래 · 마케팅 위에 [필수] 배지와 함께 그려진다.
+///   [detailUrl] 을 준 행은 제목이 링크다(킷 두 약관 행과 같은 모양) — 주지
+///   않으면 제목은 링크가 아니다. 행이 여럿이면 목록 순서대로 그린다.
 /// - 이 행을 모두 체크해야 「시작하기」 로 진행한다. 「전체 동의」 가 이 행도
 ///   함께 켜고 끈다.
 /// - 킷이 나중에 필드를 더할 때는 기본값 있는 선택 인자로 더한다 — 이 행을
@@ -34,7 +34,11 @@ class AppTermsConfirmationsInput {
 @immutable
 class AppTermsConfirmation {
   /// [AppTermsConfirmation] 을 생성한다.
-  const AppTermsConfirmation({required this.label, this.missingHint});
+  const AppTermsConfirmation({
+    required this.label,
+    this.missingHint,
+    this.detailUrl,
+  });
 
   /// 행 문구 — 내 ARB 키로 만든 문구다.
   final String label;
@@ -44,4 +48,10 @@ class AppTermsConfirmation {
   ///
   /// null 이면 행 안내 없이 묶음 아래 공통 문구만 보인다.
   final String? missingHint;
+
+  /// 제목 링크가 열 웹 문서 주소 — null 이면 링크 없는 행이다(지금 행 그대로).
+  ///
+  /// 주면 제목이 킷 두 약관 행과 같은 밑줄 링크가 되고, 누르면 인앱 브라우저로
+  /// 열린다 — 체크는 바뀌지 않는다.
+  final Uri? detailUrl;
 }
