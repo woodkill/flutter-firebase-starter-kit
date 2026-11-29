@@ -14,6 +14,8 @@
 
 ## [Unreleased]
 
+## [1.0.0-rc.17] - 2026-11-30
+
 ### 사용자 조치
 
 - `pubspec.yaml` 의 `dependencies` 에 `url_launcher` 를 이미 더해 둔 저장소는 이 판을 받을 때 충돌 없이 `url_launcher:` 줄이 둘 남아 `fvm flutter pub get` 이 `Duplicate mapping key` 로 멈춘다 — 킷이 더한 두 줄(주석 한 줄 · `url_launcher: ^6.3.2`)을 지우고 내 줄을 남긴 뒤 `fvm flutter pub get` 을 다시 실행하고 커밋한다. lock 에 받아 둔 판은 그대로다. `url_launcher` 를 더하지 않았다면 할 일이 없다.
@@ -326,7 +328,8 @@
 - 앱 ID 변경 도구(`bin/rename.dart`)가 Android 앱 ID · iOS 번들 ID · 앱 이름 · Firebase 프로젝트 ID 접두어를 새 값으로 바꾼다(미리 보기가 기본).
 - 정적 분석: woody_lints · riverpod_lint 규칙으로 코드를 검사한다.
 
-[Unreleased]: https://github.com/woodkill/flutter-firebase-starter-kit/compare/v1.0.0-rc.16...HEAD
+[Unreleased]: https://github.com/woodkill/flutter-firebase-starter-kit/compare/v1.0.0-rc.17...HEAD
+[1.0.0-rc.17]: https://github.com/woodkill/flutter-firebase-starter-kit/releases/tag/v1.0.0-rc.17
 [1.0.0-rc.16]: https://github.com/woodkill/flutter-firebase-starter-kit/releases/tag/v1.0.0-rc.16
 [1.0.0-rc.15]: https://github.com/woodkill/flutter-firebase-starter-kit/releases/tag/v1.0.0-rc.15
 [1.0.0-rc.14]: https://github.com/woodkill/flutter-firebase-starter-kit/releases/tag/v1.0.0-rc.14
