@@ -475,6 +475,10 @@ class AppLocalizationsEn extends AppLocalizations {
   String get termsDetailPrivacyTitle => 'Privacy policy';
 
   @override
+  String get termsDocumentOpenFailed =>
+      'Couldn\'t open the document. Please try again in a moment.';
+
+  @override
   String get termsDetailPlaceholder =>
       'Place your terms content here. Replace this placeholder with the final copy reviewed by your legal team.';
 

@@ -195,6 +195,7 @@
   "termsRequiredError": "必須項目にすべて同意してください。",
   "termsDetailServiceTitle": "利用規約",
   "termsDetailPrivacyTitle": "プライバシーポリシー",
+  "termsDocumentOpenFailed": "文書を開けませんでした。しばらくしてからもう一度お試しください。",
   "termsDetailPlaceholder": "ここに規約の本文を記載してください。プロジェクトの法務チームが確認した最終版に置き換えてください。",
 
   "splashPreparing": "アプリを準備しています...",

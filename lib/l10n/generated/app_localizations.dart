@@ -964,6 +964,12 @@ abstract class AppLocalizations {
   /// **'Privacy policy'**
   String get termsDetailPrivacyTitle;
 
+  /// SnackBar shown when a terms web document could not be opened
+  ///
+  /// In en, this message translates to:
+  /// **'Couldn\'t open the document. Please try again in a moment.'**
+  String get termsDocumentOpenFailed;
+
   /// Placeholder body of the terms detail screen (to be replaced per project)
   ///
   /// In en, this message translates to:

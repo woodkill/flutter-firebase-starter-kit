@@ -465,6 +465,9 @@ class AppLocalizationsJa extends AppLocalizations {
   String get termsDetailPrivacyTitle => 'プライバシーポリシー';
 
   @override
+  String get termsDocumentOpenFailed => '文書を開けませんでした。しばらくしてからもう一度お試しください。';
+
+  @override
   String get termsDetailPlaceholder =>
       'ここに規約の本文を記載してください。プロジェクトの法務チームが確認した最終版に置き換えてください。';
 

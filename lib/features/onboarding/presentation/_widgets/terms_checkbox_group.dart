@@ -1,10 +1,10 @@
 import 'package:flutter/material.dart';
-import 'package:go_router/go_router.dart';
 
 import '../../../../core/l10n/l10n_extensions.dart';
-import '../../../../core/router/app_routes.dart';
 import '../../../../core/theme/theme_extensions.dart';
 import '../../../../shared/widgets/keep_hangul_words_text.dart';
+import '../../../terms/presentation/terms_detail_screen.dart';
+import '../../../terms/presentation/terms_document_opener.dart';
 import '../app_terms_confirmation_slot.dart';
 
 /// 약관 체크박스 그룹 (Phase 10 D-15, D-17, D-21 · 약관 링크 자리는 quick 261118-ocx · 261125-she 개정).
@@ -130,14 +130,14 @@ class TermsCheckboxGroup extends StatelessWidget {
           onChanged: onServiceChanged,
           label: l10n.termsService,
           isRequired: true,
-          onViewDetail: () => context.push(AppRoutes.termsService),
+          onViewDetail: () => openTermsDocument(context, TermsType.service),
         ),
         _TermsRow(
           value: privacy,
           onChanged: onPrivacyChanged,
           label: l10n.termsPrivacy,
           isRequired: true,
-          onViewDetail: () => context.push(AppRoutes.termsPrivacy),
+          onViewDetail: () => openTermsDocument(context, TermsType.privacy),
         ),
         for (var i = 0; i < confirmations.length; i++)
           _TermsRow(

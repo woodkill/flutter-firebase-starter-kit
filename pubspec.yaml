@@ -108,6 +108,9 @@ dependencies:
   riverpod_annotation: ^4.0.2
   shared_preferences: ^2.5.5
 
+  # 약관 웹 문서를 인앱 브라우저로 여는 코드가 직접 import 하므로 직접 의존으로 둔다.
+  url_launcher: ^6.3.2
+
 dev_dependencies:
   build_runner: ^2.13.1
 

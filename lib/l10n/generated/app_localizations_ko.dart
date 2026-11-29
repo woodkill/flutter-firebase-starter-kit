@@ -465,6 +465,9 @@ class AppLocalizationsKo extends AppLocalizations {
   String get termsDetailPrivacyTitle => '개인정보처리방침';
 
   @override
+  String get termsDocumentOpenFailed => '문서를 열 수 없어요. 잠시 뒤 다시 시도해 주세요.';
+
+  @override
   String get termsDetailPlaceholder =>
       '여기에 약관 내용을 채워 넣으세요. 프로젝트의 법무팀 검토를 거친 최종 문구로 교체해야 합니다.';
 

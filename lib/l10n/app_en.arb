@@ -752,6 +752,11 @@
     "description": "AppBar title of the Privacy policy detail screen"
   },
 
+  "termsDocumentOpenFailed": "Couldn't open the document. Please try again in a moment.",
+  "@termsDocumentOpenFailed": {
+    "description": "SnackBar shown when a terms web document could not be opened"
+  },
+
   "termsDetailPlaceholder": "Place your terms content here. Replace this placeholder with the final copy reviewed by your legal team.",
   "@termsDetailPlaceholder": {
     "description": "Placeholder body of the terms detail screen (to be replaced per project)"
