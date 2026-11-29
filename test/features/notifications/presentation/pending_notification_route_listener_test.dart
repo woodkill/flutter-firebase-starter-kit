@@ -19,6 +19,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_starter_kit/core/providers/firebase_providers.dart';
 import 'package:flutter_starter_kit/core/providers/locale_provider.dart';
 import 'package:flutter_starter_kit/core/router/app_routes.dart';
@@ -27,10 +28,13 @@ import 'package:flutter_starter_kit/features/notifications/application/pending_n
 import 'package:flutter_starter_kit/features/notifications/data/local_notifications_service.dart';
 import 'package:flutter_starter_kit/features/notifications/data/messaging_service.dart';
 import 'package:flutter_starter_kit/features/notifications/presentation/pending_notification_route_listener.dart';
+import 'package:flutter_starter_kit/features/terms/presentation/app_terms_document_slot.dart';
+import 'package:flutter_starter_kit/l10n/generated/app_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../helpers/route_tree.dart' show readMatchedLocations;
+import '../../../helpers/terms_document_fakes.dart';
 import '../notification_test_fakes.dart';
 
 /// 테스트 라우터 · 탭 핸들러를 띄운 앱 한 벌.
@@ -40,8 +44,62 @@ typedef _App = ({
   FakeLocalNotificationsService local,
 });
 
+/// 개인정보처리방침 화면 표지 문구 (약관 웹 문서 시험 라우터).
+const String _kTestTermsPrivacyLabel = 'terms-privacy-screen';
+
+/// 문서 자리에 적는 개인정보처리방침 웹 문서 주소.
+final Uri _privacyUrl = Uri.parse('https://example.com/privacy');
+
+/// 개인정보처리방침만 웹 문서인 문서 자리.
+AppTermsDocuments _privacyOnly(AppTermsDocumentsInput input) =>
+    AppTermsDocuments(privacy: _privacyUrl);
+
+/// 약관 웹 문서 시험 라우터 — [buildNotificationTestRouter] 에 개인정보처리방침
+/// 화면을 더한 모양이다.
+///
+/// 설정 · 두 약관은 홈의 하위 route 라 `go` 로 열어도 홈이 스택 아래에 남는다.
+GoRouter _buildTermsDocumentTestRouter() => GoRouter(
+  initialLocation: AppRoutes.home,
+  routes: [
+    GoRoute(
+      path: AppRoutes.home,
+      builder: (context, state) => const Scaffold(
+        body: Column(
+          children: [PendingNotificationRouteListener(), Text(kTestHomeLabel)],
+        ),
+      ),
+      routes: [
+        GoRoute(
+          path: AppRoutes.settingsSegment,
+          builder: (context, state) =>
+              const Scaffold(body: Text(kTestSettingsLabel)),
+        ),
+        GoRoute(
+          path: AppRoutes.termsServiceSegment,
+          builder: (context, state) =>
+              const Scaffold(body: Text(kTestTermsServiceLabel)),
+        ),
+        GoRoute(
+          path: AppRoutes.termsPrivacySegment,
+          builder: (context, state) =>
+              const Scaffold(body: Text(_kTestTermsPrivacyLabel)),
+        ),
+      ],
+    ),
+  ],
+);
+
 /// fake 를 주입하고 탭 핸들러를 깨운 앱을 그린다.
-Future<_App> _pumpApp(WidgetTester tester) async {
+///
+/// 약관 문서 자리 · launcher 는 킷 판 기본값(두 약관 앱 안 화면 · 늘 `true`
+/// 인 가짜)이다. [extraOverrides] 를 주면 그 기본값 대신 쓴다 — 같은 provider
+/// 를 두 번 override 하면 container 가 assert 로 멈춘다. [router] 가 없으면
+/// [buildNotificationTestRouter] 다.
+Future<_App> _pumpApp(
+  WidgetTester tester, {
+  List<Override> extraOverrides = const <Override>[],
+  GoRouter? router,
+}) async {
   final messaging = FakeMessagingService();
   final local = FakeLocalNotificationsService();
   final container = ProviderContainer(
@@ -52,22 +110,29 @@ Future<_App> _pumpApp(WidgetTester tester) async {
       localeProvider.overrideWith(
         () => FixedLocaleNotifier(const Locale('ko')),
       ),
+      if (extraOverrides.isEmpty) ...kitTermsDocumentOverrides,
+      ...extraOverrides,
     ],
   );
   addTearDown(container.dispose);
   addTearDown(messaging.close);
-  final router = buildNotificationTestRouter();
-  addTearDown(router.dispose);
+  final GoRouter appRouter = router ?? buildNotificationTestRouter();
+  addTearDown(appRouter.dispose);
   container.listen(notificationTapHandlerProvider, (previous, next) {});
 
   await tester.pumpWidget(
     UncontrolledProviderScope(
       container: container,
-      child: MaterialApp.router(routerConfig: router),
+      child: MaterialApp.router(
+        locale: const Locale('ko'),
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        routerConfig: appRouter,
+      ),
     ),
   );
   await tester.pumpAndSettle();
-  return (container: container, router: router, local: local);
+  return (container: container, router: appRouter, local: local);
 }
 
 void main() {
@@ -188,6 +253,39 @@ void main() {
         reason: '홈 mount 전 pending 으로 연 설정 아래에도 홈이 남는다 (Phase 17.2)',
       );
       expect(container.read(pendingNotificationRouteProvider), isNull);
+    });
+  });
+
+  group('약관 웹 문서 알림 (T-35-PUSH)', () {
+    testWidgets('T-35-PUSH-01: 설정 화면 위에서 웹 문서를 정한 약관 알림 탭 → '
+        '홈으로 간 뒤 그 주소를 연다 · 설정 화면 안 보임', (tester) async {
+      final launcher = FakeTermsDocumentLauncher();
+      final app = await _pumpApp(
+        tester,
+        extraOverrides: termsDocumentOverrides(
+          build: _privacyOnly,
+          launcher: launcher,
+        ),
+        router: _buildTermsDocumentTestRouter(),
+      );
+      unawaited(app.router.push(AppRoutes.settings));
+      await tester.pumpAndSettle();
+      expect(find.text(kTestSettingsLabel), findsOneWidget);
+
+      app.local.onTap!(AppRoutes.termsPrivacy);
+      await tester.pumpAndSettle();
+
+      expect(app.router.state.uri.path, AppRoutes.home);
+      expect(
+        readMatchedLocations(app.router.routerDelegate.currentConfiguration),
+        <String>[AppRoutes.home],
+        reason: '웹 문서를 닫으면 홈이다 — 설정 화면이 아래에 남지 않는다',
+      );
+      expect(find.text(kTestSettingsLabel, skipOffstage: false), findsNothing);
+      expect(find.text(kTestHomeLabel), findsOneWidget);
+      expect(launcher.calls, <Uri>[_privacyUrl]);
+      expect(app.container.read(pendingNotificationRouteProvider), isNull);
+      expect(tester.takeException(), isNull);
     });
   });
 }

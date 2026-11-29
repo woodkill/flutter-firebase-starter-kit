@@ -17,8 +17,10 @@ enum TermsType {
 ///
 /// `/terms/service`, `/terms/privacy` 두 경로에서 [type] 으로 분기한다.
 /// Starter Kit 은 placeholder 텍스트만 제공하므로, 프로젝트에서 실제 약관
-/// 본문(이용약관, 개인정보처리방침)으로 교체해야 한다. 또는 WebView +
-/// 원격 URL 로 교체하는 방안도 검토 가능 (Starter Kit 범위 밖).
+/// 본문(이용약관, 개인정보처리방침)으로 교체해야 한다. 웹 문서로 열려면 문서
+/// 자리 `app_terms_documents.dart` 에 그 약관의 주소를 적는다 — 킷
+/// 진입점(온보딩 「상세 보기」 · 알림 탭)과 `openTermsDocument` 를 부르는 앱
+/// 진입점이 이 화면 대신 인앱 브라우저로 연다.
 class TermsDetailScreen extends StatelessWidget {
   /// [TermsDetailScreen] 을 생성한다.
   const TermsDetailScreen({required this.type, super.key});
