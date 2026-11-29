@@ -329,6 +329,8 @@ void main() {
       return (container.read(termsDocumentLauncherProvider), calls);
     }
 
+    // 채널 인자는 `inAppWebView` · `platformDefault`(https)와 같다 — 모드
+    // 자체는 T-35-SLOT-04 가 고정한다.
     testWidgets('T-35-OPEN-08: https 주소는 인앱 브라우저 모드로 채널에 한 번 '
         '보내고 true 를 돌려준다', (tester) async {
       final (launcher, calls) = readRealLauncher();
