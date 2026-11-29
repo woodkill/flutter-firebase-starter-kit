@@ -26,6 +26,8 @@ import 'package:go_router/go_router.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'terms_document_fakes.dart';
+
 class _MockFirebaseAuth extends Mock implements fb.FirebaseAuth {}
 
 class _MockFirebaseAnalytics extends Mock implements FirebaseAnalytics {}
@@ -68,7 +70,8 @@ ProviderContainer buildRouteTableContainer() => ProviderContainer(
 /// `isFirebaseInitialized=false` 로 guard 를 통과시키고(실 Firebase 미접촉),
 /// production 과 같은 모양의 analytics observer · [AnalyticsService] 를 mock
 /// [FirebaseAnalytics] 에 연결해 `screen_view` 발신을 계측한다.
-/// [extraOverrides] 는 기본 override 뒤에 붙는다 — 설정 · 계정 화면처럼 실
+/// 약관 문서 자리는 킷 판 · 가짜 launcher 로 둔다(사용자 파일을 채운 저장소에서도
+/// 킷 판 그대로 그린다). [extraOverrides] 는 기본 override 뒤에 붙는다 — 설정 · 계정 화면처럼 실
 /// Firebase 에 닿는 화면을 그릴 때 그 화면의 의존성을 여기서 바꾼다.
 Future<ProductionApp> pumpProductionApp(
   WidgetTester tester, {
@@ -101,6 +104,7 @@ Future<ProductionApp> pumpProductionApp(
       analyticsServiceProvider.overrideWith(
         (ref) => AnalyticsService(mockAnalytics, isEnabled: true),
       ),
+      ...kitTermsDocumentOverrides,
       ...extraOverrides,
     ],
   );

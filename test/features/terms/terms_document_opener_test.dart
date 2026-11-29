@@ -3,6 +3,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_starter_kit/core/router/app_routes.dart';
@@ -14,14 +15,22 @@ import 'package:flutter_starter_kit/l10n/generated/app_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../helpers/keep_hangul_words_finder.dart';
 import '../../helpers/terms_document_fakes.dart';
 
 /// 개인정보처리방침 웹 문서 주소(시험 값).
 final Uri _privacyUrl = Uri.parse('https://example.com/privacy');
 
+/// 이용약관 웹 문서 주소(시험 값).
+final Uri _serviceUrl = Uri.parse('https://example.com/service');
+
 /// 개인정보처리방침만 웹 문서로 여는 문서 자리.
 AppTermsDocuments _privacyOnly(AppTermsDocumentsInput input) =>
     AppTermsDocuments(privacy: _privacyUrl);
+
+/// 두 약관 모두 웹 문서로 여는 문서 자리 — 두 주소가 다르다.
+AppTermsDocuments _both(AppTermsDocumentsInput input) =>
+    AppTermsDocuments(service: _serviceUrl, privacy: _privacyUrl);
 
 /// 앱 안 화면 stub 문구.
 const String _serviceStub = 'SERVICE_DETAIL';
@@ -146,6 +155,150 @@ void main() {
         expect(router.state.uri.path, AppRoutes.termsService);
         expect(find.text(_serviceStub), findsOneWidget);
         expect(launcher.calls, <Uri>[_privacyUrl]);
+      },
+    );
+
+    for (final (name, Future<bool> Function() result) in [
+      ('T-35-OPEN-02: launcher 가 true 를 돌려주면 하단 알림이 없다', () async => true),
+      (
+        'T-35-OPEN-03: launcher 가 false(iOS 첫 로드 전 닫기)를 돌려주면 하단 알림이 없다',
+        () async => false,
+      ),
+    ]) {
+      testWidgets(name, (tester) async {
+        final launcher = FakeTermsDocumentLauncher(result: result);
+        final outcome = _UrlOutcome();
+        await _pumpOpenerApp(
+          tester,
+          launcher: launcher,
+          directUrl: _privacyUrl,
+          outcome: outcome,
+        );
+
+        await tester.tap(find.text('open-url'));
+        await tester.pumpAndSettle();
+
+        expect(launcher.calls, <Uri>[_privacyUrl], reason: name);
+        expect(outcome.done, isTrue, reason: name);
+        expect(outcome.error, isNull, reason: name);
+        expect(find.byType(SnackBar), findsNothing, reason: name);
+      });
+    }
+
+    for (final locale in const [Locale('ko'), Locale('en'), Locale('ja')]) {
+      testWidgets(
+        'T-35-OPEN-04: PlatformException(ACTIVITY_NOT_FOUND) 이면 그 언어 문구로 '
+        '하단 알림 한 줄이 뜨고 단추가 없다 — ${locale.languageCode}',
+        (tester) async {
+          final launcher = FakeTermsDocumentLauncher(
+            result: () async =>
+                throw PlatformException(code: 'ACTIVITY_NOT_FOUND'),
+          );
+          final outcome = _UrlOutcome();
+          await _pumpOpenerApp(
+            tester,
+            launcher: launcher,
+            directUrl: _privacyUrl,
+            outcome: outcome,
+            locale: locale,
+          );
+
+          await tester.tap(find.text('open-url'));
+          await tester.pumpAndSettle();
+
+          final l10n = lookupAppLocalizations(locale);
+          expect(find.byType(SnackBar), findsOneWidget);
+          expect(
+            findKeepHangulWordsText(l10n.termsDocumentOpenFailed),
+            findsOneWidget,
+          );
+          expect(tester.widget<SnackBar>(find.byType(SnackBar)).action, isNull);
+          expect(outcome.done, isTrue);
+          expect(outcome.error, isNull);
+        },
+      );
+    }
+
+    testWidgets(
+      'T-35-OPEN-05: PlatformException(Error) 로 두 번 실패하면 하단 알림은 한 줄만 남는다',
+      (tester) async {
+        final launcher = FakeTermsDocumentLauncher(
+          result: () async => throw PlatformException(code: 'Error'),
+        );
+        await _pumpOpenerApp(
+          tester,
+          launcher: launcher,
+          directUrl: _privacyUrl,
+          outcome: _UrlOutcome(),
+        );
+
+        await tester.tap(find.text('open-url'));
+        await tester.pump();
+        await tester.tap(find.text('open-url'));
+        await tester.pumpAndSettle();
+
+        expect(launcher.calls, <Uri>[_privacyUrl, _privacyUrl]);
+        expect(find.byType(SnackBar), findsOneWidget);
+      },
+    );
+
+    testWidgets(
+      'T-35-OPEN-06: ArgumentError 는 openTermsDocumentUrl 의 Future 로 그대로 나오고 하단 알림이 없다',
+      (tester) async {
+        final launcher = FakeTermsDocumentLauncher(
+          result: () async => throw ArgumentError.value('x', 'url'),
+        );
+        final outcome = _UrlOutcome();
+        await _pumpOpenerApp(
+          tester,
+          launcher: launcher,
+          directUrl: _privacyUrl,
+          outcome: outcome,
+        );
+
+        await tester.tap(find.text('open-url'));
+        await tester.pumpAndSettle();
+
+        expect(outcome.done, isTrue);
+        expect(outcome.error, isA<ArgumentError>());
+        expect(find.byType(SnackBar), findsNothing);
+      },
+    );
+
+    testWidgets(
+      'T-35-OPEN-07: resolveTermsDocumentUrl 은 약관마다 문서 자리의 자기 값을 돌려준다',
+      (tester) async {
+        for (final (name, build, service, privacy)
+            in <(String, AppTermsDocumentsBuilder, Uri?, Uri?)>[
+              ('두 주소 다름', _both, _serviceUrl, _privacyUrl),
+              ('개인정보만', _privacyOnly, null, _privacyUrl),
+              ('둘 다 없음', buildKitTermsDocuments, null, null),
+            ]) {
+          late BuildContext captured;
+          await tester.pumpWidget(
+            ProviderScope(
+              key: ValueKey<String>(name),
+              overrides: termsDocumentOverrides(build: build),
+              child: Builder(
+                builder: (context) {
+                  captured = context;
+                  return const SizedBox.shrink();
+                },
+              ),
+            ),
+          );
+
+          expect(
+            resolveTermsDocumentUrl(captured, TermsType.service),
+            service,
+            reason: name,
+          );
+          expect(
+            resolveTermsDocumentUrl(captured, TermsType.privacy),
+            privacy,
+            reason: name,
+          );
+        }
       },
     );
   });

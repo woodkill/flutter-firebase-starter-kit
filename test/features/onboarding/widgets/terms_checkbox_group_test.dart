@@ -5,15 +5,18 @@ import 'package:flutter/semantics.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_starter_kit/core/router/app_routes.dart';
 import 'package:flutter_starter_kit/core/theme/app_theme.dart';
 import 'package:flutter_starter_kit/features/onboarding/presentation/_widgets/terms_checkbox_group.dart';
 import 'package:flutter_starter_kit/features/onboarding/presentation/app_terms_confirmation_slot.dart';
+import 'package:flutter_starter_kit/features/terms/presentation/app_terms_document_slot.dart';
 import 'package:flutter_starter_kit/l10n/generated/app_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../helpers/keep_hangul_words_finder.dart';
+import '../../../helpers/terms_document_fakes.dart';
 import '../../../helpers/terms_tile_finder.dart';
 
 /// 부모가 3 플래그를 보유하는 테스트 하네스 (WR-16 이후 계약).
@@ -193,14 +196,17 @@ Widget _wrap(_ChangeRecorder recorder) =>
 /// [child] 를 앱 틀(테마 · 문구 · 라우터)에 넣어 돌려준다.
 ///
 /// [locale] 이 null 이면 기본 언어(en)로 그리고, [observers] 는 라우터의
-/// 화면 이동을 지켜본다.
+/// 화면 이동을 지켜본다. [overrides] 가 null 이면 약관 문서 자리를 킷 판 ·
+/// 가짜 launcher 로 둔다.
 Widget _wrapInApp(
   Widget child, {
   Locale? locale,
   List<NavigatorObserver> observers = const <NavigatorObserver>[],
+  List<Override>? overrides,
 }) {
   final router = _buildRouter(child, observers: observers);
   return ProviderScope(
+    overrides: overrides ?? kitTermsDocumentOverrides,
     child: MaterialApp.router(
       theme: AppTheme.light(),
       locale: locale,
@@ -784,6 +790,126 @@ void main() {
         isFalse,
       );
     });
+  });
+
+  group('약관 문서 자리', () {
+    final privacyUrl = Uri.parse('https://example.com/privacy');
+    AppTermsDocuments privacyOnly(AppTermsDocumentsInput input) =>
+        AppTermsDocuments(privacy: privacyUrl);
+
+    /// 제목 링크를 화면 안으로 옮긴 뒤 누르고 화면 이동이 끝날 때까지 그린다.
+    Future<void> tapTitle(WidgetTester tester, String label) async {
+      final link = findTermsTitleLink(_tileOf(label));
+      await tester.ensureVisible(link);
+      await tester.pumpAndSettle();
+      await tester.tap(link);
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets(
+      'T-35-GROUP-01: 킷 판 자리에서 두 「상세 보기」 는 앱 안 화면을 1 번씩 push 하고 launcher 를 부르지 않는다',
+      (tester) async {
+        final recorder = _ChangeRecorder();
+        final counter = _PushCounter();
+        final launcher = FakeTermsDocumentLauncher();
+        await tester.pumpWidget(
+          _wrapInApp(
+            _TermsHarness(recorder: recorder),
+            observers: [counter],
+            overrides: termsDocumentOverrides(launcher: launcher),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        final l10n = AppLocalizations.of(
+          tester.element(find.byType(TermsCheckboxGroup)),
+        );
+        for (final (label, page) in [
+          (l10n.termsService, 'SERVICE_DETAIL'),
+          (l10n.termsPrivacy, 'PRIVACY_DETAIL'),
+        ]) {
+          final before = counter.pushes;
+          await tapTitle(tester, label);
+          expect(counter.pushes - before, 1, reason: label);
+          expect(find.text(page), findsOneWidget, reason: label);
+
+          Navigator.of(tester.element(find.text(page))).pop();
+          await tester.pumpAndSettle();
+        }
+        expect(launcher.calls, isEmpty);
+        expect(recorder.calls, 0);
+      },
+    );
+
+    testWidgets(
+      'T-35-GROUP-02: 개인정보처리방침만 주소면 개인정보 제목은 그 주소를 열고 이용약관 제목은 앱 안 화면을 연다',
+      (tester) async {
+        final recorder = _ChangeRecorder();
+        final counter = _PushCounter();
+        final launcher = FakeTermsDocumentLauncher();
+        await tester.pumpWidget(
+          _wrapInApp(
+            _TermsHarness(recorder: recorder),
+            observers: [counter],
+            overrides: termsDocumentOverrides(
+              build: privacyOnly,
+              launcher: launcher,
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        final l10n = AppLocalizations.of(
+          tester.element(find.byType(TermsCheckboxGroup)),
+        );
+        final pushesBefore = counter.pushes;
+        await tapTitle(tester, l10n.termsPrivacy);
+        expect(launcher.calls, <Uri>[privacyUrl]);
+        expect(counter.pushes - pushesBefore, 0);
+        expect(find.text('PRIVACY_DETAIL'), findsNothing);
+
+        await tapTitle(tester, l10n.termsService);
+        expect(counter.pushes - pushesBefore, 1);
+        expect(find.text('SERVICE_DETAIL'), findsOneWidget);
+        expect(launcher.calls, <Uri>[privacyUrl]);
+        expect(recorder.calls, 0);
+      },
+    );
+
+    testWidgets(
+      'T-35-GROUP-03: 열기가 PlatformException 으로 실패하면 하단 알림 한 줄이 뜨고 체크는 그대로다',
+      (tester) async {
+        final recorder = _ChangeRecorder();
+        final launcher = FakeTermsDocumentLauncher(
+          result: () async =>
+              throw PlatformException(code: 'ACTIVITY_NOT_FOUND'),
+        );
+        await tester.pumpWidget(
+          _wrapInApp(
+            _TermsHarness(recorder: recorder),
+            overrides: termsDocumentOverrides(
+              build: privacyOnly,
+              launcher: launcher,
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        final l10n = AppLocalizations.of(
+          tester.element(find.byType(TermsCheckboxGroup)),
+        );
+        await tapTitle(tester, l10n.termsPrivacy);
+
+        expect(launcher.calls, <Uri>[privacyUrl]);
+        expect(find.byType(SnackBar), findsOneWidget);
+        expect(
+          findKeepHangulWordsText(l10n.termsDocumentOpenFailed),
+          findsOneWidget,
+        );
+        expect(recorder.calls, 0);
+        expect(readTermsTileValue(tester, _tileOf(l10n.termsPrivacy)), isFalse);
+      },
+    );
   });
 }
 
