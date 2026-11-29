@@ -53,5 +53,8 @@ class AppTermsConfirmation {
   ///
   /// 주면 제목이 킷 두 약관 행과 같은 밑줄 링크가 되고, 누르면 인앱 브라우저로
   /// 열린다 — 체크는 바뀌지 않는다.
+  ///
+  /// 주소는 `http:` · `https:` 만 쓴다 — 어길 때 동작은 `docs/guide.md`
+  /// 「약관 문서를 웹 주소로 열기」 의 「알아 둘 동작」 끝 줄에 있다.
   final Uri? detailUrl;
 }
