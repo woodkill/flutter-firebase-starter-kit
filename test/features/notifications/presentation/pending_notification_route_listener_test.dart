@@ -104,12 +104,13 @@ GoRouter _buildTermsDocumentTestRouter() => GoRouter(
 
 /// fake 를 주입하고 탭 핸들러를 깨운 앱을 그린다.
 ///
-/// 약관 문서 자리 · launcher 는 킷 판 기본값(두 약관 앱 안 화면 · 늘 `true`
-/// 인 가짜)이다. [extraOverrides] 를 주면 그 기본값 대신 쓴다 — 같은 provider
-/// 를 두 번 override 하면 container 가 assert 로 멈춘다. [router] 가 없으면
+/// 약관 문서 자리 · launcher override 는 [termsOverrides] 다 — 주지 않으면
+/// 킷 판 기본값(두 약관 앱 안 화면 · 늘 `true` 인 가짜)이다. 그 밖의
+/// override 는 [extraOverrides] 로 주고 늘 뒤에 붙는다. [router] 가 없으면
 /// [buildNotificationTestRouter] 다.
 Future<_App> _pumpApp(
   WidgetTester tester, {
+  List<Override>? termsOverrides,
   List<Override> extraOverrides = const <Override>[],
   GoRouter? router,
 }) async {
@@ -123,7 +124,7 @@ Future<_App> _pumpApp(
       localeProvider.overrideWith(
         () => FixedLocaleNotifier(const Locale('ko')),
       ),
-      if (extraOverrides.isEmpty) ...kitTermsDocumentOverrides,
+      ...(termsOverrides ?? kitTermsDocumentOverrides),
       ...extraOverrides,
     ],
   );
@@ -275,7 +276,7 @@ void main() {
       final launcher = FakeTermsDocumentLauncher();
       final app = await _pumpApp(
         tester,
-        extraOverrides: termsDocumentOverrides(
+        termsOverrides: termsDocumentOverrides(
           build: _privacyOnly,
           launcher: launcher,
         ),
@@ -306,7 +307,7 @@ void main() {
       final launcher = FakeTermsDocumentLauncher();
       final app = await _pumpApp(
         tester,
-        extraOverrides: termsDocumentOverrides(launcher: launcher),
+        termsOverrides: termsDocumentOverrides(launcher: launcher),
         router: _buildTermsDocumentTestRouter(),
       );
 
@@ -329,7 +330,7 @@ void main() {
       final launcher = FakeTermsDocumentLauncher();
       final app = await _pumpApp(
         tester,
-        extraOverrides: termsDocumentOverrides(
+        termsOverrides: termsDocumentOverrides(
           build: _privacyOnly,
           launcher: launcher,
         ),
@@ -353,7 +354,7 @@ void main() {
       );
       final app = await _pumpApp(
         tester,
-        extraOverrides: termsDocumentOverrides(
+        termsOverrides: termsDocumentOverrides(
           build: _privacyOnly,
           launcher: launcher,
         ),
@@ -381,7 +382,7 @@ void main() {
       final launcher = FakeTermsDocumentLauncher();
       final app = await _pumpApp(
         tester,
-        extraOverrides: termsDocumentOverrides(
+        termsOverrides: termsDocumentOverrides(
           build: _bothDocuments,
           launcher: launcher,
         ),
@@ -412,7 +413,7 @@ void main() {
       final launcher = FakeTermsDocumentLauncher();
       final app = await _pumpApp(
         tester,
-        extraOverrides: termsDocumentOverrides(
+        termsOverrides: termsDocumentOverrides(
           build: _serviceOnly,
           launcher: launcher,
         ),
