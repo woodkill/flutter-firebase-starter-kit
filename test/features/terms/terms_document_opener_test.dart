@@ -308,4 +308,52 @@ void main() {
       },
     );
   });
+
+  group('실제 launcher — 플러그인 채널 (T-35-OPEN)', () {
+    const channel = MethodChannel('plugins.flutter.io/url_launcher');
+
+    /// 채널 호출을 기록하는 가짜 처리기를 걸고 실제 launcher 함수를 읽는다.
+    (TermsDocumentLauncher, List<MethodCall>) readRealLauncher() {
+      final calls = <MethodCall>[];
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(channel, (call) async {
+            calls.add(call);
+            return true;
+          });
+      addTearDown(
+        () => TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+            .setMockMethodCallHandler(channel, null),
+      );
+      final container = ProviderContainer();
+      addTearDown(container.dispose);
+      return (container.read(termsDocumentLauncherProvider), calls);
+    }
+
+    testWidgets('T-35-OPEN-08: https 주소는 인앱 브라우저 모드로 채널에 한 번 '
+        '보내고 true 를 돌려준다', (tester) async {
+      final (launcher, calls) = readRealLauncher();
+
+      final bool result = await launcher(_privacyUrl);
+
+      expect(result, isTrue);
+      expect(calls, hasLength(1));
+      expect(calls.single.method, 'launch');
+      final args = calls.single.arguments as Map<Object?, Object?>;
+      expect(args['url'], _privacyUrl.toString());
+      expect(args['useSafariVC'], isTrue);
+      expect(args['useWebView'], isTrue);
+    });
+
+    testWidgets('T-35-OPEN-09: http(s) 아닌 주소는 ArgumentError 로 끝나고 '
+        '채널 호출은 0 이다', (tester) async {
+      final (launcher, calls) = readRealLauncher();
+
+      await expectLater(
+        () => launcher(Uri.parse('mailto:a@example.com')),
+        throwsA(isA<ArgumentError>()),
+      );
+
+      expect(calls, isEmpty);
+    });
+  });
 }

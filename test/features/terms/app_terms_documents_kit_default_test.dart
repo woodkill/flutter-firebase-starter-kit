@@ -72,6 +72,20 @@ void main() {
           ],
         );
       });
+
+      test('T-35-SLOT-04: terms_document_opener.dart 는 launchUrl 을 인앱 '
+          '브라우저 모드 한 곳에서만 부른다', () {
+        final String code = stripSlashComments(readTrackedFile(_openerPath));
+
+        expect(
+          RegExp(
+            r'launchUrl\(\s*url\s*,\s*mode:\s*LaunchMode\.inAppBrowserView\s*,?\s*\)',
+          ).allMatches(code).length,
+          1,
+        );
+        expect(RegExp(r'LaunchMode\.').allMatches(code).length, 1);
+        expect(RegExp(r'launchUrl\(').allMatches(code).length, 1);
+      });
     },
     // adopter 가 채우는 사용자 파일 · 묶는 꼴을 보는 킷 시험이라 유지보수자
     // 트리에서만 본다(testWidgets 의 skip 은 bool 이라 group 에 건다).

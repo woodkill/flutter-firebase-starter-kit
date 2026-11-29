@@ -428,5 +428,102 @@ void main() {
       expect(launcher.calls, isEmpty);
       expect(tester.takeException(), isNull);
     });
+
+    testWidgets('T-35-PUSH-07: 이용약관만 웹 문서인 자리에서 이용약관 알림 탭 → '
+        '홈 그대로 · 이용약관 주소를 연다', (tester) async {
+      final launcher = FakeTermsDocumentLauncher();
+      final app = await _pumpApp(
+        tester,
+        termsOverrides: termsDocumentOverrides(
+          build: _serviceOnly,
+          launcher: launcher,
+        ),
+        router: _buildTermsDocumentTestRouter(),
+      );
+
+      app.local.onTap!(AppRoutes.termsService);
+      await tester.pumpAndSettle();
+
+      expect(app.router.state.uri.path, AppRoutes.home);
+      expect(launcher.calls, <Uri>[_serviceUrl]);
+      expect(app.container.read(pendingNotificationRouteProvider), isNull);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('T-35-PUSH-08: 개인정보처리방침만 웹 문서인 자리에서 이용약관 '
+        '알림 탭 → 약관 화면 · launcher 0', (tester) async {
+      final launcher = FakeTermsDocumentLauncher();
+      final app = await _pumpApp(
+        tester,
+        termsOverrides: termsDocumentOverrides(
+          build: _privacyOnly,
+          launcher: launcher,
+        ),
+        router: _buildTermsDocumentTestRouter(),
+      );
+
+      app.local.onTap!(AppRoutes.termsService);
+      await tester.pumpAndSettle();
+
+      expect(app.router.state.uri.path, AppRoutes.termsService);
+      expect(find.text(kTestTermsServiceLabel), findsOneWidget);
+      expect(launcher.calls, isEmpty);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('T-35-PUSH-09: 두 약관이 웹 문서여도 설정 알림 탭 → 설정 화면 · '
+        'launcher 0', (tester) async {
+      final launcher = FakeTermsDocumentLauncher();
+      final app = await _pumpApp(
+        tester,
+        termsOverrides: termsDocumentOverrides(
+          build: _bothDocuments,
+          launcher: launcher,
+        ),
+        router: _buildTermsDocumentTestRouter(),
+      );
+
+      app.local.onTap!(AppRoutes.settings);
+      await tester.pumpAndSettle();
+
+      expect(app.router.state.uri.path, AppRoutes.settings);
+      expect(find.text(kTestSettingsLabel), findsOneWidget);
+      expect(launcher.calls, isEmpty);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('T-35-PUSH-10: 설정 화면 위에서 웹 문서 알림 탭 → 주소를 여는 '
+        '순간 이미 홈이다', (tester) async {
+      final router = _buildTermsDocumentTestRouter();
+      List<String>? locationsAtLaunch;
+      final launcher = FakeTermsDocumentLauncher(
+        result: () async {
+          locationsAtLaunch = readMatchedLocations(
+            router.routerDelegate.currentConfiguration,
+          );
+          return true;
+        },
+      );
+      final app = await _pumpApp(
+        tester,
+        termsOverrides: termsDocumentOverrides(
+          build: _privacyOnly,
+          launcher: launcher,
+        ),
+        router: router,
+      );
+      unawaited(app.router.push(AppRoutes.settings));
+      await tester.pumpAndSettle();
+      expect(find.text(kTestSettingsLabel), findsOneWidget);
+
+      app.local.onTap!(AppRoutes.termsPrivacy);
+      await tester.pumpAndSettle();
+
+      expect(locationsAtLaunch, <String>[
+        AppRoutes.home,
+      ], reason: '여는 순간 스택은 홈 한 장이다 — 설정 화면이 아래에 남지 않는다');
+      expect(launcher.calls, <Uri>[_privacyUrl]);
+      expect(tester.takeException(), isNull);
+    });
   });
 }
