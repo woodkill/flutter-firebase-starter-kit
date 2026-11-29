@@ -239,6 +239,12 @@ void main() {
 
         expect(launcher.calls, <Uri>[_privacyUrl, _privacyUrl]);
         expect(find.byType(SnackBar), findsOneWidget);
+
+        // 표시 시간(기본 4초)이 지나면 남은 알림이 없어야 한다 — 직전 알림을
+        // 닫지 않으면 큐에 쌓인 둘째 알림이 이어서 뜬다.
+        await tester.pump(const Duration(seconds: 5));
+        await tester.pumpAndSettle();
+        expect(find.byType(SnackBar), findsNothing);
       },
     );
 
