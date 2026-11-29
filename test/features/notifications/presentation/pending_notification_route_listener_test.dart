@@ -18,6 +18,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_starter_kit/core/providers/firebase_providers.dart';
@@ -33,6 +34,7 @@ import 'package:flutter_starter_kit/l10n/generated/app_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../../helpers/keep_hangul_words_finder.dart';
 import '../../../helpers/route_tree.dart' show readMatchedLocations;
 import '../../../helpers/terms_document_fakes.dart';
 import '../notification_test_fakes.dart';
@@ -50,9 +52,20 @@ const String _kTestTermsPrivacyLabel = 'terms-privacy-screen';
 /// 문서 자리에 적는 개인정보처리방침 웹 문서 주소.
 final Uri _privacyUrl = Uri.parse('https://example.com/privacy');
 
+/// 문서 자리에 적는 이용약관 웹 문서 주소.
+final Uri _serviceUrl = Uri.parse('https://example.com/service');
+
 /// 개인정보처리방침만 웹 문서인 문서 자리.
 AppTermsDocuments _privacyOnly(AppTermsDocumentsInput input) =>
     AppTermsDocuments(privacy: _privacyUrl);
+
+/// 이용약관만 웹 문서인 문서 자리.
+AppTermsDocuments _serviceOnly(AppTermsDocumentsInput input) =>
+    AppTermsDocuments(service: _serviceUrl);
+
+/// 두 약관 모두 웹 문서인 문서 자리.
+AppTermsDocuments _bothDocuments(AppTermsDocumentsInput input) =>
+    AppTermsDocuments(service: _serviceUrl, privacy: _privacyUrl);
 
 /// 약관 웹 문서 시험 라우터 — [buildNotificationTestRouter] 에 개인정보처리방침
 /// 화면을 더한 모양이다.
@@ -285,6 +298,133 @@ void main() {
       expect(find.text(kTestHomeLabel), findsOneWidget);
       expect(launcher.calls, <Uri>[_privacyUrl]);
       expect(app.container.read(pendingNotificationRouteProvider), isNull);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('T-35-PUSH-02: 웹 문서 주소가 없는 약관(킷 판) 알림 탭 → '
+        '지금처럼 약관 화면으로 간다 · 홈이 아래에 남는다 · launcher 0', (tester) async {
+      final launcher = FakeTermsDocumentLauncher();
+      final app = await _pumpApp(
+        tester,
+        extraOverrides: termsDocumentOverrides(launcher: launcher),
+        router: _buildTermsDocumentTestRouter(),
+      );
+
+      app.local.onTap!(AppRoutes.termsPrivacy);
+      await tester.pumpAndSettle();
+
+      expect(app.router.state.uri.path, AppRoutes.termsPrivacy);
+      expect(
+        readMatchedLocations(app.router.routerDelegate.currentConfiguration),
+        <String>[AppRoutes.home, AppRoutes.termsPrivacy],
+        reason: '주소가 없는 약관은 지금처럼 go — 홈이 스택 아래에 남는다',
+      );
+      expect(find.text(_kTestTermsPrivacyLabel), findsOneWidget);
+      expect(launcher.calls, isEmpty);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('T-35-PUSH-03: 홈(위 화면 없음)에서 웹 문서를 정한 약관 알림 탭 → '
+        '홈 그대로 · 그 주소를 한 번 연다', (tester) async {
+      final launcher = FakeTermsDocumentLauncher();
+      final app = await _pumpApp(
+        tester,
+        extraOverrides: termsDocumentOverrides(
+          build: _privacyOnly,
+          launcher: launcher,
+        ),
+        router: _buildTermsDocumentTestRouter(),
+      );
+
+      app.local.onTap!(AppRoutes.termsPrivacy);
+      await tester.pumpAndSettle();
+
+      expect(app.router.state.uri.path, AppRoutes.home);
+      expect(find.text(kTestHomeLabel), findsOneWidget);
+      expect(find.text(_kTestTermsPrivacyLabel), findsNothing);
+      expect(launcher.calls, <Uri>[_privacyUrl]);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('T-35-PUSH-04: 웹 문서 열기가 PlatformException 으로 실패 → '
+        '홈에 하단 알림 한 줄', (tester) async {
+      final launcher = FakeTermsDocumentLauncher(
+        result: () async => throw PlatformException(code: 'ACTIVITY_NOT_FOUND'),
+      );
+      final app = await _pumpApp(
+        tester,
+        extraOverrides: termsDocumentOverrides(
+          build: _privacyOnly,
+          launcher: launcher,
+        ),
+        router: _buildTermsDocumentTestRouter(),
+      );
+
+      app.local.onTap!(AppRoutes.termsPrivacy);
+      await tester.pumpAndSettle();
+
+      final AppLocalizations l10n = AppLocalizations.of(
+        tester.element(find.text(kTestHomeLabel)),
+      );
+      expect(app.router.state.uri.path, AppRoutes.home);
+      expect(launcher.calls, <Uri>[_privacyUrl]);
+      expect(find.byType(SnackBar), findsOneWidget);
+      expect(
+        findKeepHangulWordsText(l10n.termsDocumentOpenFailed),
+        findsOneWidget,
+      );
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('T-35-PUSH-05: 허용 목록 밖 · 외부 주소 payload 는 두 약관이 '
+        '웹 문서여도 홈 그대로 · launcher 0', (tester) async {
+      final launcher = FakeTermsDocumentLauncher();
+      final app = await _pumpApp(
+        tester,
+        extraOverrides: termsDocumentOverrides(
+          build: _bothDocuments,
+          launcher: launcher,
+        ),
+        router: _buildTermsDocumentTestRouter(),
+      );
+
+      for (final payload in <String>[
+        '/settings/withdraw',
+        'https://example.com/x',
+      ]) {
+        app.local.onTap!(payload);
+        await tester.pumpAndSettle();
+
+        expect(app.router.state.uri.path, AppRoutes.home, reason: payload);
+        expect(find.text(kTestHomeLabel), findsOneWidget, reason: payload);
+        expect(
+          app.container.read(pendingNotificationRouteProvider),
+          isNull,
+          reason: payload,
+        );
+      }
+      expect(launcher.calls, isEmpty);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('T-35-PUSH-06: 이용약관만 웹 문서인 자리에서 개인정보처리방침 '
+        '알림 탭 → 약관 화면 · launcher 0 (두 약관 따로)', (tester) async {
+      final launcher = FakeTermsDocumentLauncher();
+      final app = await _pumpApp(
+        tester,
+        extraOverrides: termsDocumentOverrides(
+          build: _serviceOnly,
+          launcher: launcher,
+        ),
+        router: _buildTermsDocumentTestRouter(),
+      );
+
+      app.local.onTap!(AppRoutes.termsPrivacy);
+      await tester.pumpAndSettle();
+
+      expect(app.router.state.uri.path, AppRoutes.termsPrivacy);
+      expect(find.text(_kTestTermsPrivacyLabel), findsOneWidget);
+      expect(launcher.calls, isEmpty);
       expect(tester.takeException(), isNull);
     });
   });
