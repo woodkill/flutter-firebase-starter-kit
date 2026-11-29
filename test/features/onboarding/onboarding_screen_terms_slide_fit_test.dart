@@ -6,8 +6,10 @@
 // ko · en · ja × (정상 · 체크 없이 「시작하기」 를 누른 뒤) = 6 조건이다.
 //
 // 킷 판 6조건은 빈 목록 builder 로, 확인 행 1개 6조건은 guide 예시 문구 builder
-// 로 잰다(둘 다 유지보수자 트리 전용 · 사용자 파일과 무관). 확인 행 1개 조건은
-// 행 안내 문구도 화면(PageView) 안에 보이는지 같이 본다.
+// 로, 링크 확인 행 1개 6조건은 승인 기록의 링크 행 예시 문구 builder 로 잰다(셋
+// 다 유지보수자 트리 전용 · 사용자 파일과 무관). 확인 행 1개 조건은 행 안내
+// 문구도 화면(PageView) 안에 보이는지 같이 보고, 링크 확인 행 조건은 그 행
+// 제목이 링크인지도 본다.
 //
 // 조건의 출처: Galaxy 3버튼 단말(1080×2340 · DPR 3)의 `dumpsys window` 값 —
 // 상태 표시줄 115 px · 내비게이션 바 144 px.
@@ -48,6 +50,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../../helpers/app_font.dart';
 import '../../helpers/keep_hangul_words_finder.dart';
 import '../../helpers/planning_docs.dart';
+import '../../helpers/terms_document_fakes.dart';
 import '../../helpers/terms_tile_finder.dart';
 
 /// 인증 저장소 mock — 이 시험은 제출까지 가지 않는다.
@@ -116,6 +119,19 @@ const Map<String, _ConfirmationTexts> _guideExampleTexts = {
   'ja': (label: '14歳以上です', hint: '14歳未満の方は登録できません。'),
 };
 
+/// 링크 확인 행 예시 문구 — 언어 코드 → (행 문구, 안내 문구).
+///
+/// 승인 기록의 링크 행 예시 문구 6개 그대로 · guide 예시와 같은 원본이다. 시험
+/// 에만 둔다(앱 코드 · 킷 ARB 에는 두지 않는다).
+const Map<String, _ConfirmationTexts> _linkExampleTexts = {
+  'ko': (label: '위치기반서비스 이용약관', hint: '이 약관에 동의해 주세요.'),
+  'en': (
+    label: 'Location-Based Services Terms',
+    hint: 'Please agree to these terms.',
+  ),
+  'ja': (label: '位置情報サービス利用規約', hint: 'この規約に同意してください。'),
+};
+
 /// 킷 판 확인 행 builder — 빈 목록이다(사용자 파일의 행이 킷 판 측정에 섞이지
 /// 않게 한다).
 List<AppTermsConfirmation> _buildNoTermsConfirmations(
@@ -139,6 +155,32 @@ _ConfirmationTexts _resolveGuideExampleTexts(String languageCode) {
   final texts = _guideExampleTexts[languageCode];
   if (texts == null) {
     throw StateError('guide 예시 문구가 없는 언어: $languageCode');
+  }
+  return texts;
+}
+
+/// 웹 문서 주소를 준 링크 확인 행 하나를 돌려주는 builder — 화면 언어의 문구를
+/// 고른다.
+List<AppTermsConfirmation> _buildLinkExampleConfirmation(
+  AppTermsConfirmationsInput input,
+) {
+  final texts = _resolveLinkExampleTexts(
+    Localizations.localeOf(input.context).languageCode,
+  );
+  return <AppTermsConfirmation>[
+    AppTermsConfirmation(
+      label: texts.label,
+      missingHint: texts.hint,
+      detailUrl: Uri.parse('https://example.com/location-terms'),
+    ),
+  ];
+}
+
+/// [languageCode] 의 링크 행 예시 문구를 돌려준다 — 표에 없는 언어면 실패시킨다.
+_ConfirmationTexts _resolveLinkExampleTexts(String languageCode) {
+  final texts = _linkExampleTexts[languageCode];
+  if (texts == null) {
+    throw StateError('링크 행 예시 문구가 없는 언어: $languageCode');
   }
   return texts;
 }
@@ -176,6 +218,22 @@ void main() {
           );
         });
       }
+
+      for (final condition in _conditions) {
+        final locale = condition.locale;
+        final state = condition.showError ? 'err' : 'ok';
+        testWidgets('T-35-FIT-01: 링크 확인 행 1개 · $locale $state — '
+            '360×780 · DPR 3 · inset 115/144 px — 스크롤 0 · 공통 문구 · '
+            '행 안내 화면 안 · 제목 링크 1', (tester) async {
+          await _verifySlideFit(
+            tester,
+            termsConfirmationsBuilder: _buildLinkExampleConfirmation,
+            condition: condition,
+            confirmationRow: _resolveLinkExampleTexts(locale),
+            hasRowLink: true,
+          );
+        });
+      }
     },
   );
 }
@@ -184,12 +242,14 @@ void main() {
 ///
 /// [termsConfirmationsBuilder] 는 화면에 그대로 넘기는 확인 행 builder 다.
 /// [confirmationRow] 가 있으면(확인 행 1개 조건) 행 안내 수 · 행 안내 위치 ·
-/// 묶음 타일 수도 본다. 판정을 모두 모은 뒤 한 번에 단언한다.
+/// 묶음 타일 수와, 그 행 제목 링크 수(링크 행이면 [hasRowLink] 로 1 · 아니면 0)
+/// 도 본다. 판정을 모두 모은 뒤 한 번에 단언한다.
 Future<void> _verifySlideFit(
   WidgetTester tester, {
   required AppTermsConfirmationsBuilder termsConfirmationsBuilder,
   required _Condition condition,
   _ConfirmationTexts? confirmationRow,
+  bool hasRowLink = false,
 }) async {
   final locale = condition.locale;
   final state = condition.showError ? 'err' : 'ok';
@@ -222,6 +282,7 @@ Future<void> _verifySlideFit(
         authRepositoryProvider.overrideWithValue(_MockAuthRepository()),
         analyticsServiceProvider.overrideWithValue(_MockAnalyticsService()),
         crashlyticsServiceProvider.overrideWithValue(_MockCrashlytics()),
+        ...kitTermsDocumentOverrides,
       ],
       child: MaterialApp.router(
         theme: AppTheme.light(),
@@ -311,6 +372,13 @@ Future<void> _verifySlideFit(
       final tileCount = findTermsTiles().evaluate().length;
       if (tileCount != _tileCountWithOneRow) {
         violations.add('[tiles] $locale $state count=$tileCount');
+      }
+
+      final linkCount = findTermsTitleLink(
+        findTermsTileOf(confirmationRow.label),
+      ).evaluate().length;
+      if (linkCount != (hasRowLink ? 1 : 0)) {
+        violations.add('[row-link] $locale $state count=$linkCount');
       }
 
       final hintFinder = findKeepHangulWordsText(

@@ -974,6 +974,133 @@ void main() {
         expect(readTermsTileValue(tester, tile), isFalse);
       },
     );
+
+    for (final locale in const [Locale('en'), Locale('ko'), Locale('ja')]) {
+      testWidgets(
+        'T-35-ROW-02: ${locale.languageCode} — 주소를 준 확인 행 링크의 semantics 는 킷 두 약관 행과 같다(link · 이름 label · 「상세 보기」 hint · 행과 다른 노드)',
+        (tester) async {
+          final handle = tester.ensureSemantics();
+          await tester.pumpWidget(
+            _wrapConfirmations(
+              showConfirmationHints: false,
+              onConfirmationCalls: <(int, bool?)>[],
+              confirmations: linkedConfirmations,
+              locale: locale,
+            ),
+          );
+          await tester.pumpAndSettle();
+
+          final l10n = AppLocalizations.of(
+            tester.element(find.byType(TermsCheckboxGroup)),
+          );
+          for (final label in [
+            l10n.termsService,
+            l10n.termsPrivacy,
+            _linkedLabel,
+          ]) {
+            final tile = _tileOf(label);
+            final link = findTermsTitleLink(tile);
+            expect(link, findsOneWidget, reason: label);
+            final linkNode = tester.getSemantics(link);
+            final rowNode = tester.getSemantics(tile);
+            expect(linkNode.id, isNot(rowNode.id), reason: label);
+            expect(
+              linkNode,
+              isSemantics(
+                label: label,
+                hint: l10n.termsViewDetail,
+                isLink: true,
+                hasTapAction: true,
+                isFocusable: true,
+              ),
+              reason: label,
+            );
+            expect(
+              rowNode,
+              isSemantics(
+                hasCheckedState: true,
+                isChecked: false,
+                hasTapAction: true,
+                isButton: false,
+              ),
+              reason: label,
+            );
+            expect(_countCheckedStateNodes(rowNode), 1, reason: label);
+          }
+          handle.dispose();
+        },
+      );
+    }
+
+    testWidgets(
+      'T-35-ROW-03: 주소를 준 행과 주지 않은 행을 함께 두면 링크는 주소를 준 행 하나이고, const 로 만든 주소 없는 행은 링크가 없다',
+      (tester) async {
+        const plainRow = AppTermsConfirmation(
+          label: _confirmationLabel,
+          missingHint: _confirmationHint,
+        );
+        await tester.pumpWidget(
+          _wrapConfirmations(
+            showConfirmationHints: false,
+            onConfirmationCalls: <(int, bool?)>[],
+            confirmations: [plainRow, ...linkedConfirmations],
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        final colorScheme = Theme.of(
+          tester.element(find.byType(TermsCheckboxGroup)),
+        ).colorScheme;
+        expect(findTermsTitleLink(_tileOf(_confirmationLabel)), findsNothing);
+        expect(
+          _glyphStyleOf(tester, _confirmationLabel).decoration,
+          isNot(TextDecoration.underline),
+        );
+        expect(findTermsTitleLink(_tileOf(_linkedLabel)), findsOneWidget);
+        final linkedStyle = _glyphStyleOf(tester, _linkedLabel);
+        expect(linkedStyle.color, colorScheme.primary);
+        expect(linkedStyle.decoration, TextDecoration.underline);
+        // 묶음 전체 링크 = 이용약관 · 개인정보처리방침 · 주소를 준 확인 행.
+        expect(
+          findTermsTitleLink(find.byType(TermsCheckboxGroup)),
+          findsNWidgets(3),
+        );
+      },
+    );
+
+    testWidgets(
+      'T-35-ROW-04: 확인 행 링크 열기가 PlatformException 으로 실패하면 하단 알림 한 줄이 뜨고 체크는 그대로다',
+      (tester) async {
+        final calls = <(int, bool?)>[];
+        final launcher = FakeTermsDocumentLauncher(
+          result: () async =>
+              throw PlatformException(code: 'ACTIVITY_NOT_FOUND'),
+        );
+        await tester.pumpWidget(
+          _wrapConfirmations(
+            showConfirmationHints: false,
+            onConfirmationCalls: calls,
+            confirmations: linkedConfirmations,
+            overrides: termsDocumentOverrides(launcher: launcher),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        final l10n = AppLocalizations.of(
+          tester.element(find.byType(TermsCheckboxGroup)),
+        );
+        await tapTitle(tester, _linkedLabel);
+
+        expect(launcher.calls, <Uri>[confirmationUrl]);
+        expect(find.byType(SnackBar), findsOneWidget);
+        expect(
+          findKeepHangulWordsText(l10n.termsDocumentOpenFailed),
+          findsOneWidget,
+        );
+        expect(calls, isEmpty);
+        expect(readTermsTileValue(tester, _tileOf(_linkedLabel)), isFalse);
+      },
+    );
   });
 }
 
