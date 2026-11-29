@@ -174,6 +174,7 @@
 
 - 알림 payload `data.route` 로 열 수 있는 화면은 `kNotificationRoutableRoutes` (`lib/features/notifications/application/notification_route.dart`) **5개**다 — `/`(홈) · `/settings`(설정) · `/settings/account`(계정 정보) · `/terms/service` · `/terms/privacy`.
   - 문자열이 정확히 같을 때만 그 화면으로 가고, 목록 밖 · 없음 · 외부 URL 은 홈이다([FCM 알림](#fcm-알림) 의 「탭 이동」).
+  - `/terms/service` · `/terms/privacy` 는 그 약관에 웹 문서 주소를 정했으면 홈으로 간 뒤 인앱 브라우저로 연다 — [약관 문서를 웹 주소로 열기](#약관-문서를-웹-주소로-열기).
 - **새 화면을 더하는 법:** 아래 6단계를 차례로 따른다(예시 이름 = 공지 화면 `notices`).
   - 알림으로 연 화면에 「뒤로」 가 있고 홈 리스너가 트리에 남으려면 새 화면이 홈 하위 route 여야 한다([FCM 알림](#fcm-알림) 의 「결과 스택」).
   1. `AppRoutes`(`lib/core/router/app_routes.dart`)에 조각 · 전체 경로 · name 상수
@@ -3633,6 +3634,7 @@ release 빌드에도 보이는 내 앱 설정(예: 거리 단위 · 기능 켜�
 | 설정 「개발자」 묶음에 개발용 행 더하기 | `lib/features/settings/presentation/developer_rows.dart` 의 `buildAppDeveloperRows()` 목록에 행 위젯을 더한다(행 위젯 파일은 `lib/features/<내 feature>/` 에 둔다). 행은 「개발자 · 데모 화면」 행 뒤에 뜨고 release 빌드에서는 묶음째 빠지며, flavor 처럼 행마다 다른 조건은 목록 안에 `if (AppConfig.isDev)` 꼴로 더한다. 묶음은 화면에서만 빠지고 행 코드는 release 앱에 남을 수 있으므로 비밀 값을 행에 넣지 않는다 |
 | 설정에 앱 고유 묶음 · 행 더하기 | `lib/features/settings/presentation/app_settings_sections.dart` 의 `buildAppSettingsSections` 목록에 `AppSettingsSection`(제목 · 행 목록)을 더한다(행 위젯 파일은 `lib/features/<내 feature>/` 에 두고, 묶음 제목은 내 ARB 키로 만든 뒤 `fvm flutter gen-l10n`). 묶음은 알림 섹션 뒤(게스트는 「일반」 뒤) · 「개발자」 묶음 앞에 뜨고 release 빌드에서도 보이며, 게스트에게 숨길 묶음 · 행은 앞에 `if (!isAnonymous)` 를 붙인다. 단계와 킷 행 모양 예시는 위 「설정 화면에 앱 고유 묶음 · 행 더하기」 |
 | 약관 동의에 필수 확인 행 더하기(예: 나이 확인) | `lib/features/onboarding/presentation/app_terms_confirmations.dart` 의 `buildAppTermsConfirmations` 목록에 `AppTermsConfirmation`(행 문구 · 안내 문구)을 더한다(문구는 내 ARB 키로 만든 뒤 `fvm flutter gen-l10n`). 행은 개인정보처리방침 아래에 [필수] 배지로 뜨고 체크해야 진행한다 — 단계는 위 [약관 동의에 필수 확인 행 더하기](#약관-동의에-필수-확인-행-더하기) |
+| 약관 「상세 보기」 가 웹 문서를 열게 하기 | `lib/features/terms/presentation/app_terms_documents.dart` 의 `buildAppTermsDocuments` 가 두 약관의 주소를 돌려준다(킷 판은 두 약관 모두 앱 안 화면) — 단계는 위 [약관 문서를 웹 주소로 열기](#약관-문서를-웹-주소로-열기) |
 | 로그인 시트 · 화면 이벤트 받기(예: 어느 수단을 눌렀는지 기록) | `lib/features/auth/presentation/app_login_events.dart` 의 `handleAppLoginEvent` 를 기록 코드로 바꾼다(킷 판은 빈 함수). 킷은 열림 · 누른 수단 · 끝난 방식 · 로그인 없이 닫힘을 고정 문자열 값으로 넘기고 기록은 하지 않는다 — 단계는 위 [로그인 시트 · 화면 이벤트 받기](#로그인-시트--화면-이벤트-받기) |
 | Storage 경로 · 크기 · 형식 | `storage.rules` 의 그 줄(예: 5MB = `5 * 1024 * 1024`) + rules 시험 경계 경우 → `pnpm test:rules`. 크기를 바꾸면 `kProfilePhotoMaxBytes` 도, 경로를 바꾸면 `profilePhotoPath` 도 고친다 |
 | 올리는 사진 크기 | `profile_photo_repository.dart` 의 `pickImage` 인자(`maxWidth` · `imageQuality`) |
@@ -3875,6 +3877,7 @@ firebase crashlytics:symbols:upload --app=<Firebase Android 앱 ID> <split-debug
 
 스토어에 올리기 전에 로그인 수단의 검수 · 인증, 소셜 로고의 사용 조건, iOS 추적 동의와 Facebook 로그인을 점검한다.
 - release 서명 키는 [릴리스 서명(keystore)](#릴리스-서명keystore) 에서 만든다.
+- 약관 「상세 보기」 가 임시 글이 아닌 실제 문서를 여는지 본다 — [약관 문서를 웹 주소로 열기](#약관-문서를-웹-주소로-열기).
 
 ### 로그인 수단 검수 · 인증
 
@@ -4571,6 +4574,7 @@ merge 뒤 사용자가 손봐야 하는 판은 MAJOR 다 — 사용자 소유 �
 | 41 | `lib/core/theme/app_color_scheme.dart` | 시드 팔레트에서 바꾸는 색 역할(`buildAppColorScheme`) | 없음 | 충돌 없음(킷 판은 받은 팔레트를 그대로 돌려준다) |
 | 42 | `lib/features/onboarding/presentation/app_terms_confirmations.dart` | 약관 동의 묶음의 필수 확인 행(`buildAppTermsConfirmations`) | 없음 | 충돌 없음(킷 판은 빈 목록) |
 | 43 | `lib/features/auth/presentation/app_login_events.dart` | 로그인 시트 · 화면 이벤트를 받는 함수(`handleAppLoginEvent`) | 없음 | 충돌 없음(킷 판은 빈 함수) |
+| 44 | `lib/features/terms/presentation/app_terms_documents.dart` | 약관 「상세 보기」 가 여는 문서(`buildAppTermsDocuments` — 이용약관 · 개인정보처리방침 주소) | 없음 | 충돌 없음(킷 판은 두 약관 모두 앱 안 화면) |
 
 ### 확인 방법
 
