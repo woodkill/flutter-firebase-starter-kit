@@ -794,9 +794,9 @@ void main() {
       test('T-36-RICH-13 가이드 문제 해결 줄이 인용한 문구가 rich 생성자 오류 요약과 같다', () {
         final guide = readTrackedFile('docs/guide.md');
         final section = sliceMarkdownSection(
-          guide,
-          '## 한국어 문구 줄바꿈',
-          maxLevel: 2,
+          sliceMarkdownSection(guide, '## 한국어 문구 줄바꿈', maxLevel: 2),
+          '### 문제 해결',
+          maxLevel: 3,
         );
         final bullets = RegExp(
           r'^- \*\*시험이 `([^`]*)` 로 멈춘다\.\*\*$',
