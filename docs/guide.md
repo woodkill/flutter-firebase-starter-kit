@@ -2034,7 +2034,9 @@ LayoutBuilder(
 1. 화면 파일에 감싸개 import 한 줄을 더하고 `Text(` 를 `KeepHangulWordsText(` 로 바꾼다.
    - import 경로는 `lib/features/<기능>/presentation/` 아래 파일 기준이다.
    - 인자는 그대로 둔다 — 감싸개는 `key` 와, `Text` 와 같은 이름의 `style` · `textAlign` · `softWrap` · `overflow` · `maxLines` · `semanticsLabel` · `textScaler` 를 받는다.
-   - 그 밖의 인자(`strutStyle` · `textDirection` · `locale` 등)를 쓰거나 `Text.rich` 인 자리는 감싸개로 바꾸지 않는다.
+   - 그 밖의 인자(`strutStyle` · `textDirection` · `locale` 등)를 쓰는 자리는 감싸개로 바꾸지 않는다.
+   - 글 일부만 다른 글꼴인 `Text.rich(TextSpan(…))` 는 `KeepHangulWordsText.rich(TextSpan(…))` 로 바꾸고, 조각에는 글자 · `style` 만 둔다.
+   - 탭 링크 · 위젯 조각 · 조각별 낭독 문구가 있는 `Text.rich` 는 그대로 둔다 — 감싸개에 넘기면 개발 · 시험 중에는 멈추고, 출시 앱에서는 받은 조각 그대로 `Text.rich` 로 그린다.
 
    ```dart
    import '../../../shared/widgets/keep_hangul_words_text.dart';
@@ -2044,6 +2046,40 @@ LayoutBuilder(
 
    // 바꾼 뒤
    Center(child: KeepHangulWordsText(l10n.memoEmpty))
+   ```
+
+   ```dart
+   import '../../../core/theme/theme_extensions.dart';
+   import '../../../shared/widgets/keep_hangul_words_text.dart';
+
+   // 굵게 그릴 조각의 글꼴은 테마 토큰으로 정한다
+   final matchStyle = context.appTypography.titleSmall;
+
+   // 바꾸기 전
+   return Text.rich(
+     TextSpan(
+       children: [
+         TextSpan(text: before),
+         TextSpan(text: match, style: matchStyle),
+         TextSpan(text: after),
+       ],
+     ),
+     maxLines: 2,
+     overflow: TextOverflow.ellipsis,
+   );
+
+   // 바꾼 뒤
+   return KeepHangulWordsText.rich(
+     TextSpan(
+       children: [
+         TextSpan(text: before),
+         TextSpan(text: match, style: matchStyle),
+         TextSpan(text: after),
+       ],
+     ),
+     maxLines: 2,
+     overflow: TextOverflow.ellipsis,
+   );
    ```
 
 2. 여러 줄이 될 수 있는 본문 · 안내 · 오류 배너 · 대화상자 · 스낵바 · `ListTile` 부제 · 버튼 라벨에 건다.
@@ -2065,6 +2101,7 @@ LayoutBuilder(
    - 부재 단언(`findsNothing`)도 두 helper 로 바꾼다.
    - 한글이 없는 문구에서 두 helper 는 `find.text` · `find.textContaining` 과 같은 개수를 찾는다 — 다만 감싸개 안 문구는 안쪽 `Text` 대신 감싸개 위젯을 돌려주므로 `tester.widget<KeepHangulWordsText>` 로 읽는다.
    - `tester.widget<Text>` 로 읽던 곳은 `tester.widget<KeepHangulWordsText>` 로 읽는다.
+   - `KeepHangulWordsText.rich` 로 그린 문구도 조각 글자를 이어 붙인 원문으로 찾는다.
 
    ```dart
    // 바꾸기 전
@@ -2102,6 +2139,10 @@ LayoutBuilder(
 - **`whereType<Text>()` 로 모은 목록이 비어 있다.**
   - 감싸개는 `Text` 가 아니어서 오류 없이 걸러진다 — 기대 목록이 빈 시험은 늘 통과한다.
   - `whereType<KeepHangulWordsText>()` 로 바꾸고 원문은 `.data` 로 읽는다.
+- **시험이 `KeepHangulWordsText.rich 가 처리하지 않는 조각이 있다.` 로 멈춘다.**
+  - 조각에 글자 · `style` 밖의 항목이 있다 — 메시지가 그 조각의 위치와 항목 이름을 알린다.
+  - 「단계」 1 대로 그 글은 `Text.rich` 로 그린다.
+
 - **golden 시험이 실패한다.**
   - 감싸개를 건 문구의 줄 위치가 바뀌었다.
   - 바뀐 그림에서 어절 단위로 줄이 바뀌었는지 보고, 줄 위치가 바뀐 golden 의 시험 파일만 `--update-goldens` 로 다시 찍는다.
@@ -2117,6 +2158,7 @@ LayoutBuilder(
 ### 되돌리기
 
 - `KeepHangulWordsText(` 를 `Text(` 로 되돌리고 감싸개 import 를 지운다.
+  - `KeepHangulWordsText.rich(` 로 바꾼 곳은 `Text.rich(` 로 되돌린다.
 - 시험의 `findKeepHangulWordsText` 를 `find.text` 로, `findKeepHangulWordsTextContaining` 을 `find.textContaining` 으로 되돌린다.
   - `tester.widget<KeepHangulWordsText>` 로 읽던 곳도 `tester.widget<Text>` 로 되돌린다.
 
