@@ -5,6 +5,7 @@
 // `findKeepHangulWordsTextContaining` · T-27-FIND-08 `find.text` ·
 // `find.textContaining` 의 상위 집합(감싸개 없는 `Text.rich` · 입력칸
 // `EditableText` · 화면 밖) · T-27-FIND-09 감싸개 하위 클래스도 한 개.
+// T-36-FIND-01 ~ 03 rich 판(원문 · 조각에 걸친 부분 문자열 · 한글 없는 판 · 바깥 Text.rich).
 //
 // 표본은 이 파일 안 리터럴 — 킷 문구에 기대지 않는다.
 
@@ -206,5 +207,59 @@ void main() {
         );
       },
     );
+  });
+
+  group('KeepHangulWordsText.rich 판', () {
+    const bold = TextStyle(fontWeight: FontWeight.w700);
+    const hangul = TextSpan(
+      children: <InlineSpan>[
+        TextSpan(text: '서울'),
+        TextSpan(text: '숲', style: bold),
+        TextSpan(text: ' 공원'),
+      ],
+    );
+    const latin = TextSpan(
+      children: <InlineSpan>[
+        TextSpan(text: 'Seoul '),
+        TextSpan(text: 'Forest', style: bold),
+      ],
+    );
+
+    testWidgets(
+      'T-36-FIND-01 한글 rich 판을 원문 · 조각에 걸친 부분 문자열로 한 개 찾고 안쪽 Text.rich 는 세지 않는다',
+      (tester) async {
+        await _pumpColumn(tester, <Widget>[KeepHangulWordsText.rich(hangul)]);
+
+        expect(findKeepHangulWordsText('서울숲 공원'), findsOneWidget);
+        expect(findKeepHangulWordsTextContaining('울숲 공'), findsOneWidget);
+        expect(find.text('서울숲 공원'), findsNothing);
+        expect(
+          find.descendant(
+            of: find.byType(KeepHangulWordsText),
+            matching: find.byType(Text),
+          ),
+          findsOneWidget,
+          reason: '안쪽 Text 는 있지만 finder 가 세지 않는다',
+        );
+      },
+    );
+
+    testWidgets('T-36-FIND-02 한글 없는 rich 판도 한 개로 찾는다', (tester) async {
+      await _pumpColumn(tester, <Widget>[KeepHangulWordsText.rich(latin)]);
+
+      expect(findKeepHangulWordsText('Seoul Forest'), findsOneWidget);
+      expect(find.text('Seoul Forest'), findsOneWidget, reason: '안쪽 Text.rich');
+    });
+
+    testWidgets('T-36-FIND-03 rich 판과 같은 조각의 바깥 Text.rich 는 두 개다', (
+      tester,
+    ) async {
+      await _pumpColumn(tester, <Widget>[
+        KeepHangulWordsText.rich(hangul),
+        const Text.rich(hangul),
+      ]);
+
+      expect(findKeepHangulWordsText('서울숲 공원'), findsNWidgets(2));
+    });
   });
 }
