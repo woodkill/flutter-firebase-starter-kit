@@ -29,6 +29,8 @@ import 'package:flutter_test/flutter_test.dart';
 
 import '../../helpers/cjk_test_fonts.dart';
 import '../../helpers/keep_hangul_words_render_probe.dart';
+import '../../helpers/planning_docs.dart';
+import '../../helpers/source_text.dart';
 
 /// 굵은 조각 스타일.
 const TextStyle _bold = TextStyle(fontWeight: FontWeight.w700);
@@ -726,5 +728,110 @@ void main() {
         expect(_innerText(tester).semanticsLabel, '앱 낭독');
       },
     );
+
+    // T-36-RICH-11 과 같은 틈(만든 뒤 조각 목록을 바꾼다)으로 출시 빌드 판정을
+    // 직접 조각 · 손자 조각 · 항목(recognizer) · 하위 클래스 양쪽 방향으로 본다.
+    testWidgets(
+      'T-36-RICH-12 출시 빌드 판정 — 직계 · 손자 조각의 처리하지 않는 항목은 받은 조각 그대로, 처리하는 손자 조각은 재구성',
+      (tester) async {
+        final recognizer = TapGestureRecognizer();
+        addTearDown(recognizer.dispose);
+        // (이름, 조각 목록에 더할 조각, 손자 자리에 더할지, 재구성 기대)
+        final rows = <(String, InlineSpan, bool, bool)>[
+          (
+            '직계 recognizer',
+            TextSpan(text: '탭', recognizer: recognizer),
+            false,
+            false,
+          ),
+          ('직계 하위 클래스', const _CustomSpan(text: '맞춤'), false, false),
+          ('손자 WidgetSpan', const WidgetSpan(child: SizedBox()), true, false),
+          (
+            '손자 recognizer',
+            TextSpan(text: '탭', recognizer: recognizer),
+            true,
+            false,
+          ),
+          ('손자 하위 클래스', const _CustomSpan(text: '맞춤'), true, false),
+          (
+            '처리하는 손자(대조)',
+            const TextSpan(text: ' 공원', style: _bold),
+            true,
+            true,
+          ),
+        ];
+        for (final (name, added, atGrandchild, isRebuilt) in rows) {
+          final kids = <InlineSpan>[const TextSpan(text: '서울숲 공원')];
+          final grandKids = <InlineSpan>[const TextSpan(text: '서울')];
+          if (atGrandchild) {
+            kids.add(TextSpan(children: grandKids));
+          }
+          final span = TextSpan(children: kids);
+          final widget = KeepHangulWordsText.rich(span);
+          (atGrandchild ? grandKids : kids).add(added);
+          await _pumpBox(tester, widget);
+          expect(tester.takeException(), isNull, reason: name);
+          final inner = _innerText(tester);
+          expect(identical(inner.textSpan, span), !isRebuilt, reason: name);
+          expect(
+            inner.semanticsLabel,
+            isRebuilt ? widget.data : isNull,
+            reason: name,
+          );
+          final joiners = wordJoiner.allMatches(_innerPlain(tester)).length;
+          if (isRebuilt) {
+            expect(joiners, greaterThan(0), reason: name);
+          } else {
+            expect(joiners, 0, reason: name);
+          }
+        }
+      },
+    );
+
+    // 가이드 문제 해결 줄이 따옴표로 인용한 오류 요약이 실제 요약과 한 글자도
+    // 다르지 않은지 본다 — 유지보수자 트리 전용.
+    group('가이드 인용', skip: skipUnlessMaintainerTree(), () {
+      test('T-36-RICH-13 가이드 문제 해결 줄이 인용한 문구가 rich 생성자 오류 요약과 같다', () {
+        final guide = readTrackedFile('docs/guide.md');
+        final section = sliceMarkdownSection(
+          guide,
+          '## 한국어 문구 줄바꿈',
+          maxLevel: 2,
+        );
+        final bullets = RegExp(
+          r'^- \*\*시험이 `([^`]*)` 로 멈춘다\.\*\*$',
+          multiLine: true,
+        ).allMatches(section).map((m) => m.group(1)!).toList();
+        final quotes = bullets
+            .where((quote) => quote.contains('KeepHangulWordsText.rich'))
+            .toList();
+        expect(quotes, hasLength(1), reason: '$bullets');
+
+        final quote = quotes.single;
+        expect(
+          () => KeepHangulWordsText.rich(
+            const TextSpan(
+              children: <InlineSpan>[
+                TextSpan(text: '서울숲'),
+                WidgetSpan(child: SizedBox()),
+              ],
+            ),
+          ),
+          throwsA(
+            isA<FlutterError>()
+                .having(
+                  (error) => error.diagnostics.first.toString(),
+                  'summary',
+                  quote,
+                )
+                .having(
+                  (error) => error.toString().split('\n').first,
+                  'first line',
+                  quote,
+                ),
+          ),
+        );
+      });
+    });
   });
 }
