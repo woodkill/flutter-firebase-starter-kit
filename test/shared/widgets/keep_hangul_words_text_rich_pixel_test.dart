@@ -13,18 +13,13 @@
 // 칸 열쇠는 `<이름>@<폭>@<배율 소수 한 자리>` 다. 이음 문자는 원문 글자로 적지
 // 않고 `String.fromCharCode` 로 만들며, 실패 문구에는 `<WJ>` 로 바꿔 보인다.
 
-import 'dart:ui' as ui;
-
 import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/material.dart';
-import 'package:flutter/rendering.dart';
 import 'package:flutter_starter_kit/shared/widgets/keep_hangul_words_text.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../../helpers/cjk_test_fonts.dart';
-
-/// 이음 문자(U+2060 WORD JOINER).
-final String _wj = String.fromCharCode(0x2060);
+import '../../helpers/keep_hangul_words_render_probe.dart';
 
 /// 픽셀 캡처 대상 [RepaintBoundary] 의 key.
 final GlobalKey _boxKey = GlobalKey();
@@ -230,7 +225,7 @@ final List<_Case> _cases = <_Case>[
           text: '숲 공원',
           style: TextStyle(
             debugLabel: 'probe',
-            fontFamilyFallback: <String>['MockCjkJP'],
+            fontFamilyFallback: <String>[kCjkJpTestFontFamily],
             fontWeight: FontWeight.w700,
           ),
         ),
@@ -275,9 +270,6 @@ const List<(String, String, String, String)> _texts =
       ('mixed', 'Wi-Fi 되는 ', '스터디', '카페 성수동 24시간 영업점 주차 가능 매장'),
     ];
 
-/// 이음 문자를 `<WJ>` 로 바꿔 실패 문구에 보이게 한다.
-String _escape(String text) => text.replaceAll(_wj, '<WJ>');
-
 /// 칸 열쇠 `<이름>@<폭>@<배율 소수 한 자리>`.
 String _cellKey(String name, String width, double scale) =>
     '$name@$width@${scale.toStringAsFixed(1)}';
@@ -304,25 +296,6 @@ Future<void> _pumpTopLeft(
       ),
     ),
   );
-}
-
-/// [_boxKey] 상자를 배율 3 으로 찍은 rawRgba 바이트와 상자 높이.
-Future<({List<int> bytes, double height})> _captureRaw(
-  WidgetTester tester,
-) async {
-  final boundary =
-      _boxKey.currentContext!.findRenderObject()! as RenderRepaintBoundary;
-  List<int>? bytes;
-  await tester.runAsync(() async {
-    final image = await boundary.toImage(pixelRatio: 3);
-    // 바이트 비교 형식을 rawRgba 로 못 박는다 — 기본값에 기대지 않는다.
-    // ignore: avoid_redundant_argument_values
-    final data = await image.toByteData(format: ui.ImageByteFormat.rawRgba);
-    bytes = data?.buffer.asUint8List();
-    image.dispose();
-  });
-  expect(bytes, isNotNull);
-  return (bytes: bytes!, height: boundary.size.height);
 }
 
 /// 상자 안 [RichText] 의 줄 시작(이음 문자 뺀 원문 offset) · 줄 수 초과 여부 ·
@@ -356,14 +329,14 @@ Future<({List<int> bytes, double height})> _captureRaw(
   }
   final original = <int>[
     for (final start in starts)
-      plain.substring(0, start).replaceAll(_wj, '').length,
+      plain.substring(0, start).replaceAll(wordJoiner, '').length,
   ]..sort();
   final exceeded = painter.didExceedMaxLines;
   painter.dispose();
   return (
     starts: original,
     exceeded: exceeded,
-    joiners: _wj.allMatches(plain).length,
+    joiners: wordJoiner.allMatches(plain).length,
   );
 }
 
@@ -401,7 +374,7 @@ Future<_PairResult> _renderPair(
     ),
     width,
   );
-  final text = await _captureRaw(tester);
+  final text = await captureRawRgba(tester, _boxKey);
   final textLines = _lines(tester, width);
 
   await _pumpTopLeft(
@@ -416,7 +389,7 @@ Future<_PairResult> _renderPair(
     ),
     width,
   );
-  final rich = await _captureRaw(tester);
+  final rich = await captureRawRgba(tester, _boxKey);
   final richLines = _lines(tester, width);
 
   final String cls;
@@ -595,7 +568,7 @@ void main() {
             final richInside = _startsInsideWord(plain, result.startsRich);
             if (richInside.isNotEmpty) {
               insideWordRich.add(
-                '$key ${richInside.join(',')} ${_escape(plain)}',
+                '$key ${richInside.join(',')} ${escapeWordJoiner(plain)}',
               );
             }
             if (_startsInsideWord(plain, result.startsText).isNotEmpty) {

@@ -16,14 +16,14 @@ import 'package:flutter_test/flutter_test.dart';
 /// 킷 시험이 바이트 비교에 쓰는 한국어 시험 글꼴 family 이름.
 const String kCjkKrTestFontFamily = 'MockCjkKR';
 
-/// 일본어 시험 글꼴 family 이름.
-const String _cjkJpTestFontFamily = 'MockCjkJP';
+/// 일본어 시험 글꼴 family 이름 — 대체 글꼴(`fontFamilyFallback`) 시험에 쓴다.
+const String kCjkJpTestFontFamily = 'MockCjkJP';
 
 /// [kCjkKrTestFontFamily] 글꼴 파일 경로(ASCII · 완성형 한글 전부).
 const String _cjkKrTestFontPath =
     'assets/test_fonts/NotoSansCJKKR-Regular-Subset.otf';
 
-/// [_cjkJpTestFontFamily] 글꼴 파일 경로.
+/// [kCjkJpTestFontFamily] 글꼴 파일 경로.
 const String _cjkJpTestFontPath =
     'assets/test_fonts/NotoSansCJKJP-Regular-Subset.otf';
 
@@ -34,7 +34,7 @@ const String _cjkJpTestFontPath =
 /// 글꼴로 떨어져 비교가 뜻을 잃는 일을 막는다.
 Future<void> loadCjkTestFonts() async {
   await _loadTestFont(kCjkKrTestFontFamily, _cjkKrTestFontPath);
-  await _loadTestFont(_cjkJpTestFontFamily, _cjkJpTestFontPath);
+  await _loadTestFont(kCjkJpTestFontFamily, _cjkJpTestFontPath);
 }
 
 /// [path] 파일을 [family] 이름으로 올린다.

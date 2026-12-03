@@ -19,21 +19,16 @@
 // 바이트 비교는 시험 글꼴 하나(`kCjkKrTestTextStyle`)로 그린다 — 앱 글꼴 · 테마
 // 글꼴에 기대지 않는다.
 
-import 'dart:ui' as ui;
-
 import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/gestures.dart' show TapGestureRecognizer;
 import 'package:flutter/material.dart';
-import 'package:flutter/rendering.dart';
 import 'package:flutter_starter_kit/core/theme/app_theme.dart';
 import 'package:flutter_starter_kit/l10n/generated/app_localizations.dart';
 import 'package:flutter_starter_kit/shared/widgets/keep_hangul_words_text.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../../helpers/cjk_test_fonts.dart';
-
-/// 이음 문자(U+2060 WORD JOINER).
-final String _wj = String.fromCharCode(0x2060);
+import '../../helpers/keep_hangul_words_render_probe.dart';
 
 /// 굵은 조각 스타일.
 const TextStyle _bold = TextStyle(fontWeight: FontWeight.w700);
@@ -149,23 +144,6 @@ Future<void> _pumpBox(
   );
 }
 
-/// [_boundaryKey] 상자를 배율 3 으로 찍은 rawRgba 바이트와 상자 높이.
-Future<({List<int> bytes, double height})> _capture(WidgetTester tester) async {
-  final boundary =
-      _boundaryKey.currentContext!.findRenderObject()! as RenderRepaintBoundary;
-  List<int>? bytes;
-  await tester.runAsync(() async {
-    final image = await boundary.toImage(pixelRatio: 3);
-    // 바이트 비교 형식을 rawRgba 로 못 박는다 — 기본값에 기대지 않는다.
-    // ignore: avoid_redundant_argument_values
-    final data = await image.toByteData(format: ui.ImageByteFormat.rawRgba);
-    bytes = data?.buffer.asUint8List();
-    image.dispose();
-  });
-  expect(bytes, isNotNull);
-  return (bytes: bytes!, height: boundary.size.height);
-}
-
 /// 감싸개 아래 [Text] 위젯을 찾는다.
 Text _innerText(WidgetTester tester) {
   return tester.widget<Text>(
@@ -183,11 +161,8 @@ String _innerPlain(WidgetTester tester) {
       inner.textSpan!.toPlainText(includeSemanticsLabels: false);
 }
 
-/// 이음 문자를 `<WJ>` 로 바꿔 실패 문구에 보이게 한다.
-String _escape(String text) => text.replaceAll(_wj, '<WJ>');
-
 /// span 꼴에 넣을 글자 — 보이지 않는 문자 · 구분 문자를 표기로 바꾼다.
-String _escapeForm(String text) => _escape(text)
+String _escapeForm(String text) => escapeWordJoiner(text)
     .replaceAll('\r', '<CR>')
     .replaceAll('\n', '<LF>')
     .replaceAll('\t', '<TAB>')
@@ -217,7 +192,7 @@ String _describeSpanTree(InlineSpan? span, {String data = ''}) {
   }
   final text = span.text;
   final children = span.children;
-  if (text == _wj &&
+  if (text == wordJoiner &&
       children == null &&
       span.style == const TextStyle(letterSpacing: 0)) {
     return 'J';
@@ -269,8 +244,12 @@ void main() {
         final basePlain = _innerPlain(tester);
         await _pumpBox(tester, widget);
         final richPlain = _innerPlain(tester);
-        expect(_escape(richPlain), _escape(basePlain));
-        expect(_wj.allMatches(richPlain).length, 3, reason: _escape(richPlain));
+        expect(escapeWordJoiner(richPlain), escapeWordJoiner(basePlain));
+        expect(
+          wordJoiner.allMatches(richPlain).length,
+          3,
+          reason: escapeWordJoiner(richPlain),
+        );
 
         // ③ 낭독은 원문이다.
         final handle = tester.ensureSemantics();
@@ -286,9 +265,9 @@ void main() {
           tester,
           const Text.rich(span, style: kCjkKrTestTextStyle),
         );
-        final expected = await _capture(tester);
+        final expected = await captureRawRgba(tester, _boundaryKey);
         await _pumpBox(tester, widget);
-        final actual = await _capture(tester);
+        final actual = await captureRawRgba(tester, _boundaryKey);
         expect(actual.height, expected.height);
         expect(listEquals(actual.bytes, expected.bytes), isTrue);
       },
@@ -393,7 +372,7 @@ void main() {
         _textAndChildrenSample,
         TextSpan(
           children: <InlineSpan>[
-            TextSpan(text: '서$_wj울'),
+            TextSpan(text: '서$wordJoiner울'),
             const TextSpan(text: '숲', style: _bold),
           ],
         ),
@@ -406,11 +385,11 @@ void main() {
         await _pumpBox(tester, KeepHangulWordsText.rich(span));
         final richPlain = _innerPlain(tester);
         expect(
-          _escape(richPlain),
-          _escape(basePlain),
+          escapeWordJoiner(richPlain),
+          escapeWordJoiner(basePlain),
           reason: _escapeForm(plain),
         );
-        joinerCount += _wj.allMatches(richPlain).length;
+        joinerCount += wordJoiner.allMatches(richPlain).length;
       }
       expect(joinerCount, greaterThan(0));
     });
@@ -515,7 +494,7 @@ void main() {
           final actual = tester
               .getSemantics(find.byType(KeepHangulWordsText))
               .label;
-          expect(_escape(actual), expected, reason: '$label');
+          expect(escapeWordJoiner(actual), expected, reason: '$label');
         }
 
         await _pumpBox(tester, const Text.rich(_latinSample));
@@ -731,7 +710,7 @@ void main() {
         final inner = _innerText(tester);
         expect(identical(inner.textSpan, span), isTrue);
         expect(inner.semanticsLabel, isNull);
-        expect(_wj.allMatches(_innerPlain(tester)).length, 0);
+        expect(wordJoiner.allMatches(_innerPlain(tester)).length, 0);
         expect(widget.data, '서울숲 공원');
 
         final labeledKids = <InlineSpan>[const TextSpan(text: '서울숲 공원')];
