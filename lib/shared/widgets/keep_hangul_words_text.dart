@@ -37,21 +37,25 @@ bool _isExceptionBoundary(String before, String after) {
   return before.runes.any(_isCjkNonHangul) || after.runes.any(_isCjkNonHangul);
 }
 
-/// [text] 를 글자(grapheme) 조각 목록으로 나누고 이음 문자 조각을 끼운다.
+/// [text] 의 글자(grapheme)를 차례로 [onGrapheme] 에 넘기고, 이음 문자를 넣을
+/// 자리마다 그 글자 앞에서 [onJoiner] 를 부른다.
 ///
 /// 공백으로 나뉜 덩어리에 한글 음절이 하나라도 있으면 그 덩어리 안 글자
-/// 사이마다 이음 문자 조각을 둔다. 예외 경계와 한글이 없는 덩어리는 그대로다.
-List<String> _splitWithJoiners(String text) {
-  final pieces = <String>[];
+/// 사이마다 이음 문자 자리를 둔다. 예외 경계와 한글이 없는 덩어리는 그대로다.
+void _visitJoinedGraphemes(
+  String text, {
+  required void Function() onJoiner,
+  required void Function(String grapheme) onGrapheme,
+}) {
   final chunk = <String>[];
 
   void flushChunk() {
     final hasHangul = chunk.any(_hangulSyllable.hasMatch);
     for (var i = 0; i < chunk.length; i++) {
       if (hasHangul && i > 0 && !_isExceptionBoundary(chunk[i - 1], chunk[i])) {
-        pieces.add(_wordJoiner);
+        onJoiner();
       }
-      pieces.add(chunk[i]);
+      onGrapheme(chunk[i]);
     }
     chunk.clear();
   }
@@ -59,13 +63,44 @@ List<String> _splitWithJoiners(String text) {
   for (final grapheme in text.characters) {
     if (_isSpace(grapheme)) {
       flushChunk();
-      pieces.add(grapheme);
+      onGrapheme(grapheme);
     } else {
       chunk.add(grapheme);
     }
   }
   flushChunk();
+}
+
+/// [text] 를 글자(grapheme) 조각 목록으로 나누고 이음 문자 조각을 끼운다.
+List<String> _splitWithJoiners(String text) {
+  final pieces = <String>[];
+  _visitJoinedGraphemes(
+    text,
+    onJoiner: () => pieces.add(_wordJoiner),
+    onGrapheme: pieces.add,
+  );
   return pieces;
+}
+
+/// [text] 안에서 이음 문자를 넣을 UTF-16 위치(그 앞에 넣음)를 오름차순으로 돌려준다.
+List<int> _joinerOffsets(String text) {
+  final offsets = <int>[];
+  var offset = 0;
+  _visitJoinedGraphemes(
+    text,
+    onJoiner: () => offsets.add(offset),
+    onGrapheme: (grapheme) => offset += grapheme.length,
+  );
+  return offsets;
+}
+
+/// 이음 문자 span 을 만든다 — 글자 간격만 0 이고 나머지 글꼴은 감싼 조각을 따른다.
+TextSpan _buildJoinerSpan() {
+  return TextSpan(
+    text: _wordJoiner,
+    // design-literal: 이음 문자에 부모 글자 간격이 더해지지 않게 0 으로 끊는다
+    style: const TextStyle(letterSpacing: 0),
+  );
 }
 
 /// [text] 를 이음 문자만 글자 간격 0 인 자식 span 으로 끼운 [TextSpan] 으로 만든다.
@@ -80,13 +115,7 @@ TextSpan _buildJoinedSpan(String text) {
         children.add(TextSpan(text: buffer.toString()));
         buffer.clear();
       }
-      children.add(
-        TextSpan(
-          text: _wordJoiner,
-          // design-literal: 이음 문자에 부모 글자 간격이 더해지지 않게 0 으로 끊는다
-          style: const TextStyle(letterSpacing: 0),
-        ),
-      );
+      children.add(_buildJoinerSpan());
     } else {
       buffer.write(piece);
     }
@@ -95,6 +124,121 @@ TextSpan _buildJoinedSpan(String text) {
     children.add(TextSpan(text: buffer.toString()));
   }
   return TextSpan(children: children);
+}
+
+/// 조각 [span] 하나가 처리하지 않는 조각이면 그 항목 이름을, 처리하는 조각이면
+/// null 을 돌려준다(자식은 보지 않는다).
+///
+/// 처리하는 조각은 정확히 [TextSpan] 이고 `text` · `style` · `children` 말고는
+/// 기본값인 조각이다. 정확히 [TextSpan] 이 아니면 `'runtimeType'` 이다. 처리하는
+/// 조각의 규칙은 이 함수 한 곳에서 정한다.
+String? _unsupportedFieldOf(InlineSpan span) {
+  if (span.runtimeType != TextSpan) {
+    return 'runtimeType';
+  }
+  return switch (span) {
+    TextSpan(recognizer: != null) => 'recognizer',
+    TextSpan(mouseCursor: final cursor) when cursor != MouseCursor.defer =>
+      'mouseCursor',
+    TextSpan(onEnter: != null) => 'onEnter',
+    TextSpan(onExit: != null) => 'onExit',
+    TextSpan(semanticsLabel: != null) => 'semanticsLabel',
+    TextSpan(semanticsIdentifier: != null) => 'semanticsIdentifier',
+    TextSpan(locale: != null) => 'locale',
+    TextSpan(spellOut: != null) => 'spellOut',
+    _ => null,
+  };
+}
+
+/// [span] 나무의 조각이 모두 처리하는 조각인지 본다.
+bool _isSupportedSpan(InlineSpan span) =>
+    span is TextSpan &&
+    _unsupportedFieldOf(span) == null &&
+    (span.children?.every(_isSupportedSpan) ?? true);
+
+/// [span] 나무에서 처리하지 않는 첫 조각을 찾아 설명을 돌려준다(없으면 null).
+///
+/// [path] 는 맨 위 조각에서 그 조각까지의 위치 표기다.
+String? _describeUnsupportedSpan(InlineSpan span, [String path = 'textSpan']) {
+  final field = _unsupportedFieldOf(span);
+  if (field == 'runtimeType') {
+    return '$path 이 ${span.runtimeType} 이다';
+  }
+  if (field != null) {
+    return '$path 의 $field 가 기본값이 아니다';
+  }
+  final children = span is TextSpan ? span.children : null;
+  if (children == null) {
+    return null;
+  }
+  for (var i = 0; i < children.length; i++) {
+    final reason = _describeUnsupportedSpan(children[i], '$path.children[$i]');
+    if (reason != null) {
+      return reason;
+    }
+  }
+  return null;
+}
+
+/// 처리하지 않는 조각이 있으면 개발 · 시험 중 멈추게 하는 [FlutterError] 를 던진다.
+bool _debugAssertSupportedSpan(TextSpan textSpan) {
+  final reason = _describeUnsupportedSpan(textSpan);
+  if (reason != null) {
+    throw FlutterError.fromParts(<DiagnosticsNode>[
+      ErrorSummary('KeepHangulWordsText.rich 가 처리하지 않는 조각이 있다.'),
+      ErrorDescription(reason),
+      ErrorHint(
+        '조각에는 글자 · style · children 만 둔다. 탭 링크 · 위젯 조각 · 조각별 '
+        '낭독 문구가 있는 글은 Text.rich 로 그린다.',
+      ),
+    ]);
+  }
+  return true;
+}
+
+/// [textSpan] 나무 구조를 그대로 두고 각 조각 `text` 만 글자 조각과 이음 문자
+/// span 으로 나눈 새 나무를 만든다.
+///
+/// [plain] 은 `textSpan.toPlainText()` 다. 이음 문자 자리는 [plain] 전체로
+/// 정하고, 조각 경계에 걸린 자리는 앞 조각 끝에 둔다.
+TextSpan _buildJoinedRichSpan(TextSpan textSpan, String plain) {
+  final offsets = _joinerOffsets(plain).toSet();
+  var offset = 0;
+
+  List<InlineSpan> splitText(String text) {
+    final start = offset;
+    final end = start + text.length;
+    final parts = <InlineSpan>[];
+    var cursor = start;
+    for (var b = start + 1; b < end; b++) {
+      if (offsets.contains(b)) {
+        parts
+          ..add(TextSpan(text: text.substring(cursor - start, b - start)))
+          ..add(_buildJoinerSpan());
+        cursor = b;
+      }
+    }
+    parts.add(TextSpan(text: text.substring(cursor - start)));
+    if (offsets.contains(end)) {
+      parts.add(_buildJoinerSpan());
+    }
+    offset = end;
+    return parts;
+  }
+
+  TextSpan rebuild(TextSpan span) {
+    final text = span.text;
+    return TextSpan(
+      style: span.style,
+      children: <InlineSpan>[
+        if (text != null && text.isNotEmpty) ...splitText(text),
+        for (final child in span.children ?? const <InlineSpan>[])
+          rebuild(child as TextSpan),
+      ],
+    );
+  }
+
+  return rebuild(textSpan);
 }
 
 /// 한국어 문구가 낱말(어절) 가운데서 줄바뀌지 않게 그리는 [Text].
@@ -119,6 +263,10 @@ TextSpan _buildJoinedSpan(String text) {
 /// 복사할 문구는 감싸개 대신 [Text] 로 그린다.
 ///
 /// [data] 에 한글 음절이 없으면 같은 인자로 만든 [Text] 를 그대로 돌려준다.
+///
+/// 글 일부만 글꼴이 다른 문구는 [KeepHangulWordsText.rich] 로 그린다. rich 판은
+/// 평문에 한글 음절이 없거나 처리하지 않는 조각이 있으면 받은 조각 그대로의
+/// [Text.rich] 를 돌려준다.
 class KeepHangulWordsText extends StatelessWidget {
   /// [data] 를 낱말 단위로 줄바꿈하는 [KeepHangulWordsText] 를 만든다.
   const KeepHangulWordsText(
@@ -131,10 +279,33 @@ class KeepHangulWordsText extends StatelessWidget {
     this.maxLines,
     this.semanticsLabel,
     this.textScaler,
-  });
+  }) : textSpan = null;
 
-  /// 표시할 원문.
+  /// [textSpan] 조각마다 글꼴을 그대로 두고 낱말 단위로 줄바꿈하는
+  /// [KeepHangulWordsText] 를 만든다.
+  ///
+  /// 조각에는 글자 · style · children 만 둔다. 처리하지 않는 조각(위젯 조각 ·
+  /// 탭 인식기 · 조각별 낭독 문구 등)이 있으면 개발 · 시험 중에는 생성 때
+  /// [FlutterError] 로 멈추고, 출시 빌드에서는 받은 조각 그대로 [Text.rich] 로
+  /// 그린다.
+  KeepHangulWordsText.rich(
+    TextSpan this.textSpan, {
+    super.key,
+    this.style,
+    this.textAlign,
+    this.softWrap,
+    this.overflow,
+    this.maxLines,
+    this.semanticsLabel,
+    this.textScaler,
+  }) : assert(_debugAssertSupportedSpan(textSpan)),
+       data = textSpan.toPlainText();
+
+  /// 표시할 원문. rich 판이면 [textSpan] 의 평문이다.
   final String data;
+
+  /// rich 판의 조각 나무. 기본 생성자로 만들면 null 이다.
+  final TextSpan? textSpan;
 
   /// 글자 스타일. [Text.style] 과 같다.
   final TextStyle? style;
@@ -159,6 +330,31 @@ class KeepHangulWordsText extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final span = textSpan;
+    if (span != null) {
+      if (!_isSupportedSpan(span) || !_hangulSyllable.hasMatch(data)) {
+        return Text.rich(
+          span,
+          style: style,
+          textAlign: textAlign,
+          softWrap: softWrap,
+          overflow: overflow,
+          maxLines: maxLines,
+          semanticsLabel: semanticsLabel,
+          textScaler: textScaler,
+        );
+      }
+      return Text.rich(
+        _buildJoinedRichSpan(span, data),
+        style: style,
+        textAlign: textAlign,
+        softWrap: softWrap,
+        overflow: overflow,
+        maxLines: maxLines,
+        semanticsLabel: semanticsLabel ?? data,
+        textScaler: textScaler,
+      );
+    }
     if (!_hangulSyllable.hasMatch(data)) {
       return Text(
         data,
