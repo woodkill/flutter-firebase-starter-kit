@@ -451,7 +451,8 @@ void main() {
         final actual = tester.takeException();
         expect(expected, isNotNull);
         expect(actual, isNotNull);
-        expect(actual.runtimeType, expected.runtimeType);
+        // 예외 종류는 보고 목록 비교가 대조한다 — takeException 은 보고가 여럿이면
+        // 첫 예외가 아니라 요약 문자열을 돌려준다.
         expect(expectedReports, isNotEmpty);
         expect(actualReports, expectedReports);
       },
