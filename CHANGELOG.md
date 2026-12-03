@@ -14,6 +14,8 @@
 
 ## [Unreleased]
 
+## [1.0.0-rc.18] - 2026-12-04
+
 ### Added
 
 - 한국어 문구 줄바꿈 감싸개에 글 일부만 다른 글꼴(검색어와 맞는 부분만 굵게 등)인 문구를 받는 생성자 `KeepHangulWordsText.rich(TextSpan …)` 가 생긴다. 조각마다 글꼴을 그대로 두고, 한글이 든 어절이 조각 경계에 걸쳐도 낱말 단위로 줄을 바꾸며, 낭독은 조각을 이은 원문이다. 조각에는 글자 · `style` 만 둔다 — 탭 인식기 · 위젯 조각 · 조각별 낭독 문구가 있으면 개발 · 시험 중에는 멈춰 알리고, 출시 앱에서는 받은 조각 그대로 `Text.rich` 로 그린다. 기본 생성자 `KeepHangulWordsText(…)` 와 `data` 는 그대로라 이 감싸개를 쓰는 내 코드 · 시험은 고칠 곳이 없고, 내 화면에서 `Text.rich` 로 그리던 한국어 문구를 이 생성자로 바꿀 수 있다 — 쓰는 법은 `docs/guide.md` 「한국어 문구 줄바꿈」 단계 1 에 있다. 바뀐 파일은 `lib/shared/widgets/keep_hangul_words_text.dart` · `docs/guide.md` · 시험이고, 그 파일들을 고치지 않았다면 merge 로 끝난다.
@@ -332,7 +334,8 @@
 - 앱 ID 변경 도구(`bin/rename.dart`)가 Android 앱 ID · iOS 번들 ID · 앱 이름 · Firebase 프로젝트 ID 접두어를 새 값으로 바꾼다(미리 보기가 기본).
 - 정적 분석: woody_lints · riverpod_lint 규칙으로 코드를 검사한다.
 
-[Unreleased]: https://github.com/woodkill/flutter-firebase-starter-kit/compare/v1.0.0-rc.17...HEAD
+[Unreleased]: https://github.com/woodkill/flutter-firebase-starter-kit/compare/v1.0.0-rc.18...HEAD
+[1.0.0-rc.18]: https://github.com/woodkill/flutter-firebase-starter-kit/releases/tag/v1.0.0-rc.18
 [1.0.0-rc.17]: https://github.com/woodkill/flutter-firebase-starter-kit/releases/tag/v1.0.0-rc.17
 [1.0.0-rc.16]: https://github.com/woodkill/flutter-firebase-starter-kit/releases/tag/v1.0.0-rc.16
 [1.0.0-rc.15]: https://github.com/woodkill/flutter-firebase-starter-kit/releases/tag/v1.0.0-rc.15
