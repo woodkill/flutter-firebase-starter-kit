@@ -2036,6 +2036,7 @@ LayoutBuilder(
    - 인자는 그대로 둔다 — 감싸개는 `key` 와, `Text` 와 같은 이름의 `style` · `textAlign` · `softWrap` · `overflow` · `maxLines` · `semanticsLabel` · `textScaler` 를 받는다.
    - 그 밖의 인자(`strutStyle` · `textDirection` · `locale` 등)를 쓰는 자리는 감싸개로 바꾸지 않는다.
    - 글 일부만 다른 글꼴인 `Text.rich(TextSpan(…))` 는 `KeepHangulWordsText.rich(TextSpan(…))` 로 바꾸고, 조각에는 글자 · `style` 만 둔다.
+   - `KeepHangulWordsText.rich` 는 `const` 로 만들 수 없다 — 바꾼 자리와 그 자리를 감싼 위젯의 `const` 는 뗀다.
    - 탭 링크 · 위젯 조각 · 조각별 낭독 문구가 있는 `Text.rich` 는 그대로 둔다 — 감싸개에 넘기면 개발 · 시험 중에는 멈추고, 출시 앱에서는 받은 조각 그대로 `Text.rich` 로 그린다.
 
    ```dart
