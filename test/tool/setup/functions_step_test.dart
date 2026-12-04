@@ -1621,7 +1621,8 @@ void main() {
         }),
       );
 
-      final harness = _Harness(root, const <String?>['y', 'y']);
+      // 로그인 단계 진행 · 로그인 설정 초기화 확인 표 · rules 단계 진행.
+      final harness = _Harness(root, const <String?>['y', 'y', 'y']);
       void onRest(RestRequest request, RestResponse response) =>
           harness.rest.on(request.method, request.url.toString(), response);
 

@@ -2,6 +2,8 @@ import 'dart:io';
 
 import '../command_runner.dart';
 import '../config_files.dart';
+import '../confirm.dart';
+import '../providers/provider_catalog.dart';
 import '../rest_client.dart';
 import '../step.dart';
 import '../wizard.dart';
@@ -19,8 +21,10 @@ import 'billing_step.dart';
 /// 이 단계는 Identity Platform 업그레이드 API 를 직접 부르지 않는다. 그러나 초기화에
 /// 쓰는 auth 배포를 받은 Firebase 서버가 프로젝트를 Identity Platform 으로
 /// 업그레이드하고 익명 계정 자동 정리를 켠다 — firebase-tools 15.29.0 의 동작이고,
-/// 서버 쪽 동작이라 CLI 판이나 서버가 바뀌면 달라질 수 있다. 사용자 안내는
-/// `docs/guide.md` 「익명 계정 정리」 에 있다.
+/// 서버 쪽 동작이라 CLI 판이나 서버가 바뀌면 달라질 수 있다. 그래서 초기화 갈래는
+/// 계획 줄 맨 앞에 이 일을 알리고([upgradeNotice]), 실행 직전에 확인 표로 `y` 를 한
+/// 번 더 받은 뒤에만 임시 설정 파일을 쓰고 배포한다 — `N` 이면 아무것도 하지 않고
+/// 멈춘다. 사용자 안내는 `docs/guide.md` 「익명 계정 정리」 에 있다.
 final class SignInStep implements Step {
   /// 로그인 수단 단계를 만든다.
   SignInStep();
@@ -52,9 +56,50 @@ final class SignInStep implements Step {
   static const String authConfigContent =
       '{"auth":{"providers":{"emailPassword":true,"anonymous":true}}}';
 
+  /// 초기화 계획 줄 맨 앞에 알리는 서버 쪽 변화(괄호 없는 본문).
+  static const String upgradeNotice =
+      '이 초기화에서 Firebase 가 프로젝트를 Identity Platform 으로 업그레이드하고 익명 계정 자동 정리를 켭니다';
+
   /// 초기화 전에 알리는 부수효과.
   static const String defaultWebAppNotice =
       '프로젝트에 Web 앱이 없으면 Firebase CLI 가 「Default Web App」 을 하나 만듭니다.';
+
+  /// 초기화 확인 표의 제목.
+  static const String confirmTitle = '로그인 설정 초기화 — 확인';
+
+  /// 초기화 확인 표의 프로젝트 ID 행 라벨.
+  static const String projectIdRowLabel = '프로젝트 ID';
+
+  /// 초기화 확인 표의 인증 등급 행 라벨.
+  static const String tierRowLabel = '인증 등급';
+
+  /// 초기화 확인 표의 인증 등급 행 값.
+  static const String tierRowValue = 'Identity Platform 으로 업그레이드';
+
+  /// 초기화 확인 표의 익명 계정 자동 정리 행 라벨.
+  static const String autodeleteRowLabel = '익명 계정 자동 정리';
+
+  /// 초기화 확인 표의 익명 계정 자동 정리 행 값.
+  static const String autodeleteRowValue = '켜짐 — 만든 지 30일 지난 익명 계정을 지웁니다';
+
+  /// 초기화 확인 표의 첫째 경고 — 서버 쪽 동작이라 달라질 수 있다.
+  static const String serverDependentWarning =
+      'Firebase 서버가 하는 일이라 달라질 수 있습니다 — 끝난 뒤 점검표에 실제 상태가 보입니다';
+
+  /// 초기화 확인 표의 둘째 경고 — 업그레이드 뒤 요금 체계.
+  static const String pricingWarning =
+      '업그레이드하면 요금 체계가 바뀝니다 — Blaze 요금제는 월 활성 사용자 50,000명을 넘는 사용량부터 요금을 냅니다';
+
+  /// 익명 계정 자동 정리를 끄고 상태를 확인하는 사용자 안내 절.
+  static const DocRef anonymousCleanupDocRef = DocRef(
+    'docs/guide.md',
+    '### 익명 계정 정리',
+  );
+
+  /// 초기화 확인 표의 셋째 경고 — 자동 정리를 끄는 법을 적은 문서 절을 가리킨다.
+  static final String cleanupGuideWarning =
+      '자동 정리를 끄는 법 · 되돌릴 수 있는지는 '
+      '${formatDocReference(anonymousCleanupDocRef)} 에 있습니다';
 
   /// [projectId] 의 로그인 설정 주소를 만든다.
   static Uri buildConfigUrl(String projectId) =>
@@ -108,8 +153,9 @@ final class SignInStep implements Step {
   @override
   List<String> get dependsOn => const <String>['apis'];
 
+  // 확인 표는 로그인 설정 초기화에서만 보인다 — 켜기 · 실패 전용 모드에는 안내가 붙지 않는다.
   @override
-  bool get isCostlyOrIrreversible => false;
+  bool get isCostlyOrIrreversible => _mode == _SignInMode.initialize;
 
   @override
   Future<CheckResult> check(WizardContext context) async {
@@ -153,6 +199,7 @@ final class SignInStep implements Step {
   List<String> plannedCommandLines(WizardContext context) => switch (_mode) {
     _SignInMode.enable => <String>[buildPatchRequest(_projectId).displayCurl()],
     _SignInMode.initialize => <String>[
+      '($upgradeNotice)',
       '($defaultWebAppNotice)',
       '(임시 설정 파일 $authConfigPath 을 만들어 아래 명령에 넘기고, 실행 뒤 지웁니다)',
       buildDeployCommand(_projectId).render(),
@@ -175,8 +222,24 @@ final class SignInStep implements Step {
     };
   }
 
-  /// 임시 설정 파일로 로그인 설정을 초기화한 뒤 다시 읽어 꺼진 수단을 켠다.
+  /// 확인 표에서 `y` 를 받은 뒤 임시 설정 파일로 로그인 설정을 초기화하고 다시 읽어 꺼진 수단을 켠다.
   Future<StepOutcome> _applyInitialize(WizardContext context) async {
+    if (!confirmSummary(
+      context.terminal,
+      title: confirmTitle,
+      rows: <SummaryRow>[
+        SummaryRow(projectIdRowLabel, _projectId),
+        const SummaryRow(tierRowLabel, tierRowValue),
+        const SummaryRow(autodeleteRowLabel, autodeleteRowValue),
+      ],
+      warnings: <String>[
+        serverDependentWarning,
+        pricingWarning,
+        cleanupGuideWarning,
+      ],
+    )) {
+      return const Declined();
+    }
     final file = File(context.resolve(authConfigPath));
     try {
       file.parent.createSync(recursive: true);

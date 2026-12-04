@@ -6,6 +6,7 @@ import 'package:test/test.dart';
 
 import '../../../tool/setup/command_runner.dart';
 import '../../../tool/setup/config_files.dart';
+import '../../../tool/setup/confirm.dart';
 import '../../../tool/setup/redactor.dart';
 import '../../../tool/setup/rest_client.dart';
 import '../../../tool/setup/step.dart';
@@ -167,8 +168,9 @@ void main() {
   Future<int> runSignInStep(
     CommandRunner runner,
     FakeRestClient rest,
-    ScriptedTerminal terminal,
-  ) {
+    ScriptedTerminal terminal, {
+    SignInStep? step,
+  }) {
     final redactor = Redactor();
     final log = MemoryLogSink(redactor);
     final context = WizardContext(
@@ -183,7 +185,7 @@ void main() {
     );
     return runWizard(context, <Step>[
       _FinishedStep('apis', '필요한 Google Cloud API'),
-      SignInStep(),
+      step ?? SignInStep(),
     ]);
   }
 
@@ -246,6 +248,7 @@ void main() {
       expect(output, contains('curl -s -X PATCH "$patchUrl"'));
       expect(runner.countMode(RunMode.stream), 0);
       expect(output, contains('  ✓ ${SignInStep.stepTitle} — '));
+      expect(output.split('\n'), isNot(contains('    $costlyStepNotice')));
     },
   );
 
@@ -262,7 +265,7 @@ void main() {
         FakeCommandRunner()..on(deployKey, _ok),
         authConfig,
       );
-      final terminal = ScriptedTerminal(const <String?>['y']);
+      final terminal = ScriptedTerminal(const <String?>['y', 'y']);
 
       final int code = await runSignInStep(runner, rest, terminal);
 
@@ -283,6 +286,12 @@ void main() {
       expect(authConfig.existsSync(), isFalse);
       expect(listPatches(rest), isEmpty);
       expect(output, contains('  ✓ ${SignInStep.stepTitle} — '));
+      expect(terminal.asks, <String>[
+        stepConfirmQuestion,
+        summaryConfirmQuestion,
+      ]);
+      // 확인 표 뒤에 임시 파일을 썼으므로 그 디렉터리가 남는다(T-19-SIGNIN-10 의 양성 대조).
+      expect(authConfig.parent.existsSync(), isTrue);
     },
   );
 
@@ -294,7 +303,7 @@ void main() {
         ..on(deployKey, const CommandResult(1, '', deployError)),
       authConfig,
     );
-    final terminal = ScriptedTerminal(const <String?>['y']);
+    final terminal = ScriptedTerminal(const <String?>['y', 'y']);
 
     final int code = await runSignInStep(runner, rest, terminal);
 
@@ -319,7 +328,7 @@ void main() {
       FakeCommandRunner()..on(deployKey, _ok),
       authConfig,
     );
-    final terminal = ScriptedTerminal(const <String?>['y']);
+    final terminal = ScriptedTerminal(const <String?>['y', 'y']);
 
     final int code = await runSignInStep(runner, rest, terminal);
 
@@ -351,6 +360,8 @@ void main() {
     expect(output, contains('  실패 — '));
     expect(output, contains(denied));
     expect(output, isNot(contains(SignInStep.defaultWebAppNotice)));
+    expect(output, isNot(contains(SignInStep.upgradeNotice)));
+    expect(output.split('\n'), isNot(contains('    $costlyStepNotice')));
     expect(runner.countMode(RunMode.stream), 0);
     expect(listPatches(rest), isEmpty);
     expect(authConfig.existsSync(), isFalse);
@@ -389,7 +400,7 @@ void main() {
         await runSignInStep(
           FakeCommandRunner()..on(deployKey, deployResult),
           initRest,
-          ScriptedTerminal(const <String?>['y']),
+          ScriptedTerminal(const <String?>['y', 'y']),
         );
         allRequests.addAll(initRest.requests);
       }
@@ -406,6 +417,206 @@ void main() {
       expect(File(SignInStep.authConfigPath).existsSync(), isFalse);
     },
   );
+
+  test(
+    'T-19-SIGNIN-08 초기화 계획 줄 맨 앞에 업그레이드 안내 · 그 뒤 Web 앱 안내 · 명령 · 확인 표 안내 · 확인 표',
+    () async {
+      final rest = FakeRestClient();
+      registerResponses(rest, 'GET', configUrl, <RestResponse>[
+        notInitialized,
+        notInitialized,
+        buildConfig(),
+      ]);
+      final runner = _DeploySnapshotRunner(
+        FakeCommandRunner()..on(deployKey, _ok),
+        authConfig,
+      );
+      final terminal = ScriptedTerminal(const <String?>['y', 'y']);
+
+      final int code = await runSignInStep(runner, rest, terminal);
+
+      expect(code, wizardExitDone);
+      expect(
+        SignInStep.upgradeNotice,
+        '이 초기화에서 Firebase 가 프로젝트를 Identity Platform 으로 업그레이드하고 익명 계정 자동 정리를 켭니다',
+      );
+      final List<String> lines = terminal.output.toString().split('\n');
+      final int upgradeAt = lines.indexOf('    (${SignInStep.upgradeNotice})');
+      final int webAppAt = lines.indexOf(
+        '    (${SignInStep.defaultWebAppNotice})',
+      );
+      final int deployAt = lines.indexOf('  \$ $deployKey');
+      final int costlyAt = lines.indexOf('    $costlyStepNotice');
+      final int titleAt = lines.indexOf('── ${SignInStep.confirmTitle} ──');
+      expect(upgradeAt, greaterThanOrEqualTo(0));
+      expect(webAppAt, upgradeAt + 1);
+      expect(deployAt, greaterThan(webAppAt));
+      expect(costlyAt, greaterThan(deployAt));
+      expect(titleAt, greaterThan(costlyAt));
+    },
+  );
+
+  test(
+    'T-19-SIGNIN-09 확인 표는 제목 · 행 셋 · 경고 셋을 순서대로 보이고 단계 질문 뒤에 한 번 더 묻는다',
+    () async {
+      final rest = FakeRestClient();
+      registerResponses(rest, 'GET', configUrl, <RestResponse>[
+        notInitialized,
+        notInitialized,
+        buildConfig(),
+      ]);
+      final runner = _DeploySnapshotRunner(
+        FakeCommandRunner()..on(deployKey, _ok),
+        authConfig,
+      );
+      final terminal = ScriptedTerminal(const <String?>['y', 'y']);
+
+      final int code = await runSignInStep(runner, rest, terminal);
+
+      expect(code, wizardExitDone);
+      expect(SignInStep.confirmTitle, '로그인 설정 초기화 — 확인');
+      expect(SignInStep.projectIdRowLabel, '프로젝트 ID');
+      expect(SignInStep.tierRowLabel, '인증 등급');
+      expect(SignInStep.tierRowValue, 'Identity Platform 으로 업그레이드');
+      expect(SignInStep.autodeleteRowLabel, '익명 계정 자동 정리');
+      expect(SignInStep.autodeleteRowValue, '켜짐 — 만든 지 30일 지난 익명 계정을 지웁니다');
+      expect(
+        SignInStep.serverDependentWarning,
+        'Firebase 서버가 하는 일이라 달라질 수 있습니다 — 끝난 뒤 점검표에 실제 상태가 보입니다',
+      );
+      expect(
+        SignInStep.pricingWarning,
+        '업그레이드하면 요금 체계가 바뀝니다 — Blaze 요금제는 월 활성 사용자 50,000명을 넘는 사용량부터 요금을 냅니다',
+      );
+      expect(
+        SignInStep.cleanupGuideWarning,
+        '자동 정리를 끄는 법 · 되돌릴 수 있는지는 docs/guide.md 「익명 계정 정리」 에 있습니다',
+      );
+      expect(SignInStep.anonymousCleanupDocRef.file, 'docs/guide.md');
+      expect(SignInStep.anonymousCleanupDocRef.heading, '### 익명 계정 정리');
+
+      final List<String> lines = terminal.output.toString().split('\n');
+      final int titleAt = lines.indexOf('── ${SignInStep.confirmTitle} ──');
+      expect(titleAt, greaterThanOrEqualTo(0));
+      final rows = <(String, String)>[
+        (SignInStep.projectIdRowLabel, projectId),
+        (SignInStep.tierRowLabel, SignInStep.tierRowValue),
+        (SignInStep.autodeleteRowLabel, SignInStep.autodeleteRowValue),
+      ];
+      for (var i = 0; i < rows.length; i++) {
+        final (String label, String value) = rows[i];
+        expect(
+          lines[titleAt + 1 + i],
+          matches(
+            RegExp('^  ${RegExp.escape(label)} {2,}${RegExp.escape(value)}\$'),
+          ),
+        );
+      }
+      expect(lines.sublist(titleAt + 4, titleAt + 7), <String>[
+        '  ! ${SignInStep.serverDependentWarning}',
+        '  ! ${SignInStep.pricingWarning}',
+        '  ! ${SignInStep.cleanupGuideWarning}',
+      ]);
+      expect(terminal.asks, <String>[
+        stepConfirmQuestion,
+        summaryConfirmQuestion,
+      ]);
+    },
+  );
+
+  test('T-19-SIGNIN-10 확인 표에서 N 이면 임시 파일 · 초기화 명령 · PATCH 없이 멈춘다', () async {
+    final rest = FakeRestClient()..on('PATCH', patchUrl, buildConfig());
+    registerResponses(rest, 'GET', configUrl, <RestResponse>[
+      notInitialized,
+      notInitialized,
+      buildConfig(),
+    ]);
+    final runner = _DeploySnapshotRunner(
+      FakeCommandRunner()..on(deployKey, _ok),
+      authConfig,
+    );
+    final terminal = ScriptedTerminal(const <String?>['y', 'n']);
+
+    final int code = await runSignInStep(runner, rest, terminal);
+
+    final output = terminal.output.toString();
+    final List<String> lines = output.split('\n');
+    expect(code, wizardExitStopped);
+    expect(lines, contains('── ${SignInStep.confirmTitle} ──'));
+    expect(lines, contains(stopLine));
+    expect(authConfig.parent.existsSync(), isFalse);
+    expect(authConfig.existsSync(), isFalse);
+    expect(runner.inner.countCalls(RunMode.stream, deployKey), 0);
+    expect(runner.snapshots, isEmpty);
+    expect(listPatches(rest), isEmpty);
+    expect(rest.countRequests('GET', configUrl), 2);
+    expect(output, isNot(contains('  실패 — ')));
+    expect(
+      lines.where(
+        (String line) => line.startsWith('  ✓ ${SignInStep.stepTitle} — '),
+      ),
+      isEmpty,
+    );
+  });
+
+  group('T-19-SIGNIN-11 isCostlyOrIrreversible 은 초기화 판정에서만 true 다', () {
+    const denied =
+        '{"error":{"code":403,"message":"The caller does not have permission","status":"PERMISSION_DENIED"}}';
+    final cases =
+        <({String name, List<RestResponse> gets, bool isCostly, String probe})>[
+          (
+            name: 'initialize',
+            gets: <RestResponse>[notInitialized],
+            isCostly: true,
+            probe: '초기화되지 않았습니다',
+          ),
+          (
+            name: 'done',
+            gets: <RestResponse>[buildConfig()],
+            isCostly: false,
+            probe: '  ✓ ${SignInStep.stepTitle} — ',
+          ),
+          (
+            name: 'enable',
+            gets: <RestResponse>[buildConfig(isAnonymousEnabled: false)],
+            isCostly: false,
+            probe: '꺼진 로그인 수단:',
+          ),
+          (
+            name: 'requestFailed',
+            gets: <RestResponse>[const RestResponse(403, denied)],
+            isCostly: false,
+            probe: 'HTTP 403',
+          ),
+          (
+            name: 'unreadable',
+            gets: <RestResponse>[],
+            isCostly: false,
+            probe: '프로젝트 ID 를 읽지 못했습니다',
+          ),
+        ];
+    for (final c in cases) {
+      test('${c.name} → ${c.isCostly}', () async {
+        if (c.name == 'unreadable') {
+          File('$root/${UserFilesStep.jsonUserPath}').deleteSync();
+        }
+        final rest = FakeRestClient();
+        registerResponses(rest, 'GET', configUrl, c.gets);
+        final step = SignInStep();
+        final terminal = ScriptedTerminal(const <String?>['n']);
+
+        await runSignInStep(FakeCommandRunner(), rest, terminal, step: step);
+
+        final output = terminal.output.toString();
+        expect(output, contains(c.probe));
+        expect(step.isCostlyOrIrreversible, c.isCostly);
+        expect(
+          output.split('\n').contains('    $costlyStepNotice'),
+          c.isCostly,
+        );
+      });
+    }
+  });
 
   test('buildDevSteps 는 기본 bucket 다음에 로그인 수단 단계를 둔다', () {
     final List<String> ids = buildDevSteps()
