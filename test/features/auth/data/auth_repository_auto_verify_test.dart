@@ -269,8 +269,9 @@ void main() {
     () {
       // -----------------------------------------------------------------
       // V1~V4: 4 provider no-op (D-19) — emailVerified=true 자연 no-op.
-      // Apple/Google idToken 'email_verified=true' claim + Kakao/Naver Cloud
-      // Function 'identity_index.ts:225' emailVerified 자동 set 으로 시뮬레이션.
+      // Apple/Google idToken 'email_verified=true' claim + Kakao 는 서버가
+      // OIDC 사용자 정보로 인증을 확인한 경우 + Naver 는 Cloud Function
+      // identity_index 의 emailVerified 자동 set 으로 시뮬레이션.
       // -----------------------------------------------------------------
 
       test(
@@ -297,18 +298,15 @@ void main() {
         },
       );
 
-      test(
-        'V3: Kakao emailVerified=true (Cloud Function identity_index 자동 set) '
-        '→ sendEmailVerification 미호출 (no-op)',
-        () async {
-          when(() => mockUser.emailVerified).thenReturn(true);
-          stubKakaoSuccess();
+      test('V3: Kakao emailVerified=true (서버가 OIDC 사용자 정보로 인증 확인) '
+          '→ sendEmailVerification 미호출 (no-op)', () async {
+        when(() => mockUser.emailVerified).thenReturn(true);
+        stubKakaoSuccess();
 
-          await repository.signInWithKakao();
+        await repository.signInWithKakao();
 
-          verifyNever(() => mockUser.sendEmailVerification());
-        },
-      );
+        verifyNever(() => mockUser.sendEmailVerification());
+      });
 
       test(
         'V4: Naver emailVerified=true → sendEmailVerification 미호출 (no-op)',

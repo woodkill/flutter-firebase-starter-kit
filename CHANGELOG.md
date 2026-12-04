@@ -18,6 +18,10 @@
 
 - 설정 위저드 「로그인 수단 (이메일 · 익명)」 단계가 로그인 설정이 아직 없는 프로젝트를 초기화하기 전에, 이 초기화에서 Firebase 가 프로젝트를 Identity Platform 으로 업그레이드하고 익명 계정 자동 정리를 켠다는 것을 계획 줄에 알리고 값 표(프로젝트 ID · 인증 등급 · 익명 계정 자동 정리와 요금 체계 경고)를 보여 `y` 를 받은 뒤에만 초기화한다 — `N` 이면 프로젝트를 바꾸지 않고 멈춘다. 점검표의 이 단계 ✓ 줄 끝에 인증 등급(`Identity Platform` 또는 `Firebase Authentication(업그레이드 안 됨)`)이 보이고, Identity Platform 이면 익명 자동 정리 켜짐 · 꺼짐도 함께 보인다. `docs/guide.md` 「익명 계정 정리」 가 위저드 초기화의 업그레이드 · 자동 정리와 지금 상태를 확인하는 법을 적고, `docs/setup.md` 「위저드가 하는 일」 이 초기화 전 값 표를 적는다. 바뀐 파일은 `tool/setup/steps/sign_in_step.dart` · `docs/setup.md` · `docs/guide.md` · `test/tool/setup/` 의 위저드 시험 파일이고, 그 파일들을 고치지 않았다면 merge 로 끝난다.
 
+### Fixed
+
+- Kakao 로 처음 가입할 때 카카오계정 이메일이 인증된 이메일이면 인증 메일 · 인증 대기 화면 없이 바로 들어간다. 카카오 ID 토큰에는 이메일 인증 여부가 없어 지금까지는 Kakao 첫 가입이 늘 미인증으로 시작했다. 이제 `kakaoCustomToken` 이 앱이 로그인 · 재인증 때 함께 보낸 카카오 액세스 토큰으로 [OIDC 사용자 정보](https://developers.kakao.com/docs/ko/kakaologin/rest-api)의 `email_verified` 를 확인하고, 응답의 회원번호가 ID 토큰과 같고 값이 `true` 일 때만 이메일을 인증됨으로 다룬다 — 값이 `true` 가 아니거나 확인이 실패하면 지금처럼 미인증으로 다루고 로그인은 막지 않는다. 바뀐 동작은 `kakaoCustomToken` 을 다시 배포하고 새 앱 빌드를 낸 뒤에 나타나며 둘의 순서는 상관없다 — 액세스 토큰을 보내지 않는 옛 앱 빌드는 지금처럼 인증 메일을 거칠 뿐 실패하지 않는다. 이미 미인증으로 만들어진 계정은 그대로이고 메일의 링크로 인증한다. `KakaoSignInResult` 에 선택 인자 `accessToken` 이 더해져 이 타입을 만드는 내 코드 · 시험은 고칠 곳이 없다. 설명은 `docs/guide.md` 「Kakao」 에 있다. 바뀐 파일은 `functions/src/auth/kakao_custom_token.ts` · `functions/src/auth/kakao_userinfo.ts`(새) · `functions/src/auth/naver_custom_token.ts`(주석) · `lib/features/auth/data/kakao_sdk_client.dart` · `lib/features/auth/data/auth_repository.dart` · `docs/guide.md` · 시험이고, 그 파일들을 고치지 않았다면 merge 로 끝난다.
+
 ## [1.0.0-rc.18] - 2026-12-04
 
 ### Added
