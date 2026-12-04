@@ -2025,6 +2025,29 @@ void main() {
       verify(() => mockAuth.signInWithCustomToken('CT')).called(1);
     });
 
+    test("Test K3b: accessToken 이 있으면 kakaoCustomToken payload 에 'accessToken' "
+        '을 싣는다', () async {
+      when(() => mockKakaoSdkClient.signIn()).thenAnswer(
+        (_) async => const KakaoSignInResult(
+          idToken: 'IDT',
+          nonce: 'NONCE',
+          accessToken: 'AT',
+        ),
+      );
+
+      await repository.signInWithKakao();
+
+      // 서버가 OIDC 사용자 정보로 이메일 인증 여부를 확인하도록 액세스
+      // 토큰을 함께 보낸다 (K3 = 키 없는 쪽 경계 짝).
+      verify(
+        () => mockCallable.call<Map<String, dynamic>>(<String, dynamic>{
+          'idToken': 'IDT',
+          'nonce': 'NONCE',
+          'accessToken': 'AT',
+        }),
+      ).called(1);
+    });
+
     test('Test K4: FirebaseFunctionsException(invalid-argument) → '
         'ServiceUnavailable Failure', () async {
       when(() => mockCallable.call<Map<String, dynamic>>(any())).thenThrow(

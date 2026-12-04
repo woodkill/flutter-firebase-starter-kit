@@ -927,7 +927,7 @@ class AuthRepository implements AnonymousSignIn {
         );
       }
       // (Phase 9.2 R4 + R5 — D-25 verify → photoURL 순차)
-      // Facebook 만 emailVerified=false 기본 → 실효적 sendEmailVerification.
+      // Facebook 은 emailVerified=false 기본 → 실효적 sendEmailVerification.
       // photoURL 은 Graph API picture.type(large) 응답 기반 갱신.
       // 두 호출 모두 race-fix try-finally 블록 안 (D-22, Phase 9.1 D-03).
       // WR-01: helper 가 isNewUser 추출을 흡수 → call site 1줄 압축.
@@ -1889,7 +1889,8 @@ class AuthRepository implements AnonymousSignIn {
   /// 1. [SocialLinkInProgress.begin] (race-fix Pitfall 8 — 단일 진실원)
   /// 2. [_kakaoSdkClient.signIn] (D-01 KakaoTalk 우선 + fallback, D-04 nonce)
   ///    - null 반환 (사용자 취소) → null 반환 (D-05 silent)
-  /// 3. `_functions.httpsCallable('kakaoCustomToken')(idToken, nonce)` →
+  /// 3. `_functions.httpsCallable('kakaoCustomToken')(idToken, nonce)` + 선택
+  ///    accessToken — 서버가 OIDC 사용자 정보로 이메일 인증 확인 →
   ///    Cloud Function 이 OIDC 검증 + Identity Index lookup-first +
   ///    `createCustomToken` (12-02)
   /// 4. [fb.FirebaseAuth.signInWithCustomToken] → Firebase Auth 세션 시작
@@ -1934,10 +1935,13 @@ class AuthRepository implements AnonymousSignIn {
       );
       // G-16-A9-1 / D-13: device-local 약관 동의를 add-only 로 동봉해 서버가
       // identity 생성과 같은 write 안에서 termsAccepted 를 mirror 하게 한다.
+      // 카카오 액세스 토큰은 서버가 OIDC 사용자 정보로 이메일 인증 여부를
+      // 확인하는 데만 쓴다 — null 이면 키를 싣지 않는다.
       final response = await callable.call<Map<String, dynamic>>(
         _buildCustomTokenPayload(<String, dynamic>{
           'idToken': result.idToken,
           'nonce': result.nonce,
+          'accessToken': ?result.accessToken,
         }),
       );
       final customToken = response.data['customToken'] as String?;
@@ -1950,8 +1954,9 @@ class AuthRepository implements AnonymousSignIn {
       if (fbUser == null) {
         return const Result.failure(ServiceUnavailable());
       }
-      // (Phase 9.2 R4) 자동 sendEmailVerification — Kakao Cloud Function
-      // identity_index.ts:225 emailVerified=true 자연 no-op (D-19).
+      // (Phase 9.2 R4) 자동 sendEmailVerification — 새 계정이고 서버가 카카오
+      // OIDC 사용자 정보로 이메일 인증을 확인하지 못했을 때(emailVerified=false)
+      // 만 인증 메일이 간다.
       // WR-01: helper 가 isNewUser 추출을 흡수 → call site 1줄 압축.
       await _autoSendEmailVerification(userCredential);
       return Result.success(_mapFirebaseUser(fbUser));
@@ -2553,7 +2558,8 @@ class AuthRepository implements AnonymousSignIn {
   /// 만든다. SDK 취소 시 `null`.
   ///
   /// payload 키는 각 로그인 메서드와 같다 (Naver 1-tap = `accessToken` · Naver
-  /// 웹 = `code` + `state`, 나머지 = `idToken` + `nonce`). 재인증은 기존 identity 재로그인이라 약관 snapshot
+  /// 웹 = `code` + `state`, 나머지 = `idToken` + `nonce` — Kakao 는 + 선택
+  /// `accessToken`). 재인증은 기존 identity 재로그인이라 약관 snapshot
   /// (신규 계정 생성 시에만 서버가 mirror) 은 싣지 않는다. timeout 도 로그인
   /// 메서드와 같다 (Naver 웹 = [_kNaverWebCustomTokenTimeout], 나머지 =
   /// [_kCustomTokenTimeout] — Phase 16.5 review WR-01).
@@ -2569,6 +2575,7 @@ class AuthRepository implements AnonymousSignIn {
           payload: <String, dynamic>{
             'idToken': result.idToken,
             'nonce': result.nonce,
+            'accessToken': ?result.accessToken,
           },
           timeout: _kCustomTokenTimeout,
         );
@@ -3065,15 +3072,18 @@ class AuthRepository implements AnonymousSignIn {
   /// - `additionalUserInfo.isNewUser == false` **AND** [isLinkedFromAnonymous]
   ///   == false (D-20 — 재로그인 spam 방지 + Gap A close 보강)
   ///
-  /// 자연 no-op 이 되는 경로 (IN-02 정정 — Facebook 을 제외한 소셜 전부):
+  /// 자연 no-op 이 되는 경로 (IN-02 정정):
   /// - Apple / Google — idToken 의 `email_verified=true` claim
-  /// - Kakao / Naver — Cloud Function `identity_index.ts` 가
+  /// - Kakao — 서버가 OIDC 사용자 정보로 인증을 확인한 이메일만
+  ///   `emailVerified: true` · 확인 못하면 false 라 새 계정이면 발송
+  /// - Naver — Cloud Function `identity_index.ts` 가
   ///   `emailVerified: true` 자동 set
   /// - LINE — email 권한 없는 채널은 user record 의 email 이 비어 아래
   ///   `email.isEmpty` 가드가 차단, 권한 있는 채널은 서버가 LINE email 을
   ///   verified 로 취급해 (quick 260928-luw D-2) `emailVerified` 가드가 차단
   ///
-  /// 따라서 **실효적 발송은 Facebook 경로 하나**다.
+  /// 따라서 **실효적 발송은 Facebook 경로와, 서버가 이메일 인증을 확인하지
+  /// 못한 Kakao 새 계정이다**.
   ///
   /// 발송 실패는 graceful (D-21 — Phase 6.1 D-10/D-11 패턴 계승). 로그인
   /// 자체는 성공 유지. [fb.FirebaseAuthException] + [Object] 양쪽 catch +

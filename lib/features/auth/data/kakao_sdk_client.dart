@@ -8,21 +8,33 @@ import '../../../core/error/app_exception.dart';
 
 part 'kakao_sdk_client.g.dart';
 
-/// [KakaoSdkClient.signIn] 의 결과 — Kakao OIDC ID Token + 호출 시점 nonce.
+/// [KakaoSignInResult] — Kakao OIDC ID Token + 호출 시점 nonce + 액세스 토큰.
 ///
 /// `AuthRepository.signInWithKakao` 가 본 nonce 를 Cloud Function
 /// `kakaoCustomToken` 호출 인자에 그대로 전달해야 jose 검증이 일치한다
-/// (Phase 12 Pitfall 2 — single nonce invariant).
+/// (Phase 12 Pitfall 2 — single nonce invariant). 액세스 토큰은 서버가
+/// OIDC 사용자 정보로 이메일 인증 여부를 확인하는 데만 쓴다.
 @immutable
 class KakaoSignInResult {
-  /// [idToken] (Kakao OIDC ID Token) + [nonce] (단일 호출 cryptographic 값) 묶음.
-  const KakaoSignInResult({required this.idToken, required this.nonce});
+  /// [idToken] (Kakao OIDC ID Token) + [nonce] (단일 호출 cryptographic 값)
+  /// + 선택 [accessToken] 묶음.
+  const KakaoSignInResult({
+    required this.idToken,
+    required this.nonce,
+    this.accessToken,
+  });
 
   /// Kakao OIDC ID Token (jose.jwtVerify 검증 대상).
   final String idToken;
 
   /// Kakao SDK 인자 + Cloud Function 호출 양쪽에 동시 전달된 nonce.
   final String nonce;
+
+  /// Kakao 액세스 토큰 — 선택.
+  ///
+  /// 서버가 OIDC 사용자 정보(userinfo)로 이메일 인증 여부를 확인하는 데만
+  /// 쓰고 기록하지 않는다. null 이면 서버는 이메일을 미인증으로 다룬다.
+  final String? accessToken;
 }
 
 /// Kakao 로그인 진입점 — `isKakaoTalkInstalled` / `loginWithKakaoTalk` /
@@ -90,7 +102,8 @@ class KakaoSdkClient {
   ///    throw. AuthRepository 가 Failure 로 매핑한다.
   ///
   /// 반환:
-  /// - [KakaoSignInResult] (idToken + 같은 nonce) — 성공.
+  /// - [KakaoSignInResult] (idToken + 같은 nonce + 액세스 토큰 — 서버가 OIDC
+  ///   사용자 정보로 이메일 인증 여부를 확인하는 데만 씀) — 성공.
   /// - null — 사용자 취소.
   Future<KakaoSignInResult?> signIn() async {
     final nonce = generateNonce(byteLength: 32);
@@ -141,7 +154,11 @@ class KakaoSdkClient {
         // Pitfall 1: Kakao Developer Console 의 OIDC 활성화 토글 OFF.
         throw const ServiceUnavailable();
       }
-      return KakaoSignInResult(idToken: idToken, nonce: nonce);
+      return KakaoSignInResult(
+        idToken: idToken,
+        nonce: nonce,
+        accessToken: token.accessToken,
+      );
     } on PlatformException catch (e) {
       // KakaoTalk app-to-app 취소 (D-05).
       if (e.code == 'CANCELED') return null;

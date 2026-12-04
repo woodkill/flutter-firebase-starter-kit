@@ -391,8 +391,45 @@ void main() {
         expect(result, isA<Success<dynamic>>());
         verify(() => mockAuth.signInWithCustomToken('ct-for-U')).called(1);
         verify(() => mockKakaoSdkClient.logout()).called(1);
+        // accessToken 이 없으면 payload 에 키를 싣지 않는다 (RA-C1b 경계 짝).
+        verify(
+          () => mockCallable.call<Map<String, dynamic>>(<String, dynamic>{
+            'idToken': 'kakao-id',
+            'nonce': 'n',
+          }),
+        ).called(1);
       },
     );
+
+    test('RA-C1b: Kakao — accessToken 이 있으면 재인증 payload 에 싣는다', () async {
+      when(() => mockKakaoSdkClient.signIn()).thenAnswer(
+        (_) async => const KakaoSignInResult(
+          idToken: 'kakao-id',
+          nonce: 'n',
+          accessToken: 'kakao-at',
+        ),
+      );
+      stubCallableResponse('kakaoCustomToken', <String, dynamic>{
+        'customToken': 'ct-for-U',
+        'uid': _currentUid,
+        'isNewUser': false,
+      });
+      when(
+        () => mockAuth.signInWithCustomToken('ct-for-U'),
+      ).thenAnswer((_) async => currentCredential);
+
+      final result = await repository.reauthenticate(AccountProvider.kakao);
+
+      expect(result, isA<Success<dynamic>>());
+      verify(
+        () => mockCallable.call<Map<String, dynamic>>(<String, dynamic>{
+          'idToken': 'kakao-id',
+          'nonce': 'n',
+          'accessToken': 'kakao-at',
+        }),
+      ).called(1);
+      verify(() => mockKakaoSdkClient.logout()).called(1);
+    });
 
     test(
       'RA-C2: Naver — 응답 uid 가 다른 계정 → ReauthUserMismatch, signInWithCustomToken 0 (세션 전환 차단)',

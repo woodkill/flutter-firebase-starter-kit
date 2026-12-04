@@ -4,15 +4,18 @@ import 'package:flutter_starter_kit/features/auth/data/kakao_sdk_client.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kakao_flutter_sdk_user/kakao_flutter_sdk_user.dart';
 
-/// Kakao SDK [OAuthToken] fake — `idToken` 값만 통제.
+/// Kakao SDK [OAuthToken] fake — `idToken` · `accessToken` 값만 통제.
 ///
 /// 실제 [OAuthToken] 은 `accessToken` 등 필수 인자를 강제하므로 테스트 편의를
 /// 위해 [OAuthToken] 을 implements 한 fake 를 사용한다.
 class _FakeOAuthToken extends Fake implements OAuthToken {
-  _FakeOAuthToken({this.idToken});
+  _FakeOAuthToken({this.idToken, this.accessToken = 'AT-fake'});
 
   @override
   final String? idToken;
+
+  @override
+  final String accessToken;
 }
 
 void main() {
@@ -30,7 +33,7 @@ void main() {
             calls.add('talk');
             talkNonce = nonce;
             talkServiceTerms = serviceTerms;
-            return _FakeOAuthToken(idToken: 'IDT-talk');
+            return _FakeOAuthToken(idToken: 'IDT-talk', accessToken: 'AT-talk');
           },
           loginWithAccount: ({serviceTerms, nonce}) async {
             calls.add('account');
@@ -43,6 +46,7 @@ void main() {
 
         expect(result, isNotNull);
         expect(result!.idToken, 'IDT-talk');
+        expect(result.accessToken, 'AT-talk');
         expect(result.nonce, isNotEmpty);
         expect(calls, ['talk']);
         // SDK 인자에도 같은 nonce 가 전달됐는지 (Pitfall 2 single nonce).
@@ -66,7 +70,10 @@ void main() {
           calls.add('account');
           accountNonce = nonce;
           accountServiceTerms = serviceTerms;
-          return _FakeOAuthToken(idToken: 'IDT-account');
+          return _FakeOAuthToken(
+            idToken: 'IDT-account',
+            accessToken: 'AT-account',
+          );
         },
         logout: () async {},
       );
@@ -75,6 +82,7 @@ void main() {
 
       expect(result, isNotNull);
       expect(result!.idToken, 'IDT-account');
+      expect(result.accessToken, 'AT-account');
       expect(calls, ['account']);
       expect(accountNonce, result.nonce);
       expect(accountServiceTerms, ['openid']);
@@ -92,7 +100,10 @@ void main() {
         },
         loginWithAccount: ({serviceTerms, nonce}) async {
           calls.add('account');
-          return _FakeOAuthToken(idToken: 'IDT-fallback');
+          return _FakeOAuthToken(
+            idToken: 'IDT-fallback',
+            accessToken: 'AT-fallback',
+          );
         },
         logout: () async {},
       );
@@ -101,6 +112,7 @@ void main() {
 
       expect(result, isNotNull);
       expect(result!.idToken, 'IDT-fallback');
+      expect(result.accessToken, 'AT-fallback');
       expect(calls, ['talk', 'account']);
     });
 
@@ -338,8 +350,9 @@ void main() {
 
           expect(result, isNotNull);
           expect(result!.idToken, 'IDT-no-picture-claim');
-          // KakaoSignInResult 는 idToken + nonce 만 노출 — picture claim 파싱
-          // 책임 부재 (Phase 13 단계 미사용, Phase 17/18 forward).
+          // KakaoSignInResult 는 idToken · nonce · accessToken 만 노출 —
+          // picture claim 파싱 책임 부재 (Phase 13 단계 미사용, Phase 17/18
+          // forward).
           expect(result.nonce, isNotEmpty);
         },
       );
