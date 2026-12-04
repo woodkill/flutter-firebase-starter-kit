@@ -8,7 +8,7 @@ import '../../../core/error/app_exception.dart';
 
 part 'kakao_sdk_client.g.dart';
 
-/// [KakaoSignInResult] — Kakao OIDC ID Token + 호출 시점 nonce + 액세스 토큰.
+/// [KakaoSdkClient.signIn] 의 결과 — OIDC ID Token + 호출 시점 nonce + 액세스 토큰.
 ///
 /// `AuthRepository.signInWithKakao` 가 본 nonce 를 Cloud Function
 /// `kakaoCustomToken` 호출 인자에 그대로 전달해야 jose 검증이 일치한다
