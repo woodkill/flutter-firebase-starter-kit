@@ -4301,10 +4301,14 @@ adb shell setprop debug.firebase.analytics.app .none.
 
 ### 익명 계정 정리
 
-게스트(익명) 계정이 쌓이는 것을 정리하고 싶을 때 쓴다.
+게스트(익명) 계정이 쌓이는 것을 정리하고 싶을 때나, 자동 정리가 켜져 있는지 확인하고 끄고 싶을 때 쓴다.
 - 앱은 로그인하지 않은 사용자를 익명 계정으로 두므로, 앱을 연 기기마다 익명 계정이 생기고 로그아웃할 때마다 빈 익명 계정이 하나 더 남는다.
 - Firebase 는 만든 지 30일이 지난 익명 계정을 자동으로 지우는 기능을 준다.
-- 이 기능을 켜려면 프로젝트를 Identity Platform 으로 업그레이드해야 하고, 위저드는 업그레이드도 자동 정리도 하지 않는다.
+- 이 기능을 켜려면 프로젝트를 Identity Platform 으로 업그레이드해야 한다.
+- 위저드의 「로그인 수단 (이메일 · 익명)」 단계가 로그인 설정이 아직 없는 프로젝트를 초기화하면, 그때 Firebase 가 프로젝트를 Identity Platform 으로 업그레이드하고 익명 계정 자동 정리를 켠다.
+  - 위저드로 새로 만든 프로젝트가 여기에 들고, 위저드에서 고른 기존 프로젝트도 로그인 설정이 아직 없으면 같다.
+  - firebase-tools 15.29.0 의 동작이고, Firebase 서버 쪽에서 일어나는 일이라 CLI 판이나 서버가 바뀌면 달라질 수 있다.
+  - 로그인 설정이 이미 있는 프로젝트에서는 위저드가 이메일/비밀번호 로그인과 익명 로그인만 켜고, 업그레이드 · 자동 정리 설정은 건드리지 않는다.
 
 공식 문서 「Automatic clean-up」(<https://firebase.google.com/docs/auth/web/anonymous-auth>):
 
@@ -4312,6 +4316,12 @@ adb shell setprop debug.firebase.analytics.app .none.
 > "…automatically delete anonymous accounts older than 30 days."
 > "If you 'upgrade' an anonymous account by linking it to any sign-in method, the account will not get automatically deleted."
 > "In projects with automatic clean-up enabled, anonymous authentication will not count toward usage limits or billing quotas."
+
+**지금 상태 확인:** 위저드로 프로젝트를 만들거나 고른 뒤 Firebase 콘솔의 Authentication 에서 업그레이드 · 자동 정리 상태를 확인한다.
+- Authentication 머리에 「Authentication with Identity Platform」 이 보이면 Identity Platform 으로 업그레이드된 프로젝트다.
+- 자동 정리 상태는 「로그인 방법」 탭에서 로그인 제공업체 「익명」 행을 수정하면 보이는 「자동 정리 사용 설정」 체크 상자에 있다.
+- 「자동 정리 사용 설정」 이 켜져 있으면 아래 「켜기」 는 건너뛰고, 「알아 둘 것」 을 읽은 뒤 그대로 둘지 「끄기」 로 끌지 정한다.
+- 업그레이드된 프로젝트의 요금 · MAU 한도 · 되돌릴 수 있는지는 「켜기」 의 공식 문서 링크로 확인한다.
 
 **켜기:**
 

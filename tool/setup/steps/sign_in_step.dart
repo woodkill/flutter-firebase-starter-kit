@@ -14,7 +14,13 @@ import 'billing_step.dart';
 /// 새 프로젝트는 로그인 설정이 아직 없어 GET 이 404 `CONFIGURATION_NOT_FOUND` 를
 /// 내므로, 그때는 저장소 밖에 두는 임시 설정 파일([authConfigPath])로 Firebase
 /// CLI 의 auth 배포를 실행해 초기화한 뒤 다시 읽는다. 임시 파일은 성공 · 실패와
-/// 관계없이 실행 뒤 지운다. Identity Platform 업그레이드 API 는 부르지 않는다.
+/// 관계없이 실행 뒤 지운다.
+///
+/// 이 단계는 Identity Platform 업그레이드 API 를 직접 부르지 않는다. 그러나 초기화에
+/// 쓰는 auth 배포를 받은 Firebase 서버가 프로젝트를 Identity Platform 으로
+/// 업그레이드하고 익명 계정 자동 정리를 켠다 — firebase-tools 15.29.0 의 동작이고,
+/// 서버 쪽 동작이라 CLI 판이나 서버가 바뀌면 달라질 수 있다. 사용자 안내는
+/// `docs/guide.md` 「익명 계정 정리」 에 있다.
 final class SignInStep implements Step {
   /// 로그인 수단 단계를 만든다.
   SignInStep();
