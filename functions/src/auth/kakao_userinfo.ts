@@ -12,12 +12,17 @@
 //   로그인은 계속된다(인증 메일 게이트를 지날 뿐이다).
 // - true 는 다음을 모두 만족할 때뿐이다 — fetch 가 resolve · `resp.ok` ·
 //   본문 JSON 파싱 성공 · 본문 `sub` 가 문자열이고 검증한 ID 토큰 `sub` 와
-//   같음 · `email_verified === true`. 이메일 문자열은 비교하지 않는다.
+//   같음 · 응답 `email` 이 문자열이고 ID 토큰 `email` 과 같음(정규화 없는
+//   문자열 일치) · `email_verified === true`.
 // - fetch 는 정확히 1회 · 재시도 0. accessToken 이 없거나 잘못됐으면 0회.
 //
 // sub 대조 이유: 액세스 토큰은 호출자가 마음대로 넣을 수 있는 값이다. 남의
 // 카카오 액세스 토큰을 붙여 그 계정의 「인증됨」 을 빌리는 것을 막으려면,
 // userinfo 가 말하는 회원번호가 이 로그인의 ID 토큰 회원번호와 같아야 한다.
+//
+// email 대조 이유: userinfo 의 `email_verified` 는 같은 응답의 `email` 에
+// 대한 값이다. ID 토큰 발급 뒤 카카오계정 이메일이 바뀌면 두 주소가 다를 수
+// 있으므로, 주소가 같을 때만 그 인증 여부를 ID 토큰 이메일에 붙인다.
 //
 // PII: 로그는 `event` · `outcome` · `status` · `code`(err.name)만 싣는다 —
 // 액세스 토큰 · userinfo 본문 · email · sub · 닉네임 · err.message 는 싣지
@@ -44,6 +49,7 @@ export const KAKAO_USERINFO_OUTCOMES = [
   "parse_failed",
   "sub_invalid",
   "sub_mismatch",
+  "email_mismatch",
   "claim_absent",
   "claim_invalid",
   "verified",
@@ -108,15 +114,17 @@ function errorName(err: unknown): string {
 /**
  * 판정 본체 — 위 파일 머리 주석의 순서대로 결과를 정한다.
  *
- * @param {{accessToken: unknown, expectedSub: string}} input 신뢰할 수
- *     없는 callable accessToken 과 검증한 ID 토큰 sub.
+ * @param {{accessToken: unknown, expectedSub: string, expectedEmail: string}}
+ *     input 신뢰할 수 없는 callable accessToken 과 검증한 ID 토큰 sub ·
+ *     email.
  * @return {Promise<boolean>} 인증된 이메일이면 true.
  */
 async function resolveOrThrow(input: {
   accessToken: unknown;
   expectedSub: string;
+  expectedEmail: string;
 }): Promise<boolean> {
-  const {accessToken, expectedSub} = input;
+  const {accessToken, expectedSub, expectedEmail} = input;
 
   // (a) 옛 앱 빌드는 accessToken 을 보내지 않는다.
   if (accessToken === undefined || accessToken === null) {
@@ -178,19 +186,26 @@ async function resolveOrThrow(input: {
     logOutcome("sub_mismatch");
     return false;
   }
+  // (h) claim 은 같은 응답의 email 에 대한 값 — ID 토큰 이메일과 다른
+  // 주소(없음 · 문자열 아님 포함)의 인증 여부를 옮기지 않는다. 두 주소 모두
+  // 로그에 싣지 않는다.
+  if (typeof body.email !== "string" || body.email !== expectedEmail) {
+    logOutcome("email_mismatch");
+    return false;
+  }
 
   const claim = body.email_verified;
-  // (h) 이메일 동의가 없으면 claim 이 없다.
+  // (i) 이메일 동의가 없으면 claim 이 없다.
   if (claim === undefined) {
     logOutcome("claim_absent");
     return false;
   }
-  // (i) boolean 이 아닌 값("true" · 1 · null)은 인증 근거로 쓰지 않는다.
+  // (j) boolean 이 아닌 값("true" · 1 · null)은 인증 근거로 쓰지 않는다.
   if (typeof claim !== "boolean") {
     logOutcome("claim_invalid");
     return false;
   }
-  // (j) 엄격 true 만 인증됨.
+  // (k) 엄격 true 만 인증됨.
   if (claim === true) {
     logOutcome("verified");
     return true;
@@ -204,6 +219,7 @@ async function resolveOrThrow(input: {
  *
  * `GET https://kapi.kakao.com/v1/oidc/userinfo` 를 앱이 보낸 액세스 토큰으로
  * 정확히 1회 부르고(재시도 0 · 3 s), 응답 `sub` 가 [expectedSub] 와 같고
+ * 응답 `email` 이 [expectedEmail] 과 정확히 같으며(정규화 없음)
  * `email_verified === true` 일 때만 true 를 돌려준다. accessToken 이 없거나
  * 잘못됐으면 fetch 없이 false 다. 그 밖 모든 실패(HTTP 오류 · timeout ·
  * 파싱 실패 · 예기치 못한 throw)도 false 이고 throw 하지 않는다 — 호출자는
@@ -212,14 +228,15 @@ async function resolveOrThrow(input: {
  * 결과마다 `kakao_userinfo_email_verified` 이벤트 로그 한 줄을 남긴다
  * (`outcome` · `status` · `code` 만 — 토큰 · 본문 · email · sub 금지).
  *
- * @param {{accessToken: unknown, expectedSub: string}} input
- *     `request.data?.accessToken`(신뢰할 수 없는 선택 칸)과 검증을 마친
- *     카카오 ID 토큰의 `sub`.
+ * @param {{accessToken: unknown, expectedSub: string, expectedEmail: string}}
+ *     input `request.data?.accessToken`(신뢰할 수 없는 선택 칸)과 검증을
+ *     마친 카카오 ID 토큰의 `sub` · `email`.
  * @return {Promise<boolean>} 카카오가 인증했다고 알려 준 이메일이면 true.
  */
 export async function resolveKakaoEmailVerified(input: {
   accessToken: unknown;
   expectedSub: string;
+  expectedEmail: string;
 }): Promise<boolean> {
   try {
     return await resolveOrThrow(input);

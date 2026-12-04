@@ -1220,11 +1220,11 @@ describe("kakaoCustomToken onCall", () => {
       // sentinel 로 createCustomToken 호출 인자에 developerClaims 포함 검증.
       // 이메일 인증 여부는 ID 토큰이 아니라 OIDC 사용자 정보(userinfo)의
       // email_verified 로 정한다 — 앱이 보낸 accessToken 으로 공식 예제
-      // 응답(sub 가 ID 토큰과 같고 email_verified true)을 받는 케이스.
+      // 응답(sub · email 이 ID 토큰과 같고 email_verified true)을 받는 케이스.
       mockVerifyKakaoIdToken.mockResolvedValue({
         sub: "123456789",
         nonce: "kakao-nonce-test",
-        email: "PII_OPTC_ok@kakao.com",
+        email: "sample@sample.com",
       });
       mockUserinfoOk(KAKAO_USERINFO_EXAMPLE);
       mockIdxGet.mockResolvedValue({exists: false});
@@ -1251,16 +1251,16 @@ describe("kakaoCustomToken onCall", () => {
       expect(result.customToken).toBe("MOCK_CUSTOM_TOKEN");
       // 옵션 C 핵심 — developerClaims propagate (strict object match).
       expect(mockCreateCustomToken).toHaveBeenCalledWith("anon-uid-optc", {
-        email: "PII_OPTC_ok@kakao.com",
+        email: "sample@sample.com",
         email_verified: true,
       });
 
       // PII regression sentinel — logger 어디에도 email 본문 미노출.
       expect(serializeLogCalls(infoMock.mock.calls)).not.toContain(
-        "PII_OPTC_ok@kakao.com",
+        "sample@sample.com",
       );
       expect(serializeLogCalls(warnMock.mock.calls)).not.toContain(
-        "PII_OPTC_ok@kakao.com",
+        "sample@sample.com",
       );
     },
   );
@@ -1485,13 +1485,17 @@ describe("kakaoCustomToken onCall", () => {
     },
   );
 
-  // KU-01 ~ KU-11 — 이메일 인증 여부는 ID 토큰이 아니라 OIDC 사용자
+  // KU-01 ~ KU-12 — 이메일 인증 여부는 ID 토큰이 아니라 OIDC 사용자
   // 정보(userinfo) 응답의 email_verified 로 정한다. 아래 fetch mock 들은
-  // 카카오 공식 문서의 응답 계약(sub · email_verified)을 옮긴 자기 참조
-  // fixture 다 — 실제 카카오 응답과 맞는지는 dev 로그인 확인으로 본다.
+  // 카카오 공식 문서의 응답 계약(sub · email · email_verified)을 옮긴 자기
+  // 참조 fixture 다 — 실제 카카오 응답과 맞는지는 dev 로그인 확인으로 본다.
   describe("OIDC userinfo email_verified", () => {
     const USERINFO_URL = "https://kapi.kakao.com/v1/oidc/userinfo";
-    const ID_TOKEN_EMAIL = "PII_KU_idtoken_email@kakao.com";
+    // ID 토큰 email 은 공식 예제 응답의 email 과 같다 — 주소가 같을 때만
+    // 그 응답의 email_verified 를 쓰므로(KU-12 가 다른 주소를 본다).
+    const ID_TOKEN_EMAIL = "sample@sample.com";
+    // KU-12 의 다른 주소 — 로그에 나오면 안 되는 PII sentinel 이기도 하다.
+    const OTHER_EMAIL = "PII_KU_other_email@kakao.com";
     const EVENT = "kakao_userinfo_email_verified";
 
     type KakaoResult = {customToken: string; uid: string; isNewUser: boolean};
@@ -1875,6 +1879,48 @@ describe("kakaoCustomToken onCall", () => {
           "987654321",
           "sample@sample.com",
           ID_TOKEN_EMAIL,
+        ]) {
+          expect(logs).not.toContain(sentinel);
+        }
+      },
+    );
+
+    // 응답 email 이 ID 토큰 email 과 다르면(없음 · 문자열 아님 포함) 그
+    // 응답의 email_verified(true)를 ID 토큰 이메일에 옮기지 않는다.
+    it.each<{label: string; body: Record<string, unknown>}>([
+      {
+        label: "different",
+        body: {...KAKAO_USERINFO_EXAMPLE, email: OTHER_EMAIL},
+      },
+      {label: "missing", body: exampleWithout("email")},
+      {label: "not_string", body: {...KAKAO_USERINFO_EXAMPLE, email: 12345}},
+    ])(
+      // eslint-disable-next-line max-len
+      "KU-12 $label userinfo email → 두 자리 false · 로그인 계속 · email_mismatch · 두 주소 로그 0",
+      async ({body}) => {
+        mockUserinfoOk(body);
+
+        const result = await callNewSignup({
+          data: {
+            idToken: "PII_SENTINEL_KAKAO_ID_TOKEN",
+            accessToken: "PII_SENTINEL_KAKAO_ACCESS_TOKEN",
+          },
+        });
+
+        expect(result.customToken).toBe("MOCK_CUSTOM_TOKEN");
+        expectEmailVerified(false);
+        expect(fetchMock).toHaveBeenCalledTimes(1);
+        expect(warnMock).toHaveBeenCalledWith(
+          expect.any(String),
+          expect.objectContaining({event: EVENT, outcome: "email_mismatch"}),
+        );
+        const logs = serializeAllLogs();
+        for (const sentinel of [
+          ID_TOKEN_EMAIL,
+          OTHER_EMAIL,
+          "PII_SENTINEL_KAKAO_ACCESS_TOKEN",
+          "PII_SENTINEL_KAKAO_ID_TOKEN",
+          "123456789",
         ]) {
           expect(logs).not.toContain(sentinel);
         }

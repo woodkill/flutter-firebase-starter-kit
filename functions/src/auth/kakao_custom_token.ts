@@ -172,7 +172,8 @@ export const kakaoCustomToken = onCall<KakaoCustomTokenRequest>(
 
     // Step 1.5: 이메일 인증 여부 — ID 토큰에는 없으므로 OIDC 사용자 정보
     // (userinfo)로 정한다. email 이 있을 때만 확인한다(email 이 없으면 인증
-    // 여부가 쓰일 곳이 없다). helper 는 throw 하지 않는다 — 확인 실패 ·
+    // 여부가 쓰일 곳이 없다). 응답의 sub · email 이 ID 토큰과 같을 때만 그
+    // 응답의 email_verified 를 쓴다. helper 는 throw 하지 않는다 — 확인 실패 ·
     // accessToken 없음(옛 앱 빌드)은 false 이고 로그인은 계속된다. 이 한
     // 값이 Auth record(userInfo.emailVerified)와 custom claim
     // (developerClaims.email_verified)을 함께 채운다.
@@ -180,6 +181,7 @@ export const kakaoCustomToken = onCall<KakaoCustomTokenRequest>(
       await resolveKakaoEmailVerified({
         accessToken: request.data?.accessToken,
         expectedSub: kakaoUserId,
+        expectedEmail: kakaoEmail,
       }) :
       false;
 
