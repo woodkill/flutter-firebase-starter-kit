@@ -29,6 +29,7 @@ import {
   fingerprintError,
   resolveIdentity,
 } from "./identity_index";
+import {resolveKakaoEmailVerified} from "./kakao_userinfo";
 import {mirrorTermsAccepted} from "./mirror_terms";
 
 // Phase 14 D-LINE-02/04 — OIDC verifier helper 추출 + retroactive 마이그.
@@ -51,6 +52,14 @@ type KakaoCustomTokenRequest = {
    * behavior 보존 (회귀 0).
    */
   termsAcceptanceSnapshot?: TermsAcceptanceJson;
+  /**
+   * 카카오 액세스 토큰 — 선택 칸. 서버가 OIDC 사용자 정보(userinfo)로 이메일
+   * 인증 여부를 확인하는 데만 쓰고 저장 · 로그하지 않는다. 옛 앱 빌드는
+   * 보내지 않는다. 신뢰할 수 없는 값이라 `resolveKakaoEmailVerified` 가 다시
+   * 검사하고, 잘못된 값(문자열 아님 · 빈 값 · 상한 초과 · CR/LF/NUL)은 없는
+   * 값으로 다룬다 — invalid-argument 를 내지 않는다.
+   */
+  accessToken?: string;
 };
 type KakaoCustomTokenResponse = {
   customToken: string;
@@ -66,11 +75,17 @@ type KakaoCustomTokenResponse = {
  * 2. jose.jwtVerify (issuer + audience + RS256 서명) + nonce fallback 비교.
  *    jose 6.x JWTClaimVerificationOptions 에 native nonce 옵션 부재 (verify
  *    헬퍼 내부 검증 미지원) — 클레임 직접 비교로 동등 효과 (D-06).
+ * 2.5. ID 토큰에 email 이 있으면 선택 accessToken 으로 OIDC 사용자 정보
+ *    (userinfo)의 email_verified 를 확인한다 (`kakao_userinfo.ts`). 카카오
+ *    ID 토큰에는 이메일 인증 여부가 없기 때문이다. 확인 실패는 false 로
+ *    다루고 로그인은 계속한다.
  * 3. Identity Index lookup-first transaction (D-09 ~ D-13).
  * 4. admin.auth().createCustomToken(uid) — 1h 만료.
  *
  * **PII 금지 (Phase 11 D-08, Pitfall 1/7):** logger payload 는
- * {event, uid, isNewUser} 만. idToken / payload 본문 절대 금지.
+ * {event, uid, isNewUser} 만. idToken / payload 본문 절대 금지. access
+ * token · userinfo 본문도 금지 — userinfo 결과는
+ * `kakao_userinfo_email_verified` 이벤트의 outcome 만 남긴다.
  *
  * **App Check + 미인증 양립 (D-11):** request.auth = null 분기 = 재설치 후
  * 첫 진입. App Check 토큰은 디바이스 attestation 으로 abuse 방어.
@@ -91,7 +106,8 @@ type KakaoCustomTokenResponse = {
  * 곳 (Pitfall 3 sentinel).
  *
  * @param {{data: KakaoCustomTokenRequest, auth?: {uid: string}}} request
- *     onCall request — data.idToken / data.nonce 의무, auth optional.
+ *     onCall request — data.idToken / data.nonce 의무, data.accessToken
+ *     선택 (이메일 인증 확인용), auth optional.
  * @return {Promise<KakaoCustomTokenResponse>} customToken + uid + isNewUser.
  */
 export const kakaoCustomToken = onCall<KakaoCustomTokenRequest>(
@@ -109,13 +125,6 @@ export const kakaoCustomToken = onCall<KakaoCustomTokenRequest>(
     // Step 1: ID Token JWT 자체 검증.
     let kakaoUserId: string | undefined;
     let kakaoEmail: string | undefined;
-    // IN-04: OIDC 표준 email_verified claim — Kakao 가 발급 시 (비즈 앱 +
-    // email 필수 동의 + 이메일 인증 완료) true. 미발급 시 undefined → 기본
-    // false 로 보수 매핑. 기존에는 userInfo.email 존재만으로 무조건
-    // email_verified=true 발급해서 unverified Kakao email 이 Firebase Auth
-    // 의 verified email 로 잘못 propagate 될 가능성이 있었음 (현재 Kakao
-    // 정책상 unverified email 은 응답에 없지만 미래 정책 변경 대비).
-    let kakaoEmailVerified: boolean | undefined;
     // R10: OIDC 표준 claim — 동의 항목 활성화 + 사용자 동의 시에만 포함.
     let kakaoNickname: string | undefined;
     let kakaoPicture: string | undefined;
@@ -125,12 +134,10 @@ export const kakaoCustomToken = onCall<KakaoCustomTokenRequest>(
       // joseErrors.JWTClaimValidationFailed / 기타 JOSEError throw.
       const payload = (await verifyKakaoIdToken(idToken, nonce)) as {
         sub?: string;
-        // OIDC 표준 claim — 비즈 앱 + 카카오계정(이메일) 필수 동의 시 포함.
-        // 일반 앱 또는 사용자 미동의 시 undefined.
+        // OIDC 표준 claim — 비즈 앱 + 카카오계정(이메일) 동의 시, 유효한
+        // 이메일이 있을 때만 실린다. 인증 여부는 보장하지 않는다(공식 ID 토큰
+        // 페이로드 표에 인증 여부 항목이 없다). 일반 앱 · 미동의 시 undefined.
         email?: string;
-        // IN-04: OIDC standard email_verified claim. Kakao 의 ID Token 에
-        // 발급되면 그대로 propagate. 미발급 시 undefined.
-        email_verified?: boolean;
         // R10: OIDC standard userinfo claim — Kakao Console 동의 항목 활성화
         // (닉네임 / 프로필 사진) + 사용자 동의 시 포함. 일반 앱 / 미동의 시
         // undefined (silent — Firebase Auth user record 갱신 안 함).
@@ -139,7 +146,6 @@ export const kakaoCustomToken = onCall<KakaoCustomTokenRequest>(
       };
       kakaoUserId = payload.sub;
       kakaoEmail = payload.email;
-      kakaoEmailVerified = payload.email_verified;
       kakaoNickname = payload.nickname;
       kakaoPicture = payload.picture;
     } catch (err: unknown) {
@@ -164,6 +170,19 @@ export const kakaoCustomToken = onCall<KakaoCustomTokenRequest>(
       throw idpCredentialRejected();
     }
 
+    // Step 1.5: 이메일 인증 여부 — ID 토큰에는 없으므로 OIDC 사용자 정보
+    // (userinfo)로 정한다. email 이 있을 때만 확인한다(email 이 없으면 인증
+    // 여부가 쓰일 곳이 없다). helper 는 throw 하지 않는다 — 확인 실패 ·
+    // accessToken 없음(옛 앱 빌드)은 false 이고 로그인은 계속된다. 이 한
+    // 값이 Auth record(userInfo.emailVerified)와 custom claim
+    // (developerClaims.email_verified)을 함께 채운다.
+    const kakaoEmailVerified = kakaoEmail ?
+      await resolveKakaoEmailVerified({
+        accessToken: request.data?.accessToken,
+        expectedSub: kakaoUserId,
+      }) :
+      false;
+
     // Step 2: Identity Index resolve (Task 2 helper).
     // R3 (Phase 12.1-06 / BL-04 + WR-06, D-32) — caller throw responsibility.
     // helper 가 conflictKind 로 detect → caller 가 try/catch + switch 로 안전한
@@ -183,18 +202,18 @@ export const kakaoCustomToken = onCall<KakaoCustomTokenRequest>(
       photoURL?: string;
     } = {};
     if (kakaoEmail) userInfo.email = kakaoEmail;
-    // WR-04: IdP 의 email_verified claim 을 Firebase Auth **user record** 까지
-    // 전파한다. 이전에는 developerClaims (custom claim) 에만 반영되고 record
-    // 는 resolveIdentity 가 무조건 true 로 만들어서, record 를 신뢰하는 모든
-    // 경로 (이메일 기반 병합 / 비밀번호 재설정 / auth_guard verify-email 분기)
-    // 에서 IN-04 의 방어가 사라졌다.
-    if (kakaoEmail) userInfo.emailVerified = kakaoEmailVerified ?? false;
+    // WR-04: userinfo 로 정한 kakaoEmailVerified 를 Firebase Auth **user
+    // record** 까지 전파한다. 이전에는 developerClaims (custom claim) 에만
+    // 반영되고 record 는 resolveIdentity 가 무조건 true 로 만들어서, record
+    // 를 신뢰하는 모든 경로 (이메일 기반 병합 / 비밀번호 재설정 /
+    // auth_guard verify-email 분기) 에서 IN-04 의 방어가 사라졌다.
+    if (kakaoEmail) userInfo.emailVerified = kakaoEmailVerified;
     if (kakaoNickname) userInfo.displayName = kakaoNickname;
     if (kakaoPicture) userInfo.photoURL = kakaoPicture;
     // Step 3 의 developerClaims (근거는 Step 3 주석) — 토큰은 resolveIdentity
     // 가 쓰기보다 먼저 발급하므로 여기서 미리 계산한다 (GAP 4).
     const developerClaims = userInfo.email ?
-      {email: userInfo.email, email_verified: kakaoEmailVerified ?? false} :
+      {email: userInfo.email, email_verified: kakaoEmailVerified} :
       undefined;
     let resolution;
     try {
@@ -300,10 +319,8 @@ export const kakaoCustomToken = onCall<KakaoCustomTokenRequest>(
     //
     // Phase 17 (Account Linking) — see ROADMAP.md
     //
-    // IN-04: email_verified 는 Kakao OIDC ID Token 의 email_verified claim
-    // 을 그대로 propagate. claim 미발급 시 보수적으로 false 매핑
-    // (이전에는 무조건 true 발급해서 미래 Kakao 정책 변경 시 unverified
-    // email 이 verified 로 잘못 propagate 될 가능성이 있었음).
+    // IN-04: email_verified 는 ID 토큰이 아니라 OIDC 사용자 정보(userinfo)
+    // 로 정한 kakaoEmailVerified 다 — 확인하지 못하면 false.
     if (!customToken) {
       // 방어 — issueCustomToken 을 넘겼으므로 conflictKind null 이면 항상
       // 있다. 계약이 깨지면 토큰 없이 성공을 돌려주지 않는다.

@@ -18,6 +18,11 @@ jest.mock("firebase-functions/logger", () => ({
   log: jest.fn(),
 }));
 
+// OIDC 사용자 정보(userinfo) 호출용 전역 fetch mock — 이 시험 파일에만 걸린다.
+// 바깥 describe 의 beforeEach 가 mockReset 으로 Once 대기열까지 비운다.
+const fetchMock = jest.fn();
+global.fetch = fetchMock as unknown as typeof fetch;
+
 // secret 주입 — 배포 환경 의존 제거.
 jest.mock("firebase-functions/params", () => ({
   defineSecret: () => ({value: () => "fake-rest-api-key"}),
@@ -201,9 +206,89 @@ const logMock = logger.log as unknown as jest.Mock;
 
 afterAll(() => testEnv.cleanup());
 
+// 카카오 공식 문서 「OIDC: 사용자 정보 조회」 의 성공 응답 예제 본문을 글자
+// 그대로 옮긴 fixture (https://developers.kakao.com/docs/ko/kakaologin/rest-api).
+const KAKAO_USERINFO_EXAMPLE: Record<string, unknown> = {
+  "sub": "123456789",
+  "name": "홍길동",
+  "nickname": "홍길동",
+  "picture": "${IMAGE_PATH}",
+  "email": "sample@sample.com",
+  "email_verified": true,
+  "gender": "male",
+  "birthdate": "2002-11-30",
+  "phone_number": "+82 00-0000-0000",
+  "phone_number_verified": true,
+};
+
+/**
+ * userinfo fetch mock — 200 + 주어진 JSON 본문.
+ *
+ * @param {unknown} body `resp.json()` 이 돌려줄 본문.
+ */
+function mockUserinfoOk(body: unknown) {
+  fetchMock.mockResolvedValueOnce({
+    ok: true,
+    status: 200,
+    json: async () => body,
+  });
+}
+
+/**
+ * userinfo fetch mock — 임의 status (4xx/5xx). 본문은 공식 예제 그대로.
+ *
+ * @param {number} status HTTP status 코드.
+ */
+function mockUserinfoStatus(status: number) {
+  fetchMock.mockResolvedValueOnce({
+    ok: status >= 200 && status < 300,
+    status,
+    json: async () => KAKAO_USERINFO_EXAMPLE,
+  });
+}
+
+/**
+ * 주어진 name 을 가진 Error 를 만든다 (TimeoutError · SyntaxError 흉내).
+ *
+ * @param {string} name `err.name` 값.
+ * @return {Error} name 이 바뀐 Error.
+ */
+function namedError(name: string): Error {
+  const err = new Error(`simulated ${name}`);
+  err.name = name;
+  return err;
+}
+
+/**
+ * userinfo fetch mock — fetch 자체가 reject (헤더 전 timeout · 네트워크).
+ *
+ * @param {string} name reject 하는 Error 의 name.
+ */
+function mockUserinfoReject(name: string) {
+  fetchMock.mockRejectedValueOnce(namedError(name));
+}
+
+/**
+ * userinfo fetch mock — 200 이지만 `resp.json()` 이 reject (본문 읽기
+ * timeout · JSON parse 실패).
+ *
+ * @param {string} name `resp.json()` 이 reject 하는 Error 의 name.
+ */
+function mockUserinfoJsonReject(name: string) {
+  fetchMock.mockResolvedValueOnce({
+    ok: true,
+    status: 200,
+    json: async () => {
+      throw namedError(name);
+    },
+  });
+}
+
 describe("kakaoCustomToken onCall", () => {
   beforeEach(() => {
     jest.clearAllMocks();
+    // clearAllMocks 는 mockResolvedValueOnce 대기열을 비우지 않는다.
+    fetchMock.mockReset();
     mockCreateCustomToken.mockResolvedValue("MOCK_CUSTOM_TOKEN");
     mockCreateUser.mockResolvedValue({uid: "new-uid-pre"});
     // Phase 9.2 Gap B default — auth/user-not-found (lookup 시 충돌 없음).
@@ -1133,14 +1218,15 @@ describe("kakaoCustomToken onCall", () => {
     async () => {
       // Plan 08 의 Dart-side propagation 단언 부재의 대체 — functions jest
       // sentinel 로 createCustomToken 호출 인자에 developerClaims 포함 검증.
-      // IN-04: Kakao OIDC ID Token 의 email_verified claim 도 mock payload 에
-      // 포함 — 비즈 앱 + email 필수 동의 + 인증 완료 케이스 시뮬레이션.
+      // 이메일 인증 여부는 ID 토큰이 아니라 OIDC 사용자 정보(userinfo)의
+      // email_verified 로 정한다 — 앱이 보낸 accessToken 으로 공식 예제
+      // 응답(sub 가 ID 토큰과 같고 email_verified true)을 받는 케이스.
       mockVerifyKakaoIdToken.mockResolvedValue({
-        sub: "kakao-user-ok",
+        sub: "123456789",
         nonce: "kakao-nonce-test",
         email: "PII_OPTC_ok@kakao.com",
-        email_verified: true,
       });
+      mockUserinfoOk(KAKAO_USERINFO_EXAMPLE);
       mockIdxGet.mockResolvedValue({exists: false});
       mockTxGet.mockResolvedValue({exists: false});
       // 충돌 0 — auth/user-not-found (default beforeEach 가 이미 설정).
@@ -1155,7 +1241,11 @@ describe("kakaoCustomToken onCall", () => {
       const result = (await wrapped({
         auth: anonymousCallerAuth("anon-uid-optc"),
         app: {appId: "test"},
-        data: {idToken: "FAKE", nonce: "kakao-nonce-test"},
+        data: {
+          idToken: "FAKE",
+          nonce: "kakao-nonce-test",
+          accessToken: "KAKAO_AT",
+        },
       } as never)) as {customToken: string; uid: string; isNewUser: boolean};
 
       expect(result.customToken).toBe("MOCK_CUSTOM_TOKEN");
@@ -1179,10 +1269,9 @@ describe("kakaoCustomToken onCall", () => {
     // eslint-disable-next-line max-len -- IN-04 testcase 라벨 verbatim
     "T-12-KAKAO-CT-OPTC-K2 (IN-04): email claim 만 있고 email_verified 부재 → email_verified=false 보수 매핑",
     async () => {
-      // 일반 앱 / 미동의 / 미래 Kakao 정책 변경 시: ID Token 에 email 은
-      // 있지만 email_verified claim 미발급 케이스. starter-kit 은 unverified
-      // 가능성을 가정하고 보수적으로 false 매핑 — Firebase Auth 의 verified
-      // email 로 잘못 propagate 되는 회귀 차단.
+      // ID 토큰에는 이메일 인증 여부 claim 이 없고 accessToken 도 없으면
+      // (옛 앱 빌드) userinfo 를 부르지 못해 보수적으로 false 매핑 —
+      // Firebase Auth 의 verified email 로 잘못 propagate 되는 회귀 차단.
       mockVerifyKakaoIdToken.mockResolvedValue({
         sub: "kakao-user-no-verify-claim",
         nonce: "kakao-nonce-test",
@@ -1395,4 +1484,401 @@ describe("kakaoCustomToken onCall", () => {
       expect(mockUserDocSet).not.toHaveBeenCalled();
     },
   );
+
+  // KU-01 ~ KU-11 — 이메일 인증 여부는 ID 토큰이 아니라 OIDC 사용자
+  // 정보(userinfo) 응답의 email_verified 로 정한다. 아래 fetch mock 들은
+  // 카카오 공식 문서의 응답 계약(sub · email_verified)을 옮긴 자기 참조
+  // fixture 다 — 실제 카카오 응답과 맞는지는 dev 로그인 확인으로 본다.
+  describe("OIDC userinfo email_verified", () => {
+    const USERINFO_URL = "https://kapi.kakao.com/v1/oidc/userinfo";
+    const ID_TOKEN_EMAIL = "PII_KU_idtoken_email@kakao.com";
+    const EVENT = "kakao_userinfo_email_verified";
+
+    type KakaoResult = {customToken: string; uid: string; isNewUser: boolean};
+
+    /**
+     * 미인증 호출자 · 새 identity 로 kakaoCustomToken 을 부른다.
+     *
+     * ID 토큰 기본 payload 는 sub `"123456789"`(공식 예제와 같은 회원번호)
+     * · email 있음이고, `idTokenClaims` 로 덮어쓴다.
+     *
+     * @param {object} input `idTokenClaims`(ID 토큰 claim 덮어쓰기 · 선택)
+     *     와 `data`(callable data 덮어쓰기).
+     * @return {Promise<KakaoResult>} callable 응답.
+     */
+    async function callNewSignup(input: {
+      idTokenClaims?: Record<string, unknown>;
+      data: Record<string, unknown>;
+    }): Promise<KakaoResult> {
+      mockVerifyKakaoIdToken.mockResolvedValue({
+        sub: "123456789",
+        nonce: "ku-nonce",
+        email: ID_TOKEN_EMAIL,
+        ...input.idTokenClaims,
+      });
+      mockIdxGet.mockResolvedValue({exists: false});
+      mockTxGet.mockResolvedValue({exists: false});
+      const wrapped = testEnv.wrap(myFunctions.kakaoCustomToken);
+      return (await wrapped({
+        app: {appId: "test"},
+        data: {idToken: "FAKE", nonce: "ku-nonce", ...input.data},
+      } as never)) as KakaoResult;
+    }
+
+    /**
+     * Auth record(createUser)와 custom claim(developerClaims)이 같은 값인지 본다.
+     *
+     * @param {boolean} value 기대하는 이메일 인증 여부.
+     */
+    function expectEmailVerified(value: boolean) {
+      expect(mockCreateUser).toHaveBeenCalledWith(
+        expect.objectContaining({emailVerified: value}),
+      );
+      expect(mockCreateCustomToken).toHaveBeenCalledWith("new-uid-pre", {
+        email: ID_TOKEN_EMAIL,
+        email_verified: value,
+      });
+    }
+
+    /**
+     * 다섯 logger mock 호출 전부를 inspect 로 이어 붙인다 (PII sentinel 용).
+     *
+     * @return {string} 직렬화된 logger 호출.
+     */
+    function serializeAllLogs(): string {
+      return serializeLogCalls([
+        ...infoMock.mock.calls,
+        ...warnMock.mock.calls,
+        ...errorMock.mock.calls,
+        ...debugMock.mock.calls,
+        ...logMock.mock.calls,
+      ]);
+    }
+
+    /**
+     * 공식 예제 본문에서 키 하나를 뺀 사본.
+     *
+     * @param {string} key 뺄 키.
+     * @return {Record<string, unknown>} 키가 빠진 본문.
+     */
+    function exampleWithout(key: string): Record<string, unknown> {
+      const body = {...KAKAO_USERINFO_EXAMPLE};
+      delete body[key];
+      return body;
+    }
+
+    // fetch 0 단언은 `toHaveBeenCalledTimes(0)` 로 쓴다 — `not.toHaveBeenCalled`
+    // 는 실패 시 호출 인자(Authorization 헤더의 토큰)를 출력에 싣는다.
+
+    it(
+      // eslint-disable-next-line max-len
+      "KU-01 공식 예제 응답(sub 일치 · email_verified true) → createUser · developerClaims 둘 다 true",
+      async () => {
+        const timeoutSpy = jest.spyOn(AbortSignal, "timeout");
+        try {
+          mockUserinfoOk(KAKAO_USERINFO_EXAMPLE);
+
+          const result = await callNewSignup({
+            data: {accessToken: "KAKAO_AT"},
+          });
+
+          expect(result.customToken).toBe("MOCK_CUSTOM_TOKEN");
+          expectEmailVerified(true);
+          expect(fetchMock).toHaveBeenCalledTimes(1);
+          expect(fetchMock).toHaveBeenCalledWith(
+            USERINFO_URL,
+            expect.objectContaining({
+              method: "GET",
+              headers: {Authorization: "Bearer KAKAO_AT"},
+              signal: expect.any(AbortSignal),
+            }),
+          );
+          expect(timeoutSpy).toHaveBeenCalledWith(3000);
+          expect(infoMock).toHaveBeenCalledWith(
+            expect.any(String),
+            expect.objectContaining({event: EVENT, outcome: "verified"}),
+          );
+        } finally {
+          timeoutSpy.mockRestore();
+        }
+      },
+    );
+
+    it("KU-02 email_verified false → 두 자리 false · unverified", async () => {
+      mockUserinfoOk({...KAKAO_USERINFO_EXAMPLE, email_verified: false});
+
+      const result = await callNewSignup({data: {accessToken: "KAKAO_AT"}});
+
+      expect(result.customToken).toBe("MOCK_CUSTOM_TOKEN");
+      expectEmailVerified(false);
+      expect(infoMock).toHaveBeenCalledWith(
+        expect.any(String),
+        expect.objectContaining({event: EVENT, outcome: "unverified"}),
+      );
+    });
+
+    it("KU-03 email_verified 키 없음 → 두 자리 false · claim_absent", async () => {
+      mockUserinfoOk(exampleWithout("email_verified"));
+
+      const result = await callNewSignup({data: {accessToken: "KAKAO_AT"}});
+
+      expect(result.customToken).toBe("MOCK_CUSTOM_TOKEN");
+      expectEmailVerified(false);
+      expect(infoMock).toHaveBeenCalledWith(
+        expect.any(String),
+        expect.objectContaining({event: EVENT, outcome: "claim_absent"}),
+      );
+    });
+
+    it(
+      "KU-04 email_verified 문자열 \"true\" → 두 자리 false · claim_invalid",
+      async () => {
+        mockUserinfoOk({...KAKAO_USERINFO_EXAMPLE, email_verified: "true"});
+
+        const result = await callNewSignup({data: {accessToken: "KAKAO_AT"}});
+
+        expect(result.customToken).toBe("MOCK_CUSTOM_TOKEN");
+        expectEmailVerified(false);
+        expect(warnMock).toHaveBeenCalledWith(
+          expect.any(String),
+          expect.objectContaining({event: EVENT, outcome: "claim_invalid"}),
+        );
+      },
+    );
+
+    // 실패 갈래 — 본문은 모두 email_verified true 를 담는다(값이 fixture 가
+    // 아니라 판정 단계에서 false 가 되는지를 본다).
+    type FailureRow = {
+      label: string;
+      arrange: () => void;
+      fields: Record<string, unknown>;
+    };
+    it.each<FailureRow>([
+      {
+        label: "http_status_401",
+        arrange: () => mockUserinfoStatus(401),
+        fields: {outcome: "http_status", status: 401},
+      },
+      {
+        label: "http_status_503",
+        arrange: () => mockUserinfoStatus(503),
+        fields: {outcome: "http_status", status: 503},
+      },
+      {
+        label: "fetch_failed_timeout",
+        arrange: () => mockUserinfoReject("TimeoutError"),
+        fields: {outcome: "fetch_failed", code: "TimeoutError"},
+      },
+      {
+        label: "fetch_failed_body_timeout",
+        arrange: () => mockUserinfoJsonReject("TimeoutError"),
+        fields: {outcome: "fetch_failed", code: "TimeoutError"},
+      },
+      {
+        label: "parse_failed",
+        arrange: () => mockUserinfoJsonReject("SyntaxError"),
+        fields: {outcome: "parse_failed", code: "SyntaxError"},
+      },
+      {
+        label: "sub_mismatch",
+        arrange: () =>
+          mockUserinfoOk({...KAKAO_USERINFO_EXAMPLE, sub: "987654321"}),
+        fields: {outcome: "sub_mismatch"},
+      },
+      {
+        label: "sub_invalid_number",
+        arrange: () =>
+          mockUserinfoOk({...KAKAO_USERINFO_EXAMPLE, sub: 123456789}),
+        fields: {outcome: "sub_invalid"},
+      },
+      {
+        label: "sub_invalid_missing",
+        arrange: () => mockUserinfoOk(exampleWithout("sub")),
+        fields: {outcome: "sub_invalid"},
+      },
+      {
+        label: "sub_invalid_null_body",
+        arrange: () => mockUserinfoOk(null),
+        fields: {outcome: "sub_invalid"},
+      },
+    ])(
+      "KU-05 $label → 두 자리 false · 로그인 계속 · 재시도 0",
+      async ({arrange, fields}) => {
+        arrange();
+
+        const result = await callNewSignup({data: {accessToken: "KAKAO_AT"}});
+
+        expect(result.customToken).toBe("MOCK_CUSTOM_TOKEN");
+        expectEmailVerified(false);
+        expect(fetchMock).toHaveBeenCalledTimes(1);
+        expect(warnMock).toHaveBeenCalledWith(
+          expect.any(String),
+          expect.objectContaining({event: EVENT, ...fields}),
+        );
+      },
+    );
+
+    it(
+      // eslint-disable-next-line max-len
+      "KU-06 fetch 가 Response 아닌 undefined 로 resolve → 로그인 계속 · false · unexpected_error",
+      async () => {
+        fetchMock.mockResolvedValueOnce(undefined);
+
+        const result = await callNewSignup({data: {accessToken: "KAKAO_AT"}});
+
+        expect(result.customToken).toBe("MOCK_CUSTOM_TOKEN");
+        expectEmailVerified(false);
+        expect(warnMock).toHaveBeenCalledWith(
+          expect.any(String),
+          expect.objectContaining({
+            event: EVENT,
+            outcome: "unexpected_error",
+            code: "TypeError",
+          }),
+        );
+      },
+    );
+
+    it(
+      // eslint-disable-next-line max-len
+      "KU-07 ID 토큰 claim email_verified true + accessToken 없음 → fetch 0 · 두 자리 false · access_token_absent",
+      async () => {
+        const result = await callNewSignup({
+          idTokenClaims: {email_verified: true},
+          data: {},
+        });
+
+        expect(result.customToken).toBe("MOCK_CUSTOM_TOKEN");
+        expect(fetchMock).toHaveBeenCalledTimes(0);
+        expectEmailVerified(false);
+        expect(infoMock).toHaveBeenCalledWith(
+          expect.any(String),
+          expect.objectContaining({
+            event: EVENT,
+            outcome: "access_token_absent",
+          }),
+        );
+      },
+    );
+
+    it.each<{label: string; accessToken: unknown}>([
+      {label: "number", accessToken: 12345},
+      {label: "empty", accessToken: ""},
+      {label: "crlf", accessToken: "tok\r\nInjected: x"},
+      {label: "nul", accessToken: "tok\u0000en"},
+      {label: "over_length", accessToken: "a".repeat(8193)},
+    ])(
+      // eslint-disable-next-line max-len
+      "KU-08 $label accessToken → fetch 0 · invalid-argument 없이 로그인 · false · access_token_invalid",
+      async ({accessToken}) => {
+        const result = await callNewSignup({data: {accessToken}});
+
+        expect(result.customToken).toBe("MOCK_CUSTOM_TOKEN");
+        expect(fetchMock).toHaveBeenCalledTimes(0);
+        expectEmailVerified(false);
+        expect(warnMock).toHaveBeenCalledWith(
+          expect.any(String),
+          expect.objectContaining({
+            event: EVENT,
+            outcome: "access_token_invalid",
+          }),
+        );
+      },
+    );
+
+    it(
+      // eslint-disable-next-line max-len
+      "KU-09 ID 토큰에 email 없음 + accessToken 있음 → fetch 0 · developerClaims undefined · 이벤트 로그 0",
+      async () => {
+        const result = await callNewSignup({
+          idTokenClaims: {email: undefined},
+          data: {accessToken: "KAKAO_AT"},
+        });
+
+        expect(result.customToken).toBe("MOCK_CUSTOM_TOKEN");
+        expect(fetchMock).toHaveBeenCalledTimes(0);
+        expect(mockCreateCustomToken).toHaveBeenCalledWith(
+          "new-uid-pre",
+          undefined,
+        );
+        const eventCalls = [
+          ...infoMock.mock.calls,
+          ...warnMock.mock.calls,
+        ].filter((args) => (args[1] as {event?: string})?.event === EVENT);
+        expect(eventCalls).toHaveLength(0);
+      },
+    );
+
+    it(
+      // eslint-disable-next-line max-len
+      "KU-10 PII — 성공 갈래: 토큰 · userinfo 본문 · email · sub 가 다섯 logger 어디에도 없다",
+      async () => {
+        mockUserinfoOk(KAKAO_USERINFO_EXAMPLE);
+
+        const result = await callNewSignup({
+          data: {
+            idToken: "PII_SENTINEL_KAKAO_ID_TOKEN",
+            accessToken: "PII_SENTINEL_KAKAO_ACCESS_TOKEN",
+          },
+        });
+
+        // 갈래 고정 — 성공 갈래를 지났는지 먼저 본다.
+        expect(result.customToken).toBe("MOCK_CUSTOM_TOKEN");
+        expect(infoMock).toHaveBeenCalledWith(
+          expect.any(String),
+          expect.objectContaining({event: EVENT, outcome: "verified"}),
+        );
+        expect(mockCreateCustomToken).toHaveBeenCalledWith("new-uid-pre", {
+          email: ID_TOKEN_EMAIL,
+          email_verified: true,
+        });
+        const logs = serializeAllLogs();
+        for (const sentinel of [
+          "PII_SENTINEL_KAKAO_ACCESS_TOKEN",
+          "PII_SENTINEL_KAKAO_ID_TOKEN",
+          "sample@sample.com",
+          "홍길동",
+          "+82 00-0000-0000",
+          "123456789",
+          ID_TOKEN_EMAIL,
+        ]) {
+          expect(logs).not.toContain(sentinel);
+        }
+      },
+    );
+
+    it(
+      // eslint-disable-next-line max-len
+      "KU-11 PII — sub 불일치 갈래: 두 sub · 토큰 · email 이 다섯 logger 어디에도 없다",
+      async () => {
+        mockUserinfoOk({...KAKAO_USERINFO_EXAMPLE, sub: "987654321"});
+
+        const result = await callNewSignup({
+          data: {
+            idToken: "PII_SENTINEL_KAKAO_ID_TOKEN",
+            accessToken: "PII_SENTINEL_KAKAO_ACCESS_TOKEN",
+          },
+        });
+
+        // 갈래 고정 — sub 불일치로 false 가 됐는지 먼저 본다.
+        expect(result.customToken).toBe("MOCK_CUSTOM_TOKEN");
+        expectEmailVerified(false);
+        expect(warnMock).toHaveBeenCalledWith(
+          expect.any(String),
+          expect.objectContaining({event: EVENT, outcome: "sub_mismatch"}),
+        );
+        const logs = serializeAllLogs();
+        for (const sentinel of [
+          "PII_SENTINEL_KAKAO_ACCESS_TOKEN",
+          "PII_SENTINEL_KAKAO_ID_TOKEN",
+          "123456789",
+          "987654321",
+          "sample@sample.com",
+          ID_TOKEN_EMAIL,
+        ]) {
+          expect(logs).not.toContain(sentinel);
+        }
+      },
+    );
+  });
 });

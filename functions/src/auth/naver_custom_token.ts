@@ -65,10 +65,11 @@ export const naverCustomToken = onCall<NaverCustomTokenRequest>(
       // invalid-argument 분류 (WR-01). 매칭 정규식은 의도적으로 control
       // char 만 좁게 (token 본문은 base64url 등 가변).
       //
-      // 본 필터는 Naver 전용으로 남는다 — Custom Token provider (kakao /
-      // naver / line) 중 Naver 만 값을 HTTP 헤더(`Authorization: Bearer ...`)
-      // 에 싣기 때문이다. 나머지 (kakao / line) 는 값을 jose 에만 넘기므로
-      // 헤더 injection 표면이 없다.
+      // Naver 는 필수 칸이라 이 필터에 걸리면 invalid-argument 다. Kakao 도
+      // 선택 칸 accessToken 을 OIDC 사용자 정보 호출의 `Authorization` 헤더
+      // 에 싣지만, `kakao_userinfo.ts` 가 같은 정규식으로 스스로 거르고 잘못된
+      // 값은 없는 값으로 다룬다(선택 칸이라 invalid-argument 를 내지 않는다).
+      // LINE 은 값을 jose 에만 넘겨 HTTP 헤더에 싣지 않는다.
       // eslint-disable-next-line no-control-regex -- WR-01 의도된 CRLF/NUL 필터
       /[\r\n\x00]/.test(accessToken)
     ) {
