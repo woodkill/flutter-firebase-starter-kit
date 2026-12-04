@@ -54,10 +54,15 @@ const RestResponse notInitialized = RestResponse(
 const CommandResult _ok = CommandResult(0, '', '');
 
 /// 로그인 설정 GET 응답을 만든다.
+///
+/// [subtype] · [autodeleteAnonymousUsers] 가 null 이면 그 키를 응답에 싣지 않고,
+/// 값이 있으면 실제 응답처럼 최상위 키로 싣는다.
 RestResponse buildConfig({
   bool isEmailEnabled = true,
   bool isPasswordRequired = true,
   bool isAnonymousEnabled = true,
+  String? subtype,
+  Object? autodeleteAnonymousUsers,
 }) => RestResponse(
   200,
   jsonEncode(<String, Object?>{
@@ -69,8 +74,18 @@ RestResponse buildConfig({
       },
       'anonymous': <String, Object?>{'enabled': isAnonymousEnabled},
     },
+    'subtype': ?subtype,
+    'autodeleteAnonymousUsers': ?autodeleteAnonymousUsers,
   }),
 );
+
+/// [terminal] 출력에서 [prefix] 로 시작하는 줄을 중복 없이 모은다.
+Set<String> collectLines(ScriptedTerminal terminal, String prefix) => terminal
+    .output
+    .toString()
+    .split('\n')
+    .where((String line) => line.startsWith(prefix))
+    .toSet();
 
 /// 이미 끝난 앞 단계 — 로그인 수단 단계의 의존 단계를 대신한다.
 final class _FinishedStep implements Step {
@@ -259,7 +274,10 @@ void main() {
       registerResponses(rest, 'GET', configUrl, <RestResponse>[
         notInitialized,
         notInitialized,
-        buildConfig(),
+        buildConfig(
+          subtype: 'IDENTITY_PLATFORM',
+          autodeleteAnonymousUsers: true,
+        ),
       ]);
       final runner = _DeploySnapshotRunner(
         FakeCommandRunner()..on(deployKey, _ok),
@@ -285,7 +303,10 @@ void main() {
       expect(SignInStep.authConfigContent, authConfigJson);
       expect(authConfig.existsSync(), isFalse);
       expect(listPatches(rest), isEmpty);
-      expect(output, contains('  ✓ ${SignInStep.stepTitle} — '));
+      // 초기화 뒤 재검사의 ✓ 줄이 응답의 등급 · 익명 자동 정리를 보인다.
+      expect(collectLines(terminal, '  ✓ ${SignInStep.stepTitle} — '), <String>{
+        '  ✓ 로그인 수단 (이메일 · 익명) — 이메일/비밀번호 · 익명 로그인 켜짐 · Identity Platform · 익명 자동 정리 켜짐',
+      });
       expect(terminal.asks, <String>[
         stepConfirmQuestion,
         summaryConfirmQuestion,
@@ -616,6 +637,131 @@ void main() {
         );
       });
     }
+  });
+
+  group('T-19-SIGNIN-12 다 켜져 있으면 ✓ 줄 끝에 응답의 등급 · 익명 자동 정리를 보인다', () {
+    test('바탕 · 등급 · 자동 정리 상수는 승인 문구와 같다', () {
+      expect(SignInStep.doneSummary, '이메일/비밀번호 · 익명 로그인 켜짐');
+      expect(SignInStep.identityPlatformSubtype, 'IDENTITY_PLATFORM');
+      expect(SignInStep.firebaseAuthSubtype, 'FIREBASE_AUTH');
+      expect(SignInStep.identityPlatformTierLabel, 'Identity Platform');
+      expect(
+        SignInStep.firebaseAuthTierLabel,
+        'Firebase Authentication(업그레이드 안 됨)',
+      );
+      expect(SignInStep.autodeleteOnLabel, '익명 자동 정리 켜짐');
+      expect(SignInStep.autodeleteOffLabel, '익명 자동 정리 꺼짐');
+    });
+
+    final cases = <({String name, String? subtype, Object? autodelete, String line})>[
+      (
+        name: 'IDENTITY_PLATFORM · true',
+        subtype: 'IDENTITY_PLATFORM',
+        autodelete: true,
+        line:
+            '  ✓ 로그인 수단 (이메일 · 익명) — 이메일/비밀번호 · 익명 로그인 켜짐 · Identity Platform · 익명 자동 정리 켜짐',
+      ),
+      (
+        name: 'IDENTITY_PLATFORM · false',
+        subtype: 'IDENTITY_PLATFORM',
+        autodelete: false,
+        line:
+            '  ✓ 로그인 수단 (이메일 · 익명) — 이메일/비밀번호 · 익명 로그인 켜짐 · Identity Platform · 익명 자동 정리 꺼짐',
+      ),
+      (
+        name: 'IDENTITY_PLATFORM · 키 없음',
+        subtype: 'IDENTITY_PLATFORM',
+        autodelete: null,
+        line:
+            '  ✓ 로그인 수단 (이메일 · 익명) — 이메일/비밀번호 · 익명 로그인 켜짐 · Identity Platform · 익명 자동 정리 꺼짐',
+      ),
+      (
+        name: 'IDENTITY_PLATFORM · 문자열',
+        subtype: 'IDENTITY_PLATFORM',
+        autodelete: 'true',
+        line:
+            '  ✓ 로그인 수단 (이메일 · 익명) — 이메일/비밀번호 · 익명 로그인 켜짐 · Identity Platform · 익명 자동 정리 꺼짐',
+      ),
+      (
+        name: 'FIREBASE_AUTH · true',
+        subtype: 'FIREBASE_AUTH',
+        autodelete: true,
+        line:
+            '  ✓ 로그인 수단 (이메일 · 익명) — 이메일/비밀번호 · 익명 로그인 켜짐 · Firebase Authentication(업그레이드 안 됨)',
+      ),
+      (
+        name: 'subtype 없음 · true',
+        subtype: null,
+        autodelete: true,
+        line: '  ✓ 로그인 수단 (이메일 · 익명) — 이메일/비밀번호 · 익명 로그인 켜짐',
+      ),
+      (
+        name: 'SUBTYPE_UNSPECIFIED · true',
+        subtype: 'SUBTYPE_UNSPECIFIED',
+        autodelete: true,
+        line: '  ✓ 로그인 수단 (이메일 · 익명) — 이메일/비밀번호 · 익명 로그인 켜짐',
+      ),
+    ];
+    for (final c in cases) {
+      test(c.name, () async {
+        final rest = FakeRestClient()
+          ..on(
+            'GET',
+            configUrl,
+            buildConfig(
+              subtype: c.subtype,
+              autodeleteAnonymousUsers: c.autodelete,
+            ),
+          );
+        final terminal = ScriptedTerminal(const <String?>[]);
+
+        final int code = await runSignInStep(
+          FakeCommandRunner(),
+          rest,
+          terminal,
+        );
+
+        expect(code, wizardExitDone);
+        expect(
+          collectLines(terminal, '  ✓ ${SignInStep.stepTitle} — '),
+          <String>{c.line},
+        );
+        expect(listPatches(rest), isEmpty);
+      });
+    }
+  });
+
+  test('T-19-SIGNIN-13 꺼진 수단 사유 줄에는 꼬리가 없고 PATCH 뒤 ✓ 줄에만 붙는다', () async {
+    final rest = FakeRestClient()..on('PATCH', patchUrl, buildConfig());
+    registerResponses(rest, 'GET', configUrl, <RestResponse>[
+      buildConfig(
+        isAnonymousEnabled: false,
+        subtype: 'IDENTITY_PLATFORM',
+        autodeleteAnonymousUsers: true,
+      ),
+      buildConfig(
+        isAnonymousEnabled: false,
+        subtype: 'IDENTITY_PLATFORM',
+        autodeleteAnonymousUsers: true,
+      ),
+      buildConfig(subtype: 'IDENTITY_PLATFORM', autodeleteAnonymousUsers: true),
+    ]);
+    final terminal = ScriptedTerminal(const <String?>['y']);
+
+    final int code = await runSignInStep(FakeCommandRunner(), rest, terminal);
+
+    expect(code, wizardExitDone);
+    expect(collectLines(terminal, '  ✗ ${SignInStep.stepTitle} — '), <String>{
+      '  ✗ 로그인 수단 (이메일 · 익명) — 꺼진 로그인 수단: 익명',
+    });
+    final List<String> lines = terminal.output.toString().split('\n');
+    final int headAt = lines.indexOf('▶ ${SignInStep.stepTitle}');
+    expect(headAt, greaterThanOrEqualTo(0));
+    expect(lines[headAt + 1], '  꺼진 로그인 수단: 익명');
+    expect(rest.countRequests('PATCH', patchUrl), 1);
+    expect(collectLines(terminal, '  ✓ ${SignInStep.stepTitle} — '), <String>{
+      '  ✓ 로그인 수단 (이메일 · 익명) — 이메일/비밀번호 · 익명 로그인 켜짐 · Identity Platform · 익명 자동 정리 켜짐',
+    });
   });
 
   test('buildDevSteps 는 기본 bucket 다음에 로그인 수단 단계를 둔다', () {

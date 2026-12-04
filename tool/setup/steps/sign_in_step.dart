@@ -25,6 +25,10 @@ import 'billing_step.dart';
 /// 계획 줄 맨 앞에 이 일을 알리고([upgradeNotice]), 실행 직전에 확인 표로 `y` 를 한
 /// 번 더 받은 뒤에만 임시 설정 파일을 쓰고 배포한다 — `N` 이면 아무것도 하지 않고
 /// 멈춘다. 사용자 안내는 `docs/guide.md` 「익명 계정 정리」 에 있다.
+///
+/// 이메일/비밀번호 · 익명이 다 켜져 있으면 같은 GET 응답의 등급(`subtype`)과,
+/// Identity Platform 이면 익명 자동 정리(`autodeleteAnonymousUsers`) 상태를 점검표
+/// 줄 끝에 덧붙인다 — 응답을 읽기만 하고 요청을 더 보내지 않는다.
 final class SignInStep implements Step {
   /// 로그인 수단 단계를 만든다.
   SignInStep();
@@ -101,6 +105,28 @@ final class SignInStep implements Step {
       '자동 정리를 끄는 법 · 되돌릴 수 있는지는 '
       '${formatDocReference(anonymousCleanupDocRef)} 에 있습니다';
 
+  /// 이메일/비밀번호 · 익명이 다 켜졌을 때 점검표 줄의 바탕 요약.
+  static const String doneSummary = '이메일/비밀번호 · 익명 로그인 켜짐';
+
+  /// 로그인 설정 응답의 `subtype` 가운데 Identity Platform 으로 업그레이드된 등급.
+  static const String identityPlatformSubtype = 'IDENTITY_PLATFORM';
+
+  /// 로그인 설정 응답의 `subtype` 가운데 업그레이드하지 않은 등급.
+  static const String firebaseAuthSubtype = 'FIREBASE_AUTH';
+
+  /// 점검표 줄 꼬리의 Identity Platform 등급 라벨.
+  static const String identityPlatformTierLabel = 'Identity Platform';
+
+  /// 점검표 줄 꼬리의 업그레이드하지 않은 등급 라벨.
+  static const String firebaseAuthTierLabel =
+      'Firebase Authentication(업그레이드 안 됨)';
+
+  /// 점검표 줄 꼬리의 익명 자동 정리 켜짐 라벨.
+  static const String autodeleteOnLabel = '익명 자동 정리 켜짐';
+
+  /// 점검표 줄 꼬리의 익명 자동 정리 꺼짐 라벨.
+  static const String autodeleteOffLabel = '익명 자동 정리 꺼짐';
+
   /// [projectId] 의 로그인 설정 주소를 만든다.
   static Uri buildConfigUrl(String projectId) =>
       Uri.parse('$configUrlPrefix$projectId/config');
@@ -171,13 +197,14 @@ final class SignInStep implements Step {
       buildGetRequest(projectId),
     );
     if (response.isOk) {
-      final List<String>? disabled = _listDisabled(response);
-      if (disabled == null) {
+      final Map<String, Object?>? config = _decodeConfig(response);
+      if (config == null) {
         return _mark(_SignInMode.requestFailed, '로그인 설정 응답을 해석하지 못했습니다');
       }
+      final List<String> disabled = _listDisabled(config);
       if (disabled.isEmpty) {
         _mode = _SignInMode.done;
-        return const Done('이메일/비밀번호 · 익명 로그인 켜짐');
+        return Done('$doneSummary${_describeTier(config)}');
       }
       return _mark(_SignInMode.enable, '꺼진 로그인 수단: ${disabled.join(' · ')}');
     }
@@ -265,9 +292,9 @@ final class SignInStep implements Step {
         result: toFailureResult(response),
       );
     }
-    final List<String>? disabled = _listDisabled(response);
-    if (disabled == null) return const Failed('로그인 설정 응답을 해석하지 못했습니다');
-    if (disabled.isEmpty) return const Applied();
+    final Map<String, Object?>? config = _decodeConfig(response);
+    if (config == null) return const Failed('로그인 설정 응답을 해석하지 못했습니다');
+    if (_listDisabled(config).isEmpty) return const Applied();
     return await _sendPatch(context);
   }
 
@@ -291,13 +318,17 @@ final class SignInStep implements Step {
     return Todo(reason);
   }
 
-  /// 로그인 설정에서 꺼진 수단 이름을 모은다 — 응답이 객체가 아니면 null.
+  /// 로그인 설정 응답을 객체로 읽는다 — 객체가 아니면 null.
+  static Map<String, Object?>? _decodeConfig(RestResponse response) {
+    final Object? decoded = response.decodeJson();
+    return decoded is Map<String, Object?> ? decoded : null;
+  }
+
+  /// 로그인 설정 [config] 에서 꺼진 수단 이름을 모은다.
   ///
   /// 필드가 빠져 있으면 꺼진 것으로 본다.
-  static List<String>? _listDisabled(RestResponse response) {
-    final Object? decoded = response.decodeJson();
-    if (decoded is! Map<String, Object?>) return null;
-    final Map<String, Object?> signIn = _readObject(decoded, 'signIn');
+  static List<String> _listDisabled(Map<String, Object?> config) {
+    final Map<String, Object?> signIn = _readObject(config, 'signIn');
     final Map<String, Object?> email = _readObject(signIn, 'email');
     final Map<String, Object?> anonymous = _readObject(signIn, 'anonymous');
     return <String>[
@@ -306,6 +337,25 @@ final class SignInStep implements Step {
         '이메일 비밀번호 필수',
       if (anonymous['enabled'] != true) '익명',
     ];
+  }
+
+  /// 로그인 설정 [config] 의 등급 · 익명 자동 정리를 점검표 줄 꼬리로 만든다.
+  ///
+  /// - `subtype` 이 [identityPlatformSubtype] 이면 등급과 함께 자동 정리 상태를
+  ///   붙인다 — `autodeleteAnonymousUsers` 가 정확히 `true` 일 때만 켜짐이고, 없거나
+  ///   그 밖의 값이면 꺼짐이다.
+  /// - `subtype` 이 [firebaseAuthSubtype] 이면 등급만 붙인다.
+  /// - 그 밖(없음 · 문자열 아님 · 모르는 값)은 빈 문자열이다 — 응답 원문은 보이지
+  ///   않는다.
+  static String _describeTier(Map<String, Object?> config) {
+    final String autodelete = config['autodeleteAnonymousUsers'] == true
+        ? autodeleteOnLabel
+        : autodeleteOffLabel;
+    return switch (config['subtype']) {
+      identityPlatformSubtype => ' · $identityPlatformTierLabel · $autodelete',
+      firebaseAuthSubtype => ' · $firebaseAuthTierLabel',
+      _ => '',
+    };
   }
 
   /// [map] 의 [key] 가 객체면 돌려주고, 아니면 빈 객체를 돌려준다.
