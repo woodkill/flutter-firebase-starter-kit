@@ -17,6 +17,7 @@ import 'package:flutter_starter_kit/core/error/result.dart';
 import 'package:flutter_starter_kit/core/router/app_routes.dart';
 import 'package:flutter_starter_kit/core/theme/app_theme.dart';
 import 'package:flutter_starter_kit/features/auth/data/auth_repository.dart';
+import 'package:flutter_starter_kit/features/auth/data/pending_link_outcome.dart';
 import 'package:flutter_starter_kit/features/auth/domain/user.dart';
 import 'package:flutter_starter_kit/features/auth/presentation/_widgets/account_linking_sheet.dart';
 import 'package:flutter_starter_kit/features/auth/presentation/_widgets/branded_social_button.dart';
@@ -239,15 +240,8 @@ void main() {
           pendingCredential: any(named: 'pendingCredential'),
         ),
       ).thenAnswer(
-        (_) async => Result<User>.success(
-          User(
-            uid: 'u1',
-            email: 'collide@example.com',
-            emailVerified: true,
-            createdAt: DateTime.utc(2026),
-            providerIds: const ['google.com'],
-          ),
-        ),
+        (_) async =>
+            const Result<PendingLinkOutcome>.success(PendingLinkOutcome.linked),
       );
 
       await pumpHarness(

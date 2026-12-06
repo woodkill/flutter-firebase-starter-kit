@@ -44,6 +44,8 @@ import 'package:flutter_starter_kit/features/auth/data/auth_repository.dart';
 import 'package:flutter_starter_kit/features/auth/data/kakao_sdk_client.dart';
 import 'package:flutter_starter_kit/features/auth/data/line_sdk_client.dart';
 import 'package:flutter_starter_kit/features/auth/data/naver_sign_in_result.dart';
+import 'package:flutter_starter_kit/features/auth/data/pending_link_outcome.dart';
+import 'package:flutter_starter_kit/features/auth/domain/user.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:google_sign_in/google_sign_in.dart';
 import 'package:mocktail/mocktail.dart';
@@ -620,23 +622,63 @@ void main() {
       expect(recorded, isEmpty);
     });
 
-    test('L2 linkPendingNativeCredential 성공 → 0회', () async {
+    test('L2 linkPendingNativeCredential(기존 계정 로그인 + 보류 자격증명 연결) '
+        '→ 0회', () async {
+      // 경로 A 는 기존 provider 로 로그인한 뒤 연결한다 (debug
+      // fb-limited-sheet-user-mismatch). 기존 계정 로그인(가입 아님)도 그 뒤의
+      // 연결도 가입 수단을 쓰지 않는다 — 연결 응답이 isNewUser=true 여도.
       stubGoogleAccount();
       final existing = buildFbUser(_existingUid);
-      when(() => mockAuth.currentUser).thenReturn(existing);
       final pending = _FakeAuthCredential();
+      fb.User? current;
+      when(() => mockAuth.currentUser).thenAnswer((_) => current);
+      // 미로그인 caller 의 Google 로그인이 같은 email 기존 계정과 충돌하고,
+      // 서버가 보류 자격증명을 싣는다 → lookup 이 기존 수단 apple 을 고른다.
+      when(() => mockAuth.signInWithCredential(any())).thenThrow(
+        fb.FirebaseAuthException(
+          code: 'account-exists-with-different-credential',
+          email: '$_existingUid@example.com',
+          credential: pending,
+        ),
+      );
+      final lookup = _MockHttpsCallable();
+      final lookupResponse = _MockHttpsCallableResult();
+      when(
+        () =>
+            mockFunctions.httpsCallable(any(), options: any(named: 'options')),
+      ).thenReturn(lookup);
+      when(
+        () => lookupResponse.data,
+      ).thenReturn(<String, dynamic>{'existingProvider': 'apple'});
+      when(
+        () => lookup.call<Map<String, dynamic>>(any()),
+      ).thenAnswer((_) async => lookupResponse);
+      final conflict = await repository.signInWithGoogle();
+      expect(conflict, isA<Failure<User>>());
+      // 시트 버튼 — 기존 Apple 계정 로그인(가입 아님) → 보류 자격증명 연결.
+      when(() => mockAuth.signInWithProvider(any())).thenAnswer((_) async {
+        current = existing;
+        return buildCredential(existing, isNewUser: false);
+      });
       final linked = buildCredential(existing, isNewUser: true);
       when(
         () => existing.linkWithCredential(any()),
       ).thenAnswer((_) async => linked);
 
       final result = await repository.linkPendingNativeCredential(
-        existingProvider: AccountProvider.google,
+        existingProvider: AccountProvider.apple,
         pendingCredential: pending,
       );
       await _flushMicrotasks();
 
-      expect(result, isA<Success<dynamic>>());
+      expect(
+        result,
+        isA<Success<PendingLinkOutcome>>().having(
+          (s) => s.data,
+          'data',
+          PendingLinkOutcome.linked,
+        ),
+      );
       verify(() => existing.linkWithCredential(pending)).called(1);
       expect(recorded, isEmpty);
     });

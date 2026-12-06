@@ -20,6 +20,7 @@ import '../../../../core/theme/theme_extensions.dart';
 import '../../../../l10n/generated/app_localizations.dart';
 import '../../../../shared/widgets/keep_hangul_words_text.dart';
 import '../../data/auth_repository.dart';
+import '../../data/pending_link_outcome.dart';
 import 'auth_in_progress_overlay.dart';
 import 'branded_social_button.dart';
 
@@ -61,20 +62,26 @@ typedef ExistingProviderSignInCallback =
 /// **D-02 single button assertion:** 소셜 6 BrandedSocialButton factory
 /// (Phase 13.3) 중 정확히 1 개만 노출 — widget test W4 가 sentinel.
 ///
-/// **2단계 reactive 플로우 (Phase 16 Plan 16-19, CR-02 close):** CTA 는 더 이상
-/// 무조건 link 를 시도하지 않는다. 충돌 시점의 caller 는 정의상 미인증이거나
-/// 익명이라 link arm 이 구조적으로 성공할 수 없기 때문이다. 분기는 4 경로다
+/// **2단계 reactive 플로우 (Phase 16 Plan 16-19, CR-02 close):** CTA 는 현재
+/// 사용자에게 곧바로 link 하지 않는다. 충돌 시점의 caller 는 정의상 미인증이거나
+/// 익명이라 현재 사용자에게 거는 link · 재인증이 구조적으로 성공할 수 없기
+/// 때문이다 (경로 A 도 2026-12-06 iOS 실기기에서 익명 재인증 `user-mismatch` 로
+/// 확인 — debug fb-limited-sheet-user-mismatch). 분기는 4 경로다
 /// (mockup `surface-a-two-step-reactive.md`):
 /// - **경로 C** — [existingProvider] 가 email: pop(false) 후 `/login`
 ///   chooser 착지 + `/login/email` push (Phase 16.1 에서 도착지가
 ///   이메일 form 전용 화면으로 바뀌었다 — CR-01).
 /// - **경로 A** — [pendingCredential] 이 존재하는 native 충돌 (client-side
-///   `account-exists-with-different-credential`): 기존
-///   [AuthRepository.linkPendingNativeCredential] 흐름 그대로 (A1 회귀 0).
+///   `account-exists-with-different-credential`):
+///   [AuthRepository.linkPendingNativeCredential] 가 기존 provider 로
+///   **로그인**한 뒤, 로그인한 계정이 시트가 지목한 계정이면 그 자격증명을
+///   1회 연결한다. 연결까지 되면 안내 없이 `/home`, 로그인만 되면 경로 B 와
+///   같은 step 2 안내 SnackBar 뒤 `/home`.
 /// - **경로 B** — 그 외 (서버 `already-exists` 로 pendingCredential 부재):
 ///   [AuthRepository.signInWithExistingProvider] 로 **기존 provider 에 로그인**
 ///   (step 1). 성공 시 안내 SnackBar 로 step 2 위치를 알린다.
-/// - **경로 D** — step 1 취소는 silent no-op, 실패는 SnackBar 후 sheet 유지.
+/// - **경로 D** — (경로 A · B 공통) 로그인 취소는 silent no-op, 로그인 실패는
+///   SnackBar 후 sheet 유지.
 ///
 /// **step 2 는 계정 정보 화면 「계정 연결」** (proactive arm —
 /// `SettingsNotifier.linkProvider` →
@@ -120,12 +127,11 @@ class AccountLinkingSheet extends ConsumerStatefulWidget {
   /// 충돌 시점에 보존된 native pending credential (Phase 16 16-08).
   ///
   /// `AccountExistsWithDifferentCredential.pendingCredential` 에서 추출해
-  /// LoginScreen 이 전달한다 (Phase 16.1 — 시트 트리거는 이 1곳뿐).
-  /// native 3값
-  /// (google/apple/facebook) link 버튼 tap 시
-  /// [AuthRepository.linkPendingNativeCredential] 의 입력으로 사용한다.
-  /// `null` 인 경우 (email-existing / unknown) link action 은 재로그인
-  /// 유도 fallback 으로 동작한다.
+  /// 호출처(LoginScreen · LoginPromptSheet)가 그 객체 그대로 전달한다.
+  /// native 3값 (google/apple/facebook) 버튼 tap 시
+  /// [AuthRepository.linkPendingNativeCredential] 의 입력으로 사용한다 —
+  /// repository 는 이 객체 identity 로 충돌 email 을 찾아 대조하므로 복사 ·
+  /// 재구성하지 않는다. `null` 이면 경로 B (기존 provider 로그인만) 다.
   final Object? pendingCredential;
 
   /// 경로 B step 1 로그인 결과 override 콜백 (Phase 16 Plan 16-19 seam).
@@ -140,11 +146,12 @@ class AccountLinkingSheet extends ConsumerStatefulWidget {
   /// [AccountLinkingSheet] 를 modal bottom sheet 로 표시한다.
   ///
   /// 반환값:
-  /// - `true` — 경로 A link 성공 또는 경로 B step 1 로그인 성공. 두 경우 모두
-  ///   sheet 가 직접 `/home` 으로 이동한다.
+  /// - `true` — 경로 A · B 로그인 성공 (경로 A 는 연결 여부와 무관). 두 경우
+  ///   모두 sheet 가 직접 `/home` 으로 이동한다.
   /// - `false` — 사용자 cancel (TextButton 탭 또는 dismiss, D-03) /
-  ///   email-existing redirect (경로 C) / 경로 A link 실패.
-  /// - `null` — 미정 (dismiss 외 경로 미도달).
+  ///   email-existing redirect (경로 C).
+  /// - `null` — barrier dismiss, 또는 로그인 성립 뒤 auth guard 의 이동이 시트
+  ///   route 를 먼저 내린 경우.
   static Future<bool?> show(
     BuildContext context, {
     required AccountProvider existingProvider,
@@ -187,17 +194,17 @@ class _AccountLinkingSheetState extends ConsumerState<AccountLinkingSheet> {
   ///   2단 이동인 이유는 CR-01 (back 스택 확보) 참조.
   /// - **경로 A (native + pendingCredential 존재):** client-side
   ///   `account-exists-with-different-credential` 로 credential 이 보존된
-  ///   충돌 — [AuthRepository.linkPendingNativeCredential] 흐름 그대로
-  ///   (A1 시나리오 회귀 0). pendingCredential 이 없는 native 충돌은 이 경로에
-  ///   들어오지 않는다 — 항상 실패하던 CTA 를 없애기 위한 진입 조건이다.
+  ///   충돌 — [_signInAndLinkPending] 가 기존 provider 로 로그인한 뒤 그
+  ///   자격증명을 1회 연결한다. pendingCredential 이 없는 native 충돌은 이
+  ///   경로에 들어오지 않는다 (경로 B).
   /// - **경로 B (그 외 = 서버 already-exists):** [AccountLinkingSheet.
   ///   onExistingProviderSignIn] 이 주입되었으면 그 bool 결과를, 아니면
   ///   [AuthRepository.signInWithExistingProvider] 결과를 사용해 **기존
   ///   provider 로 로그인** (step 1) 한다. 성공 시 pop(true) → 안내 SnackBar
   ///   (step 2 = 설정 > 내 계정 > 계정 연결) → `/home`.
-  /// - **경로 D:** 취소(null) 는 silent no-op (sheet 유지), 실패는 SnackBar
-  ///   후 sheet 유지 — 익명 caller 재충돌(A-16-19-01) 도 이 경로로 흡수되어
-  ///   crash 0 · 네비게이션 0 이다.
+  /// - **경로 D:** (경로 A · B 공통) 취소(null) 는 silent no-op (sheet 유지),
+  ///   로그인 실패는 SnackBar 후 sheet 유지 — 익명 caller 재충돌(A-16-19-01) 도
+  ///   이 경로로 흡수되어 crash 0 · 네비게이션 0 이다.
   Future<void> _onLinkPressed() async {
     if (_isLinking) return; // 이중 탭 가드.
     final navigator = Navigator.of(context);
@@ -252,68 +259,85 @@ class _AccountLinkingSheetState extends ConsumerState<AccountLinkingSheet> {
     }
 
     // 경로 A — native 3값 (google/apple/facebook) + pendingCredential 보존:
-    // 기존 link 흐름 그대로 (변경 0).
+    // 기존 provider 로 로그인 → 지목한 계정이면 그 자격증명 1회 연결.
     setState(() => _isLinking = true);
+    await _signInAndLinkPending(
+      provider,
+      navigator: navigator,
+      router: router,
+      messenger: messenger,
+      l10n: l10n,
+      providerLabel: providerLabel,
+    );
+  }
+
+  /// 경로 A — 기존 provider 로 로그인한 뒤 보류 자격증명을 1회 연결한다
+  /// (debug fb-limited-sheet-user-mismatch).
+  ///
+  /// [AuthRepository.linkPendingNativeCredential] 의 결과 4갈래:
+  /// - `null` (IdP 단계 취소) — silent no-op, sheet 유지.
+  /// - [PendingLinkOutcome.linked] — pop(true) + `/home` (안내 없음).
+  /// - [PendingLinkOutcome.signedInOnly] — 로그인은 됐지만 연결은 건너뛰었거나
+  ///   실패했다(조건 ① ②). 오류가 아니므로 경로 B 성공과 같은 step 2 안내
+  ///   SnackBar 뒤 `/home`.
+  /// - [Failure] — 로그인 단계 실패다(연결 실패는 여기 오지 않는다). 경로 B
+  ///   step 1 실패와 같은 문구([_signInFailureMessage]) 후 sheet 유지.
+  ///
+  /// **시트가 먼저 내려가는 경우:** 로그인이 성립하면 `userChanges` 로 auth
+  /// guard 가 `/login` 을 홈으로 바꾸며, 연결 요청을 기다리는 사이 시트 route
+  /// 가 먼저 제거될 수 있다 (LoginScreen 위에서). 그래서 성공 2갈래는
+  /// `mounted` 와 무관하게 진행 전 잡아 둔 [messenger] · [router] 로 안내 ·
+  /// 이동하고, pop 만 `mounted` 일 때 한다. 실패 · 취소는 세션이 바뀌지 않아
+  /// 시트가 남아 있으므로 `mounted` 일 때만 처리한다.
+  Future<void> _signInAndLinkPending(
+    AccountProvider provider, {
+    required NavigatorState navigator,
+    required GoRouter router,
+    required ScaffoldMessengerState messenger,
+    required AppLocalizations l10n,
+    required String providerLabel,
+  }) async {
     final result = await ref
         .read(authRepositoryProvider)
         .linkPendingNativeCredential(
           existingProvider: provider,
           pendingCredential: widget.pendingCredential,
         );
-    if (!mounted) return;
-
-    // 사용자가 재인증을 취소 (null) — no-op, sheet 유지 (재시도 가능).
-    if (result == null) {
-      setState(() => _isLinking = false);
-      return;
-    }
     switch (result) {
-      case Success<dynamic>():
-        navigator.pop(true);
+      case null:
+        // 사용자가 로그인 창을 취소 — no-op, sheet 유지 (재시도 가능).
+        if (mounted) setState(() => _isLinking = false);
+      case Success<PendingLinkOutcome>(data: PendingLinkOutcome.linked):
+        if (mounted) navigator.pop(true);
         router.go(AppRoutes.home);
-      case Failure<dynamic>(:final exception):
-        // WR-01 (1차 리뷰): proactive arm (AccountLinkingSection) 과 동일
-        // 피드백 — reauth-expired 는 재로그인 라우팅, 그 외는 user-visible
-        // SnackBar (PII 0: ARB only). 기존엔 mute pop(false) 로 무피드백
-        // dead-end 였다. non-reauth arm 의 원인별 분기는 WR-02 (4차 리뷰).
-        navigator.pop(false);
-        if (exception is ReauthenticationRequiredException) {
-          // WR-04: 인증 도메인 공용 키. withdrawalReauthRequired 는 소비처
-          // 계약이 UI-SPEC Surface C (탈퇴 다이얼로그) 1곳으로 못 박혀 있어,
-          // 그 문구가 탈퇴 맥락에 특화되면 본 시트에 엉뚱한 문구가 새어
-          // 나간다 (문구 자체는 현재 동일).
-          messenger.showSnackBar(
-            SnackBar(content: KeepHangulWordsText(l10n.authReauthRequired)),
-          );
-          router.go(AppRoutes.login);
-        } else {
-          // 4차 WR-02 — 경로 A 도 경로 B / Surface D 와 동일한 원인별 분기를
-          // 쓴다. 이전에는 errorAccountExistsWithUnknownProvider ("처음 가입한
-          // 방식으로 다시 로그인해 주세요") 로 collapse 했는데, 경로 A 는
-          // 정의상 그 "처음 가입한 방식" 으로 재인증까지 마친 뒤 실패한
-          // 지점이라 지시가 자기 자신을 가리키는 순환이었다. 게다가 이 arm 의
-          // 대표 예외인 AccountAlreadyLinked(credential-already-in-use) 의 실제
-          // 원인은 "그 자격증명을 **다른 계정**이 쓰고 있다" 이므로 이메일 문구
-          // 는 사실과도 다르다 — @settingsLinkFailedAlreadyLinked.description
-          // 이 Surface D 에서 이미 제거한 collapse 다.
-          final message = switch (exception) {
-            ProviderAlreadyLinkedToThisAccount() =>
-              l10n.settingsLinkFailedAlreadyLinkedHere,
-            AccountAlreadyLinked() => l10n.settingsLinkFailedAlreadyLinked,
-            EmailAlreadyInUse() || AccountExistsWithDifferentCredential() =>
-              l10n.settingsLinkFailedEmailInUse,
-            NetworkException() ||
-            TooManyRequests() ||
-            ServiceUnavailable() => l10n.settingsLinkFailedTransient,
-            // Phase 17 D-43 — App Check 차단은 모든 callable 표면에서 같은
-            // 문구 · 재로그인 아님(D-42).
-            AppCheckFailedException() => l10n.errorAppCheckFailed,
-            _ => l10n.settingsLinkFailedUnknown,
-          };
-          messenger.showSnackBar(
-            SnackBar(content: KeepHangulWordsText(message)),
+      case Success<PendingLinkOutcome>(data: PendingLinkOutcome.signedInOnly):
+        if (mounted) navigator.pop(true);
+        // 조건 ① ② — 로그인은 성립 · 연결은 계정 정보 화면에서 (경로 B 와
+        // 같은 안내 · PII 0: ARB + provider 라벨만).
+        messenger.showSnackBar(
+          SnackBar(
+            content: KeepHangulWordsText(
+              l10n.accountLinkingSignInThenLinkHint(providerLabel),
+            ),
+          ),
+        );
+        router.go(AppRoutes.home);
+      case Failure<PendingLinkOutcome>(:final exception):
+        if (!mounted) return;
+        if (kDebugMode) {
+          debugPrint(
+            'AccountLinkingSheet path A sign-in failed: '
+            'type=${exception.runtimeType}',
           );
         }
+        messenger.showSnackBar(
+          SnackBar(
+            content: KeepHangulWordsText(
+              _signInFailureMessage(l10n, exception),
+            ),
+          ),
+        );
+        setState(() => _isLinking = false);
     }
   }
 
@@ -393,29 +417,14 @@ class _AccountLinkingSheetState extends ConsumerState<AccountLinkingSheet> {
           );
         }
         // 실패 — user-visible 안내 (stuck sheet 방지). 순환 안내 대신
-        // 원인별 문구를 쓴다 (3차 WR-01 + 4차 WR-01 / IN-06). transient 타입
-        // 집합은 Surface D `SettingsNotifier._mapLinkFailure` 의 transient arm
-        // 과 동일하지만, 문구는 step 1 전용 키다 (동작이 link 가 아니라
-        // 로그인 — IN-06).
-        final message = switch (exception) {
-          NetworkException() ||
-          TooManyRequests() ||
-          ServiceUnavailable() => l10n.authSignInFailedTransient,
-          // 4차 WR-01 — A-16-19-01 익명 caller 재충돌. 서버 resolveIdentity 의
-          // R12(anonymous_existing_collision) 재거부가 이 타입으로 매핑되며,
-          // 익명 세션이 유지되는 한 **재시도로 절대 해소되지 않는 결정적
-          // 실패**다. catch-all 의 "잠시 후 다시 시도" 문구로 흡수하면 매 탭
-          // 마다 실 IdP OAuth 왕복을 반복하는 무한 루프가 된다
-          // (auth_repository.dart 의 1차 리뷰 WR-06 과 동일한 오분류).
-          // AR-16-07 이 수용한 유일한 탈출구(하단 dismiss)를 안내한다.
-          AccountExistsWithDifferentCredential() =>
-            l10n.authSignInBlockedByGuestSession,
-          // Phase 17 D-43 — App Check 차단은 모든 callable 표면에서 같은
-          // 문구 · 재로그인 아님(D-42).
-          AppCheckFailedException() => l10n.errorAppCheckFailed,
-          _ => l10n.authSignInFailedUnknown,
-        };
-        messenger.showSnackBar(SnackBar(content: KeepHangulWordsText(message)));
+        // 원인별 문구를 쓴다 (3차 WR-01 + 4차 WR-01 / IN-06 — 경로 A 와 공용).
+        messenger.showSnackBar(
+          SnackBar(
+            content: KeepHangulWordsText(
+              _signInFailureMessage(l10n, exception),
+            ),
+          ),
+        );
         return _ExistingProviderSignInOutcome.cancelledOrFailed;
     }
   }
@@ -545,6 +554,35 @@ enum _ExistingProviderSignInOutcome {
 
   /// 사용자 취소(silent) / 로그인 실패(SnackBar 표시 완료) — sheet 유지.
   cancelledOrFailed,
+}
+
+/// 시트 CTA 의 **로그인** 단계 실패 문구를 고른다 (경로 A · B 공용).
+///
+/// 원인별로 나눈다 (3차 WR-01 + 4차 WR-01 / IN-06). transient 타입 집합은
+/// Surface D `SettingsNotifier._mapLinkFailure` 의 transient arm 과 같지만,
+/// 문구는 step 1 전용 키다 (동작이 link 가 아니라 로그인 — IN-06). 경로 A 도
+/// 실패는 로그인 단계에서만 온다 — 로그인 뒤 연결 실패는
+/// [PendingLinkOutcome.signedInOnly] 로 성공 갈래에 실린다
+/// (debug fb-limited-sheet-user-mismatch).
+String _signInFailureMessage(AppLocalizations l10n, AppException exception) {
+  return switch (exception) {
+    NetworkException() ||
+    TooManyRequests() ||
+    ServiceUnavailable() => l10n.authSignInFailedTransient,
+    // 4차 WR-01 — A-16-19-01 익명 caller 재충돌. 서버 resolveIdentity 의
+    // R12(anonymous_existing_collision) 재거부가 이 타입으로 매핑되며,
+    // 익명 세션이 유지되는 한 **재시도로 절대 해소되지 않는 결정적
+    // 실패**다. catch-all 의 "잠시 후 다시 시도" 문구로 흡수하면 매 탭
+    // 마다 실 IdP OAuth 왕복을 반복하는 무한 루프가 된다
+    // (auth_repository.dart 의 1차 리뷰 WR-06 과 동일한 오분류).
+    // AR-16-07 이 수용한 유일한 탈출구(하단 dismiss)를 안내한다.
+    AccountExistsWithDifferentCredential() =>
+      l10n.authSignInBlockedByGuestSession,
+    // Phase 17 D-43 — App Check 차단은 모든 callable 표면에서 같은
+    // 문구 · 재로그인 아님(D-42).
+    AppCheckFailedException() => l10n.errorAppCheckFailed,
+    _ => l10n.authSignInFailedUnknown,
+  };
 }
 
 /// [existingProvider] 에 매핑된 provider 라벨 ([AccountProvider] 값마다 1 ARB

@@ -6,13 +6,19 @@
 //       AccountLinkingSheet 노출 + inline FormErrorBanner 미노출 (sheet 우선)
 //   T2: existingProvider == null (unknown) → sheet 미노출 + FormErrorBanner
 //       inline 노출 (R2 회귀 0)
-//   T3: sheet provider 버튼 tap → linkPendingNativeCredential 호출 → 성공 →
-//       sheet pop(true) + /home 이동
+//   T3: sheet provider 버튼 tap → linkPendingNativeCredential 호출 → linked →
+//       sheet pop(true) + /home 이동 (안내 SnackBar 0) · signedInOnly → 경로 B
+//       와 같은 step 2 안내 + /home · 연결 대기 중 시트가 먼저 내려가도 안내 ·
+//       이동 유지 (debug fb-limited-sheet-user-mismatch)
 //   T4: sheet dismiss/cancel (TextButton) → pop(false) + linkedProviders 변경 0
 //   T5 (viewport): sheet provider 버튼이 viewport 밖이면 ensureVisible 후 tap
-//   T-17-APPCHECK-05: 경로 A link 실패 · 경로 B step 1 로그인 실패가
-//       AppCheckFailedException 이면 SnackBar = ko errorAppCheckFailed · 라우팅 0
+//   T6 · T7: 경로 A 실패 = 로그인 단계 실패 → 경로 B 와 같은 로그인 실패 문구 ·
+//       시트 유지 (연결 실패 문구 · 재로그인 라우팅 0)
+//   T-17-APPCHECK-05: 경로 A · 경로 B 로그인 실패가 AppCheckFailedException 이면
+//       SnackBar = ko errorAppCheckFailed · 시트 유지 · 라우팅 0
 //       (Phase 17 D-42 · D-43)
+
+import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -25,6 +31,7 @@ import 'package:flutter_starter_kit/core/error/result.dart';
 import 'package:flutter_starter_kit/core/router/app_routes.dart';
 import 'package:flutter_starter_kit/core/theme/app_theme.dart';
 import 'package:flutter_starter_kit/features/auth/data/auth_repository.dart';
+import 'package:flutter_starter_kit/features/auth/data/pending_link_outcome.dart';
 import 'package:flutter_starter_kit/features/auth/domain/user.dart';
 import 'package:flutter_starter_kit/features/auth/presentation/_widgets/account_linking_sheet.dart';
 import 'package:flutter_starter_kit/features/auth/presentation/_widgets/branded_social_button.dart';
@@ -124,6 +131,42 @@ void main() {
     return router;
   }
 
+  /// 경로 B step 2 안내 문구 (en · provider = Google) — 경로 A signedInOnly 도
+  /// 같은 문구다.
+  final signInThenLinkHint = lookupAppLocalizations(
+    const Locale('en'),
+  ).accountLinkingSignInThenLinkHint('Google');
+
+  /// 경로 A 시트(Google · pendingCredential 보존)를 열고 시트 버튼을 탭한다.
+  /// 라우팅 단언용 [GoRouter] 를 돌려준다.
+  Future<GoRouter> openPathASheetAndTap(WidgetTester tester) async {
+    final router = await pumpHarness(
+      tester,
+      onGoogleSignIn: () => const Result<User>.failure(
+        AccountExistsWithDifferentCredential(
+          email: 'collide@example.com',
+          existingProvider: AccountProvider.google,
+          pendingCredential: _kPendingCredential,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byType(BrandedSocialButton).first);
+    await settleSheetEntrance(tester);
+    expect(find.byType(AccountLinkingSheet), findsOneWidget);
+
+    final sheetButton = find.descendant(
+      of: find.byType(AccountLinkingSheet),
+      matching: find.byType(BrandedSocialButton),
+    );
+    await tester.ensureVisible(sheetButton);
+    await tester.tap(sheetButton);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+    return router;
+  }
+
   group('T1 — native account-exists → AccountLinkingSheet 노출', () {
     testWidgets(
       'AsyncError(existingProvider=google, isNative) → sheet 노출 + inline banner 미노출',
@@ -215,14 +258,8 @@ void main() {
             pendingCredential: any(named: 'pendingCredential'),
           ),
         ).thenAnswer(
-          (_) async => Result<User>.success(
-            User(
-              uid: 'u1',
-              email: 'collide@example.com',
-              emailVerified: true,
-              createdAt: DateTime.utc(2026),
-              providerIds: const ['google.com'],
-            ),
+          (_) async => const Result<PendingLinkOutcome>.success(
+            PendingLinkOutcome.linked,
           ),
         );
 
@@ -264,8 +301,62 @@ void main() {
         ).called(1);
         // /home 이동 확인.
         expect(find.text('HOME'), findsOneWidget);
+        // 연결까지 됐으므로 「계정 연결에서 추가」 안내는 없다.
+        expect(findKeepHangulWordsText(signInThenLinkHint), findsNothing);
       },
     );
+
+    testWidgets('signedInOnly (로그인만 · 연결 건너뜀/실패) → 경로 B 와 같은 '
+        'step 2 안내 SnackBar + /home', (tester) async {
+      await usePortraitSurface(tester);
+      when(
+        () => mockRepo.linkPendingNativeCredential(
+          existingProvider: any(named: 'existingProvider'),
+          pendingCredential: any(named: 'pendingCredential'),
+        ),
+      ).thenAnswer(
+        (_) async => const Result<PendingLinkOutcome>.success(
+          PendingLinkOutcome.signedInOnly,
+        ),
+      );
+
+      await openPathASheetAndTap(tester);
+      await tester.pumpAndSettle();
+
+      expect(find.text('HOME'), findsOneWidget);
+      expect(findKeepHangulWordsText(signInThenLinkHint), findsOneWidget);
+      expect(find.byType(AccountLinkingSheet), findsNothing);
+    });
+
+    testWidgets('연결 대기 중 auth guard 이동으로 시트가 먼저 내려가도 '
+        'signedInOnly 안내 · /home 이 남는다', (tester) async {
+      await usePortraitSurface(tester);
+      final pending = Completer<Result<PendingLinkOutcome>?>();
+      when(
+        () => mockRepo.linkPendingNativeCredential(
+          existingProvider: any(named: 'existingProvider'),
+          pendingCredential: any(named: 'pendingCredential'),
+        ),
+      ).thenAnswer((_) => pending.future);
+
+      final router = await openPathASheetAndTap(tester);
+      expect(find.byType(AccountLinkingSheet), findsOneWidget);
+      // 로그인 성립 → userChanges → guard 가 /login 을 홈으로 바꾸는 상황을
+      // 흉내낸다 — 시트 route 가 /login 과 함께 제거된다.
+      router.go(AppRoutes.home);
+      await tester.pumpAndSettle();
+      expect(find.byType(AccountLinkingSheet), findsNothing);
+
+      pending.complete(
+        const Result<PendingLinkOutcome>.success(
+          PendingLinkOutcome.signedInOnly,
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('HOME'), findsOneWidget);
+      expect(findKeepHangulWordsText(signInThenLinkHint), findsOneWidget);
+    });
   });
 
   group('T4 — sheet dismiss/cancel → pop(false) + link 미호출', () {
@@ -309,133 +400,63 @@ void main() {
     );
   });
 
-  group(
-    'T6 — WR-01: native reauth-expired → SnackBar + sheet dismiss + /login',
-    () {
-      testWidgets(
-        'linkPendingNativeCredential → ReauthenticationRequiredException → '
-        'authReauthRequired SnackBar + sheet pop(false)',
-        (tester) async {
-          await usePortraitSurface(tester);
-          when(
-            () => mockRepo.linkPendingNativeCredential(
-              existingProvider: any(named: 'existingProvider'),
-              pendingCredential: any(named: 'pendingCredential'),
-            ),
-          ).thenAnswer(
-            (_) async =>
-                const Result<User>.failure(ReauthenticationRequiredException()),
-          );
-
-          await pumpHarness(
-            tester,
-            onGoogleSignIn: () => const Result<User>.failure(
-              AccountExistsWithDifferentCredential(
-                email: 'collide@example.com',
-                existingProvider: AccountProvider.google,
-                // Plan 16-19: native arm(경로 A) 진입 조건 — client-side
-                // account-exists 충돌은 pendingCredential 을 보존한다.
-                pendingCredential: _kPendingCredential,
-              ),
-            ),
-          );
-          await tester.pumpAndSettle();
-
-          await tester.tap(find.byType(BrandedSocialButton).first);
-          await settleSheetEntrance(tester);
-          expect(find.byType(AccountLinkingSheet), findsOneWidget);
-
-          final sheetButton = find.descendant(
-            of: find.byType(AccountLinkingSheet),
-            matching: find.byType(BrandedSocialButton),
-          );
-          await tester.ensureVisible(sheetButton);
-          await tester.tap(sheetButton);
-          await tester.pump();
-          await tester.pump(const Duration(milliseconds: 500));
-
-          verify(
-            () => mockRepo.linkPendingNativeCredential(
-              existingProvider: AccountProvider.google,
-              pendingCredential: any(named: 'pendingCredential'),
-            ),
-          ).called(1);
-          // WR-01: 더 이상 mute pop 이 아니라 user-visible reauth 안내 SnackBar.
-          expect(
-            find.text('For security, please sign in again and retry.'),
-            findsOneWidget,
-          );
-          // sheet 닫힘 (/login 라우팅 — 초기 location 도 /login).
-          expect(find.byType(AccountLinkingSheet), findsNothing);
-        },
-      );
-    },
-  );
-
-  group('T7 — WR-01/WR-02: native 기타 실패 → 원인별 SnackBar + sheet dismiss', () {
-    testWidgets('linkPendingNativeCredential → AccountAlreadyLinked → '
-        'settingsLinkFailedAlreadyLinked SnackBar + sheet pop(false)', (
-      tester,
-    ) async {
-      await usePortraitSurface(tester);
-      when(
-        () => mockRepo.linkPendingNativeCredential(
-          existingProvider: any(named: 'existingProvider'),
-          pendingCredential: any(named: 'pendingCredential'),
-        ),
-      ).thenAnswer(
-        (_) async => const Result<User>.failure(AccountAlreadyLinked()),
-      );
-
-      await pumpHarness(
-        tester,
-        onGoogleSignIn: () => const Result<User>.failure(
-          AccountExistsWithDifferentCredential(
-            email: 'collide@example.com',
-            existingProvider: AccountProvider.google,
-            // Plan 16-19: native arm(경로 A) 진입 조건 — client-side
-            // account-exists 충돌은 pendingCredential 을 보존한다.
-            pendingCredential: _kPendingCredential,
+  group('T6 · T7 — 경로 A 실패 = 로그인 단계 실패 → 경로 B 와 같은 문구 · 시트 유지', () {
+    // debug fb-limited-sheet-user-mismatch — 경로 A 는 기존 provider 로 먼저
+    // 로그인하고, 로그인 뒤 연결 실패는 signedInOnly(성공 갈래)로 온다. 그래서
+    // Failure 는 로그인 단계 실패뿐이고, 문구 · 시트 처리가 경로 B step 1 과
+    // 같다 (연결 실패 문구 · 재로그인 라우팅을 쓰지 않는다).
+    final en = lookupAppLocalizations(const Locale('en'));
+    final cases = <String, (AppException, String)>{
+      'ServiceUnavailable (예: 옛 user-mismatch 폴백)': (
+        const ServiceUnavailable(),
+        en.authSignInFailedTransient,
+      ),
+      'AccountExistsWithDifferentCredential (로그인 재충돌)': (
+        const AccountExistsWithDifferentCredential(),
+        en.authSignInBlockedByGuestSession,
+      ),
+      'ReauthenticationRequiredException (분류 밖)': (
+        const ReauthenticationRequiredException(),
+        en.authSignInFailedUnknown,
+      ),
+    };
+    for (final entry in cases.entries) {
+      testWidgets('${entry.key} → 로그인 실패 문구 · 시트 유지 · 이동 0', (tester) async {
+        await usePortraitSurface(tester);
+        final (exception, expectedCopy) = entry.value;
+        when(
+          () => mockRepo.linkPendingNativeCredential(
+            existingProvider: any(named: 'existingProvider'),
+            pendingCredential: any(named: 'pendingCredential'),
           ),
-        ),
-      );
-      await tester.pumpAndSettle();
+        ).thenAnswer(
+          (_) async => Result<PendingLinkOutcome>.failure(exception),
+        );
 
-      await tester.tap(find.byType(BrandedSocialButton).first);
-      await settleSheetEntrance(tester);
-      expect(find.byType(AccountLinkingSheet), findsOneWidget);
+        final router = await openPathASheetAndTap(tester);
 
-      final sheetButton = find.descendant(
-        of: find.byType(AccountLinkingSheet),
-        matching: find.byType(BrandedSocialButton),
-      );
-      await tester.ensureVisible(sheetButton);
-      await tester.tap(sheetButton);
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 500));
-
-      // WR-01: 기타 실패도 silent 가 아니라 graceful 안내 SnackBar.
-      // WR-02 (4차 리뷰): 문구는 원인별 분기 결과다. AccountAlreadyLinked
-      // 의 실제 원인은 credential-already-in-use ("그 자격증명을 **다른
-      // 계정**이 쓰고 있다") 이므로 이메일 문구가 아니라 전용 문구가 뜬다.
-      expect(
-        find.text(
-          'This sign-in method is already linked to another account. '
-          'Unlink it first, then try again.',
-        ),
-        findsOneWidget,
-      );
-      // 순환 안내 문구 미노출 — 사용자는 방금 그 "처음 가입한 방식" 으로
-      // 재인증까지 마친 상태다 (경로 A 는 _reauthNativeCredential 선행).
-      expect(
-        findKeepHangulWordsText(
-          'This email is already registered with another sign-in method. '
-          'Please sign in with the method you originally used.',
-        ),
-        findsNothing,
-      );
-      expect(find.byType(AccountLinkingSheet), findsNothing);
-    });
+        verify(
+          () => mockRepo.linkPendingNativeCredential(
+            existingProvider: AccountProvider.google,
+            pendingCredential: any(named: 'pendingCredential'),
+          ),
+        ).called(1);
+        expect(findKeepHangulWordsText(expectedCopy), findsOneWidget);
+        // 옛 경로 A 의 연결 실패 · 재로그인 문구는 더 이상 쓰지 않는다.
+        expect(
+          findKeepHangulWordsText(en.settingsLinkFailedTransient),
+          findsNothing,
+        );
+        expect(findKeepHangulWordsText(en.authReauthRequired), findsNothing);
+        // 시트 유지(재시도 · 하단 dismiss 가능) · 화면 이동 0.
+        expect(find.byType(AccountLinkingSheet), findsOneWidget);
+        expect(find.text('HOME'), findsNothing);
+        expect(
+          router.routerDelegate.currentConfiguration.uri.path,
+          AppRoutes.login,
+        );
+      });
+    }
   });
 
   group('T5 — viewport: 좁은 화면에서 ensureVisible 후 tap', () {
@@ -451,15 +472,8 @@ void main() {
           pendingCredential: any(named: 'pendingCredential'),
         ),
       ).thenAnswer(
-        (_) async => Result<User>.success(
-          User(
-            uid: 'u1',
-            email: 'collide@example.com',
-            emailVerified: true,
-            createdAt: DateTime.utc(2026),
-            providerIds: const ['google.com'],
-          ),
-        ),
+        (_) async =>
+            const Result<PendingLinkOutcome>.success(PendingLinkOutcome.linked),
       );
 
       await pumpHarness(
@@ -507,7 +521,7 @@ void main() {
     final reauthCopy = lookupAppLocalizations(ko).authReauthRequired;
 
     /// 시트를 열고 sheet provider 버튼을 탭한다. [pendingCredential] 이 있으면
-    /// 경로 A(link), 없으면 경로 B(step 1 로그인)다.
+    /// 경로 A(로그인 + 연결), 없으면 경로 B(step 1 로그인)다.
     Future<GoRouter> openSheetAndTap(
       WidgetTester tester, {
       required Object? pendingCredential,
@@ -541,7 +555,7 @@ void main() {
       return router;
     }
 
-    testWidgets('경로 A link 실패 AppCheckFailedException → 전용 문구 · 재로그인 0', (
+    testWidgets('경로 A 로그인 실패 AppCheckFailedException → 전용 문구 · 시트 유지', (
       tester,
     ) async {
       when(
@@ -550,7 +564,8 @@ void main() {
           pendingCredential: any(named: 'pendingCredential'),
         ),
       ).thenAnswer(
-        (_) async => const Result<User>.failure(AppCheckFailedException()),
+        (_) async =>
+            const Result<PendingLinkOutcome>.failure(AppCheckFailedException()),
       );
 
       final router = await openSheetAndTap(
@@ -560,6 +575,8 @@ void main() {
 
       expect(findKeepHangulWordsText(appCheckCopy), findsOneWidget);
       expect(findKeepHangulWordsText(reauthCopy), findsNothing);
+      // 실패는 시트 유지(경로 B 와 같음) · 화면 이동 0.
+      expect(find.byType(AccountLinkingSheet), findsOneWidget);
       expect(findKeepHangulWordsText('HOME'), findsNothing);
       expect(
         router.routerDelegate.currentConfiguration.uri.path,

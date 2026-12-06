@@ -42,6 +42,7 @@ import 'package:flutter_starter_kit/core/error/result.dart';
 import 'package:flutter_starter_kit/core/router/app_routes.dart';
 import 'package:flutter_starter_kit/core/theme/app_theme.dart';
 import 'package:flutter_starter_kit/features/auth/data/auth_repository.dart';
+import 'package:flutter_starter_kit/features/auth/data/pending_link_outcome.dart';
 import 'package:flutter_starter_kit/features/auth/domain/user.dart';
 import 'package:flutter_starter_kit/features/auth/presentation/_widgets/account_linking_sheet.dart';
 import 'package:flutter_starter_kit/features/auth/presentation/_widgets/auth_in_progress_overlay.dart';
@@ -437,17 +438,25 @@ void main() {
     });
   });
 
-  group('TS5 — native 회귀 (경로 A, A1 시나리오 변경 0)', () {
+  group('TS5 — 경로 A (native + pendingCredential) 진입 분기', () {
+    // 경로 A 의 「기존 provider 로그인 → 보류 자격증명 1회 연결」 은 repository
+    // 한 호출(linkPendingNativeCredential) 안에서 끝난다 — 시트가 경로 B 의
+    // signInWithExistingProvider 를 따로 부르지 않는다 (debug
+    // fb-limited-sheet-user-mismatch).
     testWidgets(
       'pendingCredential 존재 native 충돌 → linkPendingNativeCredential 호출 + '
-      'signInWithExistingProvider verifyNever',
+      '시트의 signInWithExistingProvider 직접 호출 0',
       (tester) async {
         when(
           () => mockRepo.linkPendingNativeCredential(
             existingProvider: any(named: 'existingProvider'),
             pendingCredential: any(named: 'pendingCredential'),
           ),
-        ).thenAnswer((_) async => successResult());
+        ).thenAnswer(
+          (_) async => const Result<PendingLinkOutcome>.success(
+            PendingLinkOutcome.linked,
+          ),
+        );
         when(
           () => mockRepo.signInWithExistingProvider(
             provider: any(named: 'provider'),

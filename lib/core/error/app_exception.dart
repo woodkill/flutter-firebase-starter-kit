@@ -239,9 +239,11 @@ final class AccountExistsWithDifferentCredential extends AuthException {
   /// 충돌 시점에 보존된 native pending credential (Phase 16 16-08).
   ///
   /// Firebase `account-exists-with-different-credential` 예외의
-  /// `e.credential` 을 보존한다 — 사용자가 기존 provider 로 재인증한 뒤
+  /// `e.credential` 을 보존한다 — 사용자가 기존 provider 로 로그인한 뒤
   /// `linkWithCredential(pendingCredential)` 로 두 자격증명을 한 계정에
-  /// 연결하기 위한 입력이다 (native reactive link arm).
+  /// 연결하기 위한 입력이다 (native reactive link arm — 연결 시트 경로 A ·
+  /// debug fb-limited-sheet-user-mismatch). repository 는 이 객체 identity
+  /// 로 충돌 [email] 을 대조하므로 호출처는 객체를 그대로 넘긴다.
   ///
   /// **firebase_auth 경계 보존:** 본 필드는 `Object?` 로 선언되어
   /// core/error 계층이 firebase_auth 에 직접 의존하지 않는다. 실제
@@ -254,9 +256,11 @@ final class AccountExistsWithDifferentCredential extends AuthException {
 
 /// 이미 동일 provider 가 계정에 연결되어 있음 (Phase 16 16-08).
 ///
-/// `linkPendingNativeCredential` 의 `linkWithCredential` 단계에서 Firebase
-/// 가 `provider-already-linked` 또는 `credential-already-in-use` 코드를
-/// 반환할 때 매핑된다. 이미 연결된 자격증명을 중복 link 시도한 경우다.
+/// native link 의 `linkWithCredential` · `linkWithProvider` 단계에서 Firebase
+/// 가 `credential-already-in-use` 코드를 반환할 때 매핑된다 (계정 정보 화면
+/// proactive 연결). 연결 시트 경로 A(`linkPendingNativeCredential`)의 연결
+/// 실패는 오류로 올리지 않고 「로그인만 됨」 으로 끝낸다 (debug
+/// fb-limited-sheet-user-mismatch).
 ///
 /// **표시 문구는 표면마다 다르다 (Phase 16 G-16-A6-2 / WR-02 / WR-04).**
 /// - proactive (계정 정보 화면 Surface D): `SettingsNotifier` 가 본 타입을
@@ -264,9 +268,6 @@ final class AccountExistsWithDifferentCredential extends AuthException {
 ///   `settingsLinkFailedAlreadyLinked` 를 렌더한다. 2026-09-07 A6 실측에서
 ///   실제 원인이 `credential-already-in-use` 인데 이메일 문구가 표시된 collapse
 ///   를 해소하기 위한 것이다.
-/// - reactive (AccountLinkingSheet 경로 A): 4차 리뷰 WR-02 이후 시트도 원인별
-///   분기를 쓰므로 **같은 전용 문구** `settingsLinkFailedAlreadyLinked` 를
-///   렌더한다 — 두 표면의 문구가 일치한다.
 /// - 범용 `resolveExceptionMessage` 표면 (FormErrorBanner 등): [userMessage]
 ///   필드값 `errorAccountExistsWithUnknownProvider` 가 매핑 표를 거쳐 해석
 ///   된다. 4차 리뷰 WR-04 이전에는 그 arm 이 표에 없어 번역문이 아니라 ARB

@@ -39,6 +39,7 @@ import 'line_sdk_client.dart';
 import 'minted_custom_token.dart';
 import 'naver_sdk_client.dart';
 import 'naver_sign_in_result.dart';
+import 'pending_link_outcome.dart';
 import 'sign_up_method_recorder.dart';
 
 part 'auth_repository.g.dart';
@@ -238,6 +239,21 @@ class AuthRepository implements AnonymousSignIn {
   ///    동안 남고, 같은 window 안의 동일 이메일 충돌에서 이전 세션 응답이
   ///    재사용된다.
   final Map<String, _CachedProvider> _accountExistsCache = {};
+
+  /// 충돌 시점의 보류 자격증명(pendingCredential) 객체 → 그 충돌의 email
+  /// (debug fb-limited-sheet-user-mismatch — 연결 시트 경로 A 조건 ②).
+  ///
+  /// [linkPendingNativeCredential] 는 기존 수단으로 로그인한 뒤, 로그인한
+  /// 계정이 시트가 지목한 계정(= 이 email 로 `lookupSignInMethods` 가 찾은
+  /// 계정)일 때만 보류 자격증명을 연결한다. 시트는 충돌 email 을 받지 않으므로
+  /// (Phase 09 WR-06 — 위젯 PII 표면 0) email 은 repository 안에서 자격증명
+  /// 객체의 identity 에 묶어 둔다. [Expando] 라 키(자격증명)가 수거되면 값도
+  /// 함께 사라진다 — 같은 email 을 이미 든 충돌 예외보다 오래 남지 않는다.
+  /// 값은 로그 · 외부 sink 로 나가지 않는다. 기록이 없으면 연결하지 않는다
+  /// (fail closed).
+  final Expando<String> _pendingConflictEmails = Expando<String>(
+    'pendingConflictEmail',
+  );
 
   /// TTL 5 분 — D-10 enumeration alarm window 와 일관.
   static const Duration _kAccountExistsCacheTtl = Duration(minutes: 5);
@@ -1051,152 +1067,172 @@ class AuthRepository implements AnonymousSignIn {
     return await _auth.signInWithCredential(retryCredential);
   }
 
-  /// 충돌 시점에 보존된 native pending credential 을 실제 계정에 연결한다
-  /// (Phase 16 16-08 — native reactive link arm / SOCL-12).
+  /// 연결 시트 경로 A — 기존 수단으로 로그인한 뒤, 충돌 때 받은 보류
+  /// 자격증명을 그 계정에 한 번 연결한다 (Phase 16 16-08 native reactive link
+  /// arm · debug fb-limited-sheet-user-mismatch 재작성).
   ///
-  /// account-exists 충돌 (`AccountExistsWithDifferentCredential`) 직후
-  /// [AccountLinkingSheet] 에서 사용자가 기존-provider 버튼을 탭하면 본
-  /// 메서드가 호출된다. 흐름:
-  /// 1. [SocialLinkInProgress.begin] (Phase 9.1 D-22 race-fix invariant) —
-  ///    try-finally 로 [SocialLinkInProgress.end] 1:1 보장.
-  /// 2. [existingProvider] 로 재인증 (native 3값 google/apple/facebook 의
-  ///    SDK 호출부 재사용). 사용자 취소 시 `null` 반환 (no-op — linkedProviders
-  ///    변경 0, D-03 dismiss 와 동일 시맨틱).
-  /// 3. 재인증 성공 후 `_auth.currentUser.linkWithCredential(pendingCredential)`
-  ///    으로 두 자격증명을 한 계정에 연결.
-  /// 4. `provider-already-linked` / `credential-already-in-use` →
-  ///    [AccountAlreadyLinked] 매핑 (회귀 안전). 그 외 FirebaseAuthException
-  ///    → [_mapAuthException].
+  /// account-exists 충돌 (`AccountExistsWithDifferentCredential` +
+  /// pendingCredential) 직후 [AccountLinkingSheet] 에서 사용자가 기존 수단
+  /// 버튼을 누르면 호출된다. 그 시점의 caller 는 구조적으로 익명(Facebook
+  /// Limited 재시도 · Google email arm 이 익명을 유지한 채 시트를 연다) 또는
+  /// 미로그인(null)이다 — 예전 구현은 「정식 사용자」 를 전제해 기존 수단으로
+  /// **재인증**하고 현재 사용자에게 link 했으므로, Apple 은 익명 User 재인증이
+  /// `user-mismatch` 로 실패하고 Google · Facebook 은 기존 계정에 로그인하지
+  /// 않은 채 익명에 link 했다 (2026-12-06 iOS 실기기).
   ///
-  /// **email-existing 정책 (scope 명시):** [AccountProvider.email] 은
-  /// pendingCredential link 대상이 아니라 "이미 존재하는 비밀번호 계정으로
-  /// 로그인" 이므로 reactive link arm 을 적용하지 않는다 — sheet 에서
-  /// /login redirect (D-03 cancel 과 동일 복귀) 가 담당하고, 본 메서드는
-  /// [ServiceUnavailable] Failure 로 재로그인 유도 신호를 반환한다. native
-  /// 실제 link 는 google/apple/facebook 3값 한정. Custom Token 3값
-  /// (kakao/naver/line) 은 16-09 책임.
+  /// 흐름:
+  /// 1. 사전 판정 (IdP 창 전): 기존 수단이 email 이거나 pendingCredential 이
+  ///    없으면 [ServiceUnavailable] (시트는 경로 C · B 로 먼저 갈라지므로 도달은
+  ///    재로그인 유도 신호), pendingCredential 이 [fb.AuthCredential] 이 아니거나
+  ///    기존 수단이 Custom Token 3값이면 [UnknownException] (상위 로직 오류 —
+  ///    재시도로 풀리지 않는다).
+  /// 2. [signInWithExistingProvider] 로 **로그인**한다. 익명 · null 진입 모두
+  ///    그 메서드의 기존 분기가 기존 계정 로그인을 처리한다(익명은 link 충돌 →
+  ///    익명 폐기 → 기존 계정 로그인). 취소면 `null`, 실패면 그 실패를 그대로
+  ///    돌려준다 — 연결은 시도하지 않는다.
+  /// 3. 로그인 성공 뒤 [_linkPendingCredentialOnce] 가 조건 ② 를 대조하고
+  ///    보류 자격증명을 **정확히 1회** link 한다. 대조 불성립 · link 실패는
+  ///    오류가 아니다 (조건 ①) — 로그인은 이미 성립했으므로
+  ///    [PendingLinkOutcome.signedInOnly] 로 끝난다 (경로 B 와 같은 끝 — 나머지
+  ///    수단은 계정 정보 화면 「계정 연결」).
+  ///
+  /// **race-fix 플래그 (Pitfall 8):** [SocialLinkInProgress] 는 카운터가 아닌
+  /// bool 이다. 2단계의 signInWith* 가 자체 begin/end 를 1:1 로 관리하므로 본
+  /// 메서드는 그 바깥을 감싸지 않는다 — 감싸면 안쪽 end 가 바깥 구간을 먼저
+  /// 끈다. 3단계 link 는 별도 begin/end 구간이다 (두 구간은 이어서 온다 ·
+  /// 사이에 currentUser 는 로그인한 사용자라 null 창이 없다).
   ///
   /// 반환:
-  /// - `Result.success(User)` — link 성공.
-  /// - `Result.failure(...)` — link 충돌 / credential 부재 / 재인증 실패.
-  /// - `null` — 사용자가 재인증을 취소 (no-op).
-  Future<Result<User>?> linkPendingNativeCredential({
+  /// - `Result.success(PendingLinkOutcome.linked)` — 로그인 + 연결.
+  /// - `Result.success(PendingLinkOutcome.signedInOnly)` — 로그인만 (조건 ①②).
+  /// - `Result.failure(...)` — 사전 판정 실패 또는 로그인 실패 (연결 0).
+  /// - `null` — 사용자가 IdP 단계에서 취소 (no-op).
+  Future<Result<PendingLinkOutcome>?> linkPendingNativeCredential({
     required AccountProvider existingProvider,
     required Object? pendingCredential,
   }) async {
-    try {
-      _socialLinkInProgress.begin(); // race-fix Pitfall 8 단일 진실원
-      // email-existing 은 reactive link arm 미적용 — sheet 가 /login redirect.
-      // pendingCredential 부재 (Cloud Function already-exists path 등) 도
-      // 재로그인 유도.
-      if (existingProvider == AccountProvider.email ||
-          pendingCredential == null) {
-        return const Result.failure(ServiceUnavailable());
-      }
-
-      // IN-04 (Phase 7 review): 무검사 `as` 캐스트 제거. 이전엔 null 검사만
-      // 있고 타입 검사가 없어, 캐스트 실패 시 TypeError 가 `on Object` 로
-      // 흡수돼 ServiceUnavailable ("잠시 후 다시 시도") 로 뭉개졌다 —
-      // 재시도로 해소되지 않는 결정적 실패이므로 WR-06 선례대로
-      // UnknownException 이다. 또한 캐스트 지점(Step 2)이 아니라 **재인증
-      // 이전**에 판정해 무의미한 SDK OAuth 왕복을 회피한다. 프로젝트 규칙
-      // (.claude/rules/flutter.md — `as` 캐스팅 최소화, pattern matching
-      // 또는 `is` 체크) 정합.
-      if (pendingCredential is! fb.AuthCredential) {
-        return const Result.failure(UnknownException());
-      }
-
-      // Step 1 — 기존 provider 로 재인증해 credential 을 획득한다. 사용자
-      // 취소 시 null 신호 그대로 전파 (no-op).
-      final reauthCredential = await _reauthNativeCredential(existingProvider);
-      if (reauthCredential == null) return null; // 사용자 취소 — no-op.
-
-      // Step 2 — 재인증 성공으로 currentUser 가 존재한다고 가정. pending
-      // credential 을 현재 계정에 연결한다.
-      final currentUser = _auth.currentUser;
-      if (currentUser == null) {
-        return const Result.failure(ServiceUnavailable());
-      }
-
-      final fb.UserCredential linked;
-      try {
-        linked = await currentUser.linkWithCredential(pendingCredential);
-      } on fb.FirebaseAuthException catch (e) {
-        // WR-01: proactive arm 과 동일 매핑으로 통일 —
-        // `requires-recent-login` → [ReauthenticationRequiredException]
-        // (sheet 가 /login 라우팅), `provider-already-linked` /
-        // `credential-already-in-use` → [AccountAlreadyLinked], 그 외 →
-        // [_mapAuthException]. 기존엔 reauth-expired 가 default fallback
-        // (ServiceUnavailable) 으로 흡수되어 sheet 가 mute pop(false) 했다.
-        return Result.failure(_mapProactiveLinkException(e));
-      }
-
-      final fbUser = linked.user;
-      if (fbUser == null) {
-        return const Result.failure(ServiceUnavailable());
-      }
-      return Result.success(_mapFirebaseUser(fbUser));
-    } on fb.FirebaseAuthException catch (e) {
-      return Result.failure(_mapAuthException(e));
-    } on Object catch (e, st) {
-      if (kDebugMode) {
-        debugPrint(
-          'linkPendingNativeCredential 비-Auth 예외: ${e.runtimeType}\n$st',
-        );
-      }
-      return Result.failure(ServiceUnavailable(cause: e));
-    } finally {
-      _socialLinkInProgress.end();
+    // email-existing 은 비밀번호 화면이 필요해 시트가 /login/email 로 보낸다.
+    // pendingCredential 부재(서버 already-exists 등)는 경로 B 몫이다.
+    if (existingProvider == AccountProvider.email ||
+        pendingCredential == null) {
+      return const Result.failure(ServiceUnavailable());
     }
+    // IN-04 (Phase 7 review): 무검사 `as` 캐스트 대신 타입 판정 — 로그인
+    // 이전에 끝내 무의미한 IdP 왕복을 막는다. 결정적 실패라 UnknownException.
+    if (pendingCredential is! fb.AuthCredential) {
+      return const Result.failure(UnknownException());
+    }
+    // 경로 A 는 native 3값(google · apple · facebook)만 — Custom Token 충돌은
+    // 보류 자격증명이 없어 시트가 경로 B 로 보낸다. 도달은 상위 로직 오류다.
+    if (!existingProvider.isNative) {
+      return const Result.failure(UnknownException());
+    }
+    // 로그인 전에 읽는다 — 대조값은 충돌 흐름이 남긴 것만 쓴다.
+    final conflictEmail = _pendingConflictEmails[pendingCredential];
+
+    // Step 1 — 기존 수단으로 로그인 (자체 begin/end — 여기서 감싸지 않는다).
+    final signedIn = await signInWithExistingProvider(
+      provider: existingProvider,
+    );
+    if (signedIn == null) return null; // IdP 단계 취소 — no-op.
+    final String signedInUid;
+    switch (signedIn) {
+      case Failure<User>(:final exception):
+        return Result.failure(exception);
+      case Success<User>(:final data):
+        signedInUid = data.uid;
+    }
+
+    // Step 2 — 조건 ② 대조 뒤 보류 자격증명 1회 link (조건 ① — 실패는 오류
+    // 아님).
+    final isLinked = await _linkPendingCredentialOnce(
+      pendingCredential,
+      conflictEmail: conflictEmail,
+      signedInUid: signedInUid,
+    );
+    return Result.success(
+      isLinked ? PendingLinkOutcome.linked : PendingLinkOutcome.signedInOnly,
+    );
   }
 
-  /// native [existingProvider] 로 재인증해 [fb.AuthCredential] 을 획득한다
-  /// (Phase 16 16-08). 사용자 취소 시 `null` 반환.
+  /// 경로 A 로그인 뒤 보류 자격증명을 현재 사용자에게 **정확히 1회** link 한다
+  /// (debug fb-limited-sheet-user-mismatch 조건 ① ②).
   ///
-  /// 기존 [signInWithGoogle] / [signInWithApple] / [signInWithFacebook] 의
-  /// SDK 호출부를 재사용하되 익명 승격 분기는 타지 않는다 (재인증 컨텍스트는
-  /// 정식 사용자 currentUser 가 이미 존재함을 전제). [AccountProvider.email]
-  /// 및 Custom Token 3값은 호출처에서 사전 분기되므로 본 helper 에 도달하지
-  /// 않는다 — exhaustive switch 의 잔여 case 는 `null` 로 graceful fallback.
-  Future<fb.AuthCredential?> _reauthNativeCredential(
-    AccountProvider existingProvider,
-  ) async {
-    switch (existingProvider) {
-      case AccountProvider.google:
-        try {
-          final account = await _googleSignIn.authenticate();
-          // WR-01: idToken null/empty 가드 — 설정 오류를 빈 credential 대신
-          // [ServiceUnavailable] 로 노출 (호출부 on Object 가 Failure 로 흡수).
-          return _googleCredentialOf(account);
-        } on GoogleSignInException catch (e) {
-          if (e.code == GoogleSignInExceptionCode.canceled) return null;
-          rethrow;
-        }
-      case AccountProvider.apple:
-        // Apple 은 provider 기반 재인증 — reauthenticateWithProvider 가
-        // UserCredential.credential 을 반환한다.
-        final provider = fb.AppleAuthProvider()
-          ..addScope('email')
-          ..addScope('name');
-        final currentUser = _auth.currentUser;
-        if (currentUser == null) return null;
-        final reauthResult = await currentUser.reauthenticateWithProvider(
-          provider,
+  /// **조건 ② — 시트가 지목한 계정인지 대조 (fail closed):** 아래가 모두 참일
+  /// 때만 link 한다. 하나라도 증명하지 못하면 link 하지 않는다.
+  /// - 현재 사용자가 있고 익명이 아니다.
+  /// - 현재 사용자 uid == 방금 로그인 결과의 uid ([signedInUid]) — 로그인한 그
+  ///   사용자에게만 연결한다.
+  /// - 충돌 email ([conflictEmail] — 충돌 예외의 email, 곧
+  ///   `lookupSignInMethods` 가 기존 계정을 찾은 입력) 이 비어 있지 않고, 현재
+  ///   사용자의 **최상위** `email` 과 정확히 같다. 대소문자 차이도 불일치로
+  ///   본다. 수단별(providerData) email 은 쓰지 않는다 — Apple 「가리기」 연결은
+  ///   relay 주소라 같은 계정이어도 최상위 email 과 다르다 (2026-12-06 원장).
+  ///   `lookupSignInMethods` 응답은 수단 slug 만 주므로 uid 단서는 없다.
+  ///
+  /// 사용자가 시트가 지목한 것과 다른 Apple ID · Google 계정을 고르면 새
+  /// 계정(익명 승격) 또는 다른 기존 계정으로 로그인되고, 최상위 email 이 달라
+  /// 연결하지 않는다.
+  ///
+  /// **조건 ① — 1회:** link 실패(서버 거부 · 네트워크 등)는 재시도하지 않는다.
+  /// 보류 자격증명을 다시 낼 수 있는지는 측정하지 않았다 — Facebook Limited 는
+  /// 서버 updatedCredential(pendingToken 기반 · rawNonce 없음)이고, link 에
+  /// 한 번 쓴 OIDC 자격증명의 재제출은 서버가 거부한 선례가 있다(D6). 그래서
+  /// 1회만 시도한다. 새 자격증명은 IdP 창을 다시 열어야 얻을 수 있고, 그것은
+  /// 계정 정보 화면 「계정 연결」 의 몫이다.
+  ///
+  /// **PII invariant:** 로그는 대조 bool · 시도 여부 · Firebase code 만 남긴다
+  /// (email · uid · credential 본문 0).
+  ///
+  /// 반환: link 성공이면 `true`, 그 밖(건너뜀 · 실패)은 `false`. 예외를 던지지
+  /// 않는다.
+  Future<bool> _linkPendingCredentialOnce(
+    fb.AuthCredential pendingCredential, {
+    required String? conflictEmail,
+    required String signedInUid,
+  }) async {
+    try {
+      _socialLinkInProgress.begin(); // race-fix Pitfall 8 단일 진실원
+      final current = _auth.currentUser;
+      final hasConflictEmail =
+          conflictEmail != null && conflictEmail.isNotEmpty;
+      final isSignedIn = current != null && !current.isAnonymous;
+      final isSameUid = isSignedIn && current.uid == signedInUid;
+      final isEmailMatch =
+          hasConflictEmail && isSignedIn && current.email == conflictEmail;
+      final shouldLink = isSameUid && isEmailMatch;
+      if (kDebugMode) {
+        debugPrint(
+          'AuthRepository.linkPendingNativeCredential: 보류 자격증명 연결 판정 — '
+          'hasConflictEmail=$hasConflictEmail, isSignedIn=$isSignedIn, '
+          'isSameUid=$isSameUid, isEmailMatch=$isEmailMatch, '
+          'attempt=$shouldLink',
         );
-        return reauthResult.credential;
-      case AccountProvider.facebook:
-        // D1 A1: signIn · proactive link 와 같은 helper — iOS Limited Login
-        // 토큰도 OIDC credential 로 변환된다. WR-02: 취소만 null (no-op),
-        // 실패는 ServiceUnavailable throw (호출부 on Object 가 Failure 로
-        // 흡수) — silent no-op 회피.
-        final facebook = await _facebookCredentialOf();
-        return facebook?.credential;
-      case AccountProvider.email:
-      case AccountProvider.kakao:
-      case AccountProvider.naver:
-      case AccountProvider.line:
-        // 호출처에서 사전 분기 — 도달하지 않음 (graceful null).
-        return null;
+      }
+      if (!shouldLink) return false;
+      await current.linkWithCredential(pendingCredential);
+      if (kDebugMode) {
+        debugPrint('AuthRepository.linkPendingNativeCredential: 연결 완료');
+      }
+      return true;
+    } on fb.FirebaseAuthException catch (e) {
+      if (kDebugMode) {
+        debugPrint(
+          'AuthRepository.linkPendingNativeCredential: 연결 실패 '
+          'code=${e.code} — 로그인만 유지 (재시도 없음)',
+        );
+      }
+      return false;
+    } on Object catch (e) {
+      if (kDebugMode) {
+        debugPrint(
+          'AuthRepository.linkPendingNativeCredential: 연결 비-Auth 예외 '
+          '${e.runtimeType} — 로그인만 유지 (재시도 없음)',
+        );
+      }
+      return false;
+    } finally {
+      _socialLinkInProgress.end();
     }
   }
 
@@ -2211,13 +2247,16 @@ class AuthRepository implements AnonymousSignIn {
   /// **용도 (2단계 플로우 step 1):** 서버 `already-exists` 로 열린
   /// `AccountLinkingSheet` 의 CTA 는 link 가 아니라 **기존 provider 로의
   /// 로그인** 을 수행한다. 충돌 시점의 caller 는 정의상 미로그인이거나 익명
-  /// 이므로 link arm (`linkPendingNativeCredential` /
-  /// [linkCustomTokenProviderArm]) 은 구조적으로 성공할 수 없다 — 본 메서드가
-  /// 그 자리를 대신한다 (mockup `surface-a-two-step-reactive.md` 경로 B).
+  /// 이므로 현재 사용자에게 link 하는 arm ([linkCustomTokenProviderArm] 등)
+  /// 은 구조적으로 성공할 수 없다 — 본 메서드가 그 자리를 대신한다 (mockup
+  /// `surface-a-two-step-reactive.md` 경로 B). 경로 A
+  /// ([linkPendingNativeCredential] — native + 보류 자격증명) 도 1단계로 본
+  /// 메서드를 부른다 (debug fb-limited-sheet-user-mismatch).
   ///
   /// **step 2 계약:** 나머지 로그인 수단 추가는 계정 정보 화면 「계정 연결」
   /// (proactive arm — `SettingsNotifier.linkProvider`) 가 담당한다. 본
-  /// 메서드는 link 를 수행하지 않으며 자동 연속 link 도 하지 않는다.
+  /// 메서드는 link 를 수행하지 않는다. 보류 자격증명이 있는 경로 A 만
+  /// [linkPendingNativeCredential] 가 본 메서드 뒤에 그 자격증명을 1회 연결한다.
   ///
   /// **[AccountProvider.email] 제외 이유:** 이메일 로그인은 비밀번호 입력
   /// 화면이 필요해 bottom sheet 안에서 완결될 수 없다. 호출처가 이미
@@ -3916,9 +3955,10 @@ class AuthRepository implements AnonymousSignIn {
   /// Facebook 로그인 → Firebase [fb.AuthCredential] 변환 단일 진실원
   /// (debug ios-facebook-limited-login — D1 A1).
   ///
-  /// [signInWithFacebook] / [_reauthNativeCredential] / [linkFacebookCredential]
-  /// 3 호출 지점이 공유한다 (Google [_googleCredentialOf] WR-01 선례 — 곳마다
-  /// 복제하면 한 곳만 고쳐지는 구조가 된다, IN-05).
+  /// 로그인 · 재인증 · 연결 호출 지점([signInWithFacebook] ·
+  /// [_signInAfterLimitedLinkConflict] · [_reauthWithFacebook] ·
+  /// [linkFacebookCredential])이 공유한다 (Google [_googleCredentialOf] WR-01
+  /// 선례 — 곳마다 복제하면 한 곳만 고쳐지는 구조가 된다, IN-05).
   ///
   /// **iOS Limited Login:** 앱이 [LoginTracking.enabled] 를 요청해도
   /// flutter_facebook_auth 7.2.0 iOS 는 ATT 미허용이면 Limited Login 으로
@@ -4004,8 +4044,8 @@ class AuthRepository implements AnonymousSignIn {
   ///
   /// Kakao (`kakao_sdk_client.dart` Pitfall 1) / LINE 이 이미
   /// 갖고 있는 `idToken == null || isEmpty` → [ServiceUnavailable] 가드를
-  /// mirror 하여 OIDC 3 provider 의 규칙을 통일한다. Google 3 호출 지점
-  /// ([signInWithGoogle] / [_reauthNativeCredential] / [linkGoogleCredential])
+  /// mirror 하여 OIDC 3 provider 의 규칙을 통일한다. Google 호출 지점
+  /// ([signInWithGoogle] / [_reauthWithGoogle] / [linkGoogleCredential])
   /// 이 본 helper 를 공유한다.
   ///
   /// Throws [ServiceUnavailable] — idToken 이 null 또는 빈 문자열인 경우.
@@ -4074,6 +4114,11 @@ class AuthRepository implements AnonymousSignIn {
     if (base is! AccountExistsWithDifferentCredential) return base;
     final email = base.email;
     if (email == null || email.isEmpty) return base; // unknown fallback path
+    // 연결 시트 경로 A 조건 ② 의 대조값 — 보류 자격증명에 충돌 email 을 묶는다
+    // ([_pendingConflictEmails]). 시트 노출(existingProvider 채움)은 이
+    // 메서드만 하므로 경로 A 입력은 모두 여기를 지난다.
+    final pending = base.pendingCredential;
+    if (pending is fb.AuthCredential) _pendingConflictEmails[pending] = email;
     if (base.existingProvider != null) return base; // 이미 식별됨 (no-op)
 
     final provider = await _lookupExistingProvider(email);

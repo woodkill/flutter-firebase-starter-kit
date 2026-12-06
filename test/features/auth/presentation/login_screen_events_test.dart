@@ -23,6 +23,7 @@ import 'package:flutter_starter_kit/core/providers/firebase_providers.dart';
 import 'package:flutter_starter_kit/core/router/app_routes.dart';
 import 'package:flutter_starter_kit/core/theme/app_theme.dart';
 import 'package:flutter_starter_kit/features/auth/data/auth_repository.dart';
+import 'package:flutter_starter_kit/features/auth/data/pending_link_outcome.dart';
 import 'package:flutter_starter_kit/features/auth/domain/user.dart';
 import 'package:flutter_starter_kit/features/auth/presentation/_widgets/account_linking_sheet.dart';
 import 'package:flutter_starter_kit/features/auth/presentation/_widgets/branded_social_button.dart';
@@ -201,7 +202,9 @@ Future<void> tapVisible(WidgetTester tester, Finder finder) async {
   await tester.pumpAndSettle();
 }
 
-/// 재인증이 필요한 계정 충돌을 내는 repository 를 만든다.
+/// 계정 충돌(경로 A) 뒤 시트 버튼이 로그인 단계에서 실패하는 repository 를
+/// 만든다 — 실패 종류는 예전 재인증 갈래의 [ReauthenticationRequiredException]
+/// 을 그대로 둔다(이제 시트는 이 종류도 로그인 실패 문구로 다룬다).
 AuthRepository _createReauthConflictRepository() {
   registerFallbackValue(AccountProvider.google);
   final AuthRepository repository = createCancellingAuthRepository(
@@ -221,13 +224,16 @@ AuthRepository _createReauthConflictRepository() {
       pendingCredential: any(named: 'pendingCredential'),
     ),
   ).thenAnswer(
-    (_) async =>
-        const Result<User>.failure(ReauthenticationRequiredException()),
+    // 경로 A 실패는 로그인 단계 실패다 — 시트는 남고 화면 이동은 없다
+    // (debug fb-limited-sheet-user-mismatch).
+    (_) async => const Result<PendingLinkOutcome>.failure(
+      ReauthenticationRequiredException(),
+    ),
   );
   return repository;
 }
 
-/// Google 을 눌러 충돌을 낸 뒤 계정 연결 시트의 재인증 갈래 버튼을 누른다.
+/// Google 을 눌러 충돌을 낸 뒤 계정 연결 시트의 경로 A 버튼을 누른다.
 Future<void> _tapReauthLinkButton(WidgetTester tester) async {
   await tester.tap(findSocialButton(kProviderIdGoogle));
   await tester.pumpAndSettle();
@@ -899,9 +905,12 @@ void main() {
     });
   });
 
-  group('계정 연결 재인증 경로 이벤트', () {
-    testWidgets('T-34-SCREEN-16: push 로 연 화면 위 계정 연결 시트의 재인증 필요 경로는 '
-        '화면 열림과 화면 닫힘을 잇달아 한 번씩 보낸다', (tester) async {
+  group('계정 연결 시트 경로 A 로그인 실패 이벤트', () {
+    // debug fb-limited-sheet-user-mismatch — 경로 A 는 기존 provider 로그인
+    // 뒤 연결하므로 실패는 로그인 단계 실패뿐이고, 경로 B 처럼 시트가 남는다.
+    // 예전의 「재인증 필요 → /login 이동」 갈래(화면 열림 · 닫힘)는 없어졌다.
+    testWidgets('T-34-SCREEN-16: push 로 연 화면 위 계정 연결 시트 경로 A 의 로그인 '
+        '실패는 시트가 남아 열림 · 닫힘을 더 보내지 않는다', (tester) async {
       final recorder = LoginEventRecorder();
       await pumpScreenEventsHarness(
         tester,
@@ -911,21 +920,19 @@ void main() {
       await pushLoginFromTrigger(tester);
       await _tapReauthLinkButton(tester);
 
-      final List<AppLoginEvent> events = recorder.events;
-      expect(events.length, 5);
-      expect(events.sublist(0, 3), const <AppLoginEvent>[
-        _screenOpened,
-        _googlePressed,
-        _googleAccountExists,
-      ]);
+      expect(find.byType(AccountLinkingSheet), findsOneWidget);
       expect(
-        events.sublist(3),
-        unorderedEquals(const <AppLoginEvent>[_screenOpened, _screenClosed]),
+        recorder.events,
+        equals(const <AppLoginEvent>[
+          _screenOpened,
+          _googlePressed,
+          _googleAccountExists,
+        ]),
       );
     });
 
-    testWidgets('T-34-SCREEN-18: go 로 연 화면 위 계정 연결 시트의 재인증 필요 경로는 '
-        '화면이 그대로라 열림 · 닫힘을 더 보내지 않는다', (tester) async {
+    testWidgets('T-34-SCREEN-18: go 로 연 화면 위 계정 연결 시트 경로 A 의 로그인 '
+        '실패는 화면이 그대로라 열림 · 닫힘을 더 보내지 않는다', (tester) async {
       final recorder = LoginEventRecorder();
       final GoRouter router = await pumpScreenEventsHarness(
         tester,

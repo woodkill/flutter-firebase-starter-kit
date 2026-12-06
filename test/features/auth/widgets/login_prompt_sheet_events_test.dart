@@ -18,6 +18,7 @@ import 'package:flutter_starter_kit/core/providers/firebase_providers.dart';
 import 'package:flutter_starter_kit/core/router/app_routes.dart';
 import 'package:flutter_starter_kit/core/theme/app_theme.dart';
 import 'package:flutter_starter_kit/features/auth/data/auth_repository.dart';
+import 'package:flutter_starter_kit/features/auth/data/pending_link_outcome.dart';
 import 'package:flutter_starter_kit/features/auth/domain/user.dart';
 import 'package:flutter_starter_kit/features/auth/presentation/_widgets/account_linking_sheet.dart';
 import 'package:flutter_starter_kit/features/auth/presentation/_widgets/auth_required.dart';
@@ -512,7 +513,10 @@ void main() {
           existingProvider: any(named: 'existingProvider'),
           pendingCredential: any(named: 'pendingCredential'),
         ),
-      ).thenAnswer((_) async => createSignInSuccess());
+      ).thenAnswer(
+        (_) async =>
+            const Result<PendingLinkOutcome>.success(PendingLinkOutcome.linked),
+      );
 
       await pumpSheetEventsHarness(
         tester,
@@ -987,8 +991,11 @@ void main() {
       );
     });
 
-    testWidgets('T-34-SHEET-24: 계정 연결 시트의 재인증 필요 경로는 화면 열림과 시트 '
-        '닫힘을 잇달아 한 번씩 보낸다', (tester) async {
+    testWidgets('T-34-SHEET-24: 계정 연결 시트 경로 A 의 로그인 실패는 시트가 남아 '
+        '화면 열림 · 시트 닫힘을 보내지 않는다', (tester) async {
+      // debug fb-limited-sheet-user-mismatch — 경로 A 는 기존 provider 로그인
+      // 뒤 연결하므로 실패는 로그인 단계 실패뿐이고, 경로 B 처럼 시트를 남긴다.
+      // 예전의 「재인증 필요 → /login 이동」 갈래는 없어졌다.
       registerFallbackValue(AccountProvider.google);
       final recorder = LoginEventRecorder();
       final repository = createCancellingAuthRepository();
@@ -1006,8 +1013,9 @@ void main() {
           pendingCredential: any(named: 'pendingCredential'),
         ),
       ).thenAnswer(
-        (_) async =>
-            const Result<User>.failure(ReauthenticationRequiredException()),
+        (_) async => const Result<PendingLinkOutcome>.failure(
+          ReauthenticationRequiredException(),
+        ),
       );
 
       await pumpSheetEventsHarness(
@@ -1028,23 +1036,13 @@ void main() {
       await tester.tap(linkButton);
       await tester.pumpAndSettle();
 
-      const screenOpened = AppLoginEvent(
-        kind: AppLoginEventKind.opened,
-        surface: AppLoginSurface.loginScreen,
-      );
-      final List<AppLoginEvent> events = recorder.events;
-      expect(events.length, 5);
-      expect(events.sublist(0, 3), const <AppLoginEvent>[
+      expect(find.byType(AccountLinkingSheet), findsOneWidget);
+      expect(find.byType(LoginScreen), findsNothing);
+      expect(recorder.events, const <AppLoginEvent>[
         _sheetOpened,
         _googlePressed,
         _googleAccountExists,
       ]);
-      expect(
-        events.sublist(3),
-        unorderedEquals(const <AppLoginEvent>[screenOpened, _sheetClosed]),
-      );
-      expect(events.where((e) => e == _sheetClosed).length, 1);
-      expect(events.where((e) => e == screenOpened).length, 1);
     });
   });
 }

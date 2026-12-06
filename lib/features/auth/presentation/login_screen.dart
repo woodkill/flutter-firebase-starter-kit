@@ -214,10 +214,11 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
   /// 직접 담당하므로 (context.go) 본 메서드는 추가 navigation 미수행.
   ///
   /// **2단계 플로우 (16-19):** native + pendingCredential 보존 충돌은 시트가
-  /// [AuthRepository.linkPendingNativeCredential] 로 link 하고, 그 외(서버
-  /// already-exists / Custom Token) 는
-  /// [AuthRepository.signInWithExistingProvider] 로 **기존 provider 에
-  /// 로그인**한 뒤 설정 > 내 계정 > 계정 연결로 안내한다. naver 는 로그인 대상으로 완전
+  /// [AuthRepository.linkPendingNativeCredential] 로 기존 provider 에
+  /// 로그인한 뒤 그 자격증명을 1회 연결하고(debug
+  /// fb-limited-sheet-user-mismatch), 그 외(서버 already-exists / Custom
+  /// Token) 는 [AuthRepository.signInWithExistingProvider] 로 **기존 provider
+  /// 에 로그인**한 뒤 설정 > 내 계정 > 계정 연결로 안내한다. naver 는 로그인 대상으로 완전
   /// 지원되고 연결 대상으로도 Phase 16.9 부터 지원된다(계정 정보 화면 Surface D
   /// `linkNaverProviderArm`) — 본 screen 은 sheet 노출만 담당한다.
   void _showAccountLinkingSheet(AccountExistsWithDifferentCredential err) {
@@ -340,7 +341,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
           // Phase 16 16-08 native arm + 16-19 2단계 reactive 플로우 —
           // existingProvider 식별 시 (native + Custom Token 모두)
           // AccountLinkingSheet 노출. native + pendingCredential 보존은
-          // sheet 가 linkPendingNativeCredential, 그 외는
+          // sheet 가 linkPendingNativeCredential(로그인 → 1회 연결), 그 외는
           // signInWithExistingProvider 로 **기존 provider 에 로그인** (step
           // 1) 후 설정 > 내 계정 > 계정 연결 안내 (step 2). naver 도 로그인 대상으로
           // 정상 수행된다.
