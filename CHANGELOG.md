@@ -14,6 +14,8 @@
 
 ## [Unreleased]
 
+## [1.0.0-rc.19] - 2026-12-06
+
 ### Changed
 
 - 설정 위저드 「로그인 수단 (이메일 · 익명)」 단계가 로그인 설정이 아직 없는 프로젝트를 초기화하기 전에, 이 초기화에서 Firebase 가 프로젝트를 Identity Platform 으로 업그레이드하고 익명 계정 자동 정리를 켠다는 것을 계획 줄에 알리고 값 표(프로젝트 ID · 인증 등급 · 익명 계정 자동 정리와 요금 체계 경고)를 보여 `y` 를 받은 뒤에만 초기화한다 — `N` 이면 프로젝트를 바꾸지 않고 멈춘다. 점검표의 이 단계 ✓ 줄 끝에 인증 등급(`Identity Platform` 또는 `Firebase Authentication(업그레이드 안 됨)`)이 보이고, Identity Platform 이면 익명 자동 정리 켜짐 · 꺼짐도 함께 보인다. `docs/guide.md` 「익명 계정 정리」 가 위저드 초기화의 업그레이드 · 자동 정리와 지금 상태를 확인하는 법을 적고, `docs/setup.md` 「위저드가 하는 일」 이 초기화 전 값 표를 적는다. 바뀐 파일은 `tool/setup/steps/sign_in_step.dart` · `docs/setup.md` · `docs/guide.md` · `test/tool/setup/` 의 위저드 시험 파일이고, 그 파일들을 고치지 않았다면 merge 로 끝난다.
@@ -342,7 +344,8 @@
 - 앱 ID 변경 도구(`bin/rename.dart`)가 Android 앱 ID · iOS 번들 ID · 앱 이름 · Firebase 프로젝트 ID 접두어를 새 값으로 바꾼다(미리 보기가 기본).
 - 정적 분석: woody_lints · riverpod_lint 규칙으로 코드를 검사한다.
 
-[Unreleased]: https://github.com/woodkill/flutter-firebase-starter-kit/compare/v1.0.0-rc.18...HEAD
+[Unreleased]: https://github.com/woodkill/flutter-firebase-starter-kit/compare/v1.0.0-rc.19...HEAD
+[1.0.0-rc.19]: https://github.com/woodkill/flutter-firebase-starter-kit/releases/tag/v1.0.0-rc.19
 [1.0.0-rc.18]: https://github.com/woodkill/flutter-firebase-starter-kit/releases/tag/v1.0.0-rc.18
 [1.0.0-rc.17]: https://github.com/woodkill/flutter-firebase-starter-kit/releases/tag/v1.0.0-rc.17
 [1.0.0-rc.16]: https://github.com/woodkill/flutter-firebase-starter-kit/releases/tag/v1.0.0-rc.16
