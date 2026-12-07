@@ -671,8 +671,10 @@ export async function resolveIdentity(
     issueCustomToken?: (uid: string) => Promise<string>;
   },
 ): Promise<IdentityResolution> {
-  const {provider, providerUserId, callerUid, callerIsAnonymous, userInfo} =
-    args;
+  const {provider, providerUserId, callerIsAnonymous, userInfo} = args;
+  // 익명 호출 = 미인증 호출 — 새 가입은 사전 createUser uid · 재로그인은 매핑 uid.
+  // `callerIsAnonymous` 인자는 남긴다 — 미지정은 정식으로 다룬다(fail-closed).
+  const callerUid = callerIsAnonymous === true ? undefined : args.callerUid;
   // GAP 4 — 쓰기 전 발급. 콜백이 없으면 undefined (기존 동작).
   const issueTokenBeforeWrite = async (
     uid: string,
@@ -1078,8 +1080,9 @@ export async function resolveIdentity(
       return callerIdentityMismatchResult(provider, false);
     }
 
-    // 신규 등록 — uid 결정 우선순위: callerUid → preCreatedUid.
-    const newUid = callerUid ?? preCreatedUid;
+    // 신규 등록 uid 는 사전 createUser uid 하나다 — 익명 caller 는 위 판정으로
+    // callerUid 가 없고, 정식 caller 는 guardsCaller 가 먼저 반환한다.
+    const newUid = preCreatedUid;
     if (!newUid) {
       // 본 분기는 Pitfall 4 회피 단계가 빠진 경우만 도달 — 방어 throw.
       throw new Error(

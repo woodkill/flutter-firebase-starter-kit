@@ -3816,3 +3816,67 @@ describe("resolveIdentity GAP 4 — 토큰 발급은 쓰기보다 먼저 (debug 
     expect(plain.tx.set).toHaveBeenCalledTimes(2);
   });
 });
+
+// Phase 36.1 (D-01 · D-02) — 익명 호출은 미인증 호출과 같다. 새 가입은 사전
+// createUser uid 로 계정을 만들고, 익명 uid 는 지우지도 고치지도 않는다.
+describe("resolveIdentity — 익명 호출 = 미인증 호출 (T-36.1 sentinel)", () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    mockCreateUser.mockReset();
+    mockDeleteUser.mockReset();
+    mockUpdateUser.mockReset();
+    mockUpdateUser.mockResolvedValue(undefined);
+    mockGetUserByEmail.mockReset();
+    mockGetUserByEmail.mockRejectedValue(
+      Object.assign(new Error("not found"), {code: "auth/user-not-found"}),
+    );
+    mockGetUser.mockReset();
+    mockGetUser.mockResolvedValue({emailVerified: true, providerData: []});
+  });
+
+  /**
+   * db.collection("users").doc(...) 에 넘긴 id 목록을 돌려준다.
+   * @param {unknown} db makeDb 가 만든 mock db.
+   * @return {unknown[]} users 문서 id 목록(호출 순서).
+   */
+  function usersDocIds(db: unknown): unknown[] {
+    const col = (db as {collection: jest.Mock}).collection;
+    const ids: unknown[] = [];
+    col.mock.calls.forEach((c: unknown[], i: number) => {
+      if (c[0] !== "users") return;
+      const ref = col.mock.results[i].value as {doc: jest.Mock};
+      ref.doc.mock.calls.forEach((d: unknown[]) => ids.push(d[0]));
+    });
+    return ids;
+  }
+
+  // eslint-disable-next-line max-len
+  it("T-36.1-S1: 익명 + 미등록 → 사전 createUser uid 로 등록 · 익명 uid 미사용", async () => {
+    mockCreateUser.mockResolvedValueOnce({uid: "new-uid-pre"});
+    const {db, tx, userRef} = makeDb({preExists: false, txExists: false});
+    const res = await resolveIdentity(db, {
+      provider: "kakao",
+      providerUserId: "k-s1",
+      callerUid: "anon-s1",
+      callerIsAnonymous: true,
+      userInfo: {email: "s1@example.com", emailVerified: true},
+    });
+    expect(res).toMatchObject({
+      uid: "new-uid-pre",
+      isNewUser: true,
+      conflictKind: null,
+    });
+    expect(mockCreateUser).toHaveBeenCalledTimes(1);
+    expect(mockDeleteUser).not.toHaveBeenCalled();
+    expect(mockUpdateUser).not.toHaveBeenCalled();
+    expect(mockGetUserByEmail).not.toHaveBeenCalled();
+    const userSetCall = tx.set.mock.calls.find((c) => c[0] === userRef);
+    expect(userSetCall?.[1]).toMatchObject({
+      signUpProviderId: "kakao",
+      providerLinkedAt: {kakao: expect.anything()},
+      email: "s1@example.com",
+      emailVerified: true,
+    });
+    expect(usersDocIds(db)).toEqual(["new-uid-pre"]);
+  });
+});

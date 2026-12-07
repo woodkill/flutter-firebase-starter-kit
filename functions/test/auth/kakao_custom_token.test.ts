@@ -135,6 +135,9 @@ const mockIdxWhereGet = jest.fn().mockResolvedValue({docs: []});
 // 의 users/{uid}.set 호출 mock. transaction 외부의 직접 set merge — endpoint
 // 본체 마지막 단계 (createCustomToken 성공 후).
 const mockUserDocSet = jest.fn().mockResolvedValue(undefined);
+// Phase 36.1 (D-01 · D-02) — collection(name).doc(id) 호출 기록. 등록 tx ·
+// 약관 기록이 어느 uid 문서에 썼는지(새 uid · 익명 uid) 단언하는 데 쓴다.
+const mockDocIds: Array<[string, string | undefined]> = [];
 jest.mock("firebase-admin/firestore", () => {
   const idxRef = {
     get: (...args: unknown[]) => mockIdxGet(...args),
@@ -148,7 +151,10 @@ jest.mock("firebase-admin/firestore", () => {
     Firestore: class MockFirestore {},
     getFirestore: jest.fn(() => ({
       collection: (name: string) => ({
-        doc: () => (name === "identity_index" ? idxRef : userRef),
+        doc: (id?: string) => {
+          mockDocIds.push([name, id]);
+          return name === "identity_index" ? idxRef : userRef;
+        },
         where: (...args: unknown[]) => {
           mockIdxWhere(...args);
           return {get: (...a: unknown[]) => mockIdxWhereGet(...a)};
@@ -300,6 +306,7 @@ describe("kakaoCustomToken onCall", () => {
     mockIdxWhere.mockReset();
     mockIdxWhereGet.mockReset();
     mockIdxWhereGet.mockResolvedValue({docs: []});
+    mockDocIds.length = 0;
   });
 
   it("성공: ID Token 검증 + Identity Index 신규 등록 + Custom Token 발급", async () => {
@@ -374,23 +381,55 @@ describe("kakaoCustomToken onCall", () => {
     expect(mockCreateUser).toHaveBeenCalledTimes(1);
   });
 
-  it("익명 호출자 + 미등록 → seed UID = request.auth.uid", async () => {
-    mockVerifyKakaoIdToken.mockResolvedValue({sub: "kakao-anon", nonce: "n"});
-    mockIdxGet.mockResolvedValue({exists: false});
-    mockTxGet.mockResolvedValue({exists: false});
+  it(
+    // eslint-disable-next-line max-len
+    "T-36.1-CT-KAKAO-01: 익명 호출자 + 미등록 → 사전 createUser uid 로 새 계정 · 등록 · 약관 기록이 새 uid 문서 (익명 uid 미사용)",
+    async () => {
+      mockVerifyKakaoIdToken.mockResolvedValue({
+        sub: "kakao-anon",
+        nonce: "n",
+      });
+      mockIdxGet.mockResolvedValue({exists: false});
+      mockTxGet.mockResolvedValue({exists: false});
+      mockUserDocSet.mockClear();
 
-    const wrapped = testEnv.wrap(myFunctions.kakaoCustomToken);
-    const result = (await wrapped({
-      auth: anonymousCallerAuth("anon-seed-uid"),
-      app: {appId: "test"},
-      data: {idToken: "FAKE", nonce: "n"},
-    } as never)) as {customToken: string; uid: string; isNewUser: boolean};
+      const snapshot = {
+        version: 1,
+        service: true,
+        privacy: true,
+        marketing: false,
+        acceptedAt: "2026-05-29T12:00:00.000Z",
+      };
 
-    expect(result.uid).toBe("anon-seed-uid");
-    expect(result.isNewUser).toBe(true);
-    // callerUid 가 있으면 createUser 미호출.
-    expect(mockCreateUser).not.toHaveBeenCalled();
-  });
+      const wrapped = testEnv.wrap(myFunctions.kakaoCustomToken);
+      const result = (await wrapped({
+        auth: anonymousCallerAuth("anon-seed-uid"),
+        app: {appId: "test"},
+        data: {
+          idToken: "FAKE",
+          nonce: "n",
+          termsAcceptanceSnapshot: snapshot,
+        },
+      } as never)) as {customToken: string; uid: string; isNewUser: boolean};
+
+      // D-02 — 익명 호출은 미인증 호출과 같다: 사전 createUser uid 로 가입.
+      expect(result.uid).toBe("new-uid-pre");
+      expect(result.isNewUser).toBe(true);
+      expect(mockCreateUser).toHaveBeenCalledTimes(1);
+      expect(mockCreateCustomToken.mock.calls[0][0]).toBe("new-uid-pre");
+      // D-01 — 둘러보기 익명 계정은 지우지도 고치지도 않는다.
+      expect(mockDeleteUser).not.toHaveBeenCalled();
+      expect(mockUpdateUser).not.toHaveBeenCalled();
+      // 약관 기록 1회 — 등록 tx · 약관 기록 모두 새 uid 문서다.
+      expect(mockUserDocSet).toHaveBeenCalledTimes(1);
+      const userDocIds = mockDocIds
+        .filter(([name]) => name === "users")
+        .map(([, id]) => id);
+      expect(userDocIds.length).toBeGreaterThanOrEqual(1);
+      expect(userDocIds.every((id) => id === "new-uid-pre")).toBe(true);
+      expect(userDocIds).not.toContain("anon-seed-uid");
+    },
+  );
 
   it(
     // eslint-disable-next-line max-len
@@ -1364,9 +1403,16 @@ describe("kakaoCustomToken onCall", () => {
         },
       } as never)) as {customToken: string; uid: string; isNewUser: boolean};
 
-      expect(result.uid).toBe("anon-C2");
+      // Phase 36.1 D-02 — 익명 호출자도 사전 createUser uid 로 가입한다.
+      expect(result.uid).toBe("new-uid-pre");
       // 핵심 — users/{uid}.set 1회 호출 (Custom Token issue 이후).
       expect(mockUserDocSet).toHaveBeenCalledTimes(1);
+      // 등록 tx · 약관 기록 모두 새 uid 문서다 (익명 uid 문서 0).
+      const userDocIds = mockDocIds
+        .filter(([name]) => name === "users")
+        .map(([, id]) => id);
+      expect(userDocIds.length).toBeGreaterThanOrEqual(1);
+      expect(userDocIds.every((id) => id === "new-uid-pre")).toBe(true);
       const [payload, options] = mockUserDocSet.mock.calls[0] as [
         {termsAccepted: Record<string, unknown>},
         {merge: boolean},
