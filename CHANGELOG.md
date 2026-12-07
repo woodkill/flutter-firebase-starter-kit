@@ -14,6 +14,8 @@
 
 ## [Unreleased]
 
+## [1.0.0-rc.20] - 2026-12-07
+
 ### 사용자 조치
 
 - 저장소에 같은 이름의 백업 규칙 파일(`android/app/src/main/res/xml/backup_rules.xml` · `android/app/src/main/res/xml/data_extraction_rules.xml`)이 있으면 merge 가 두 파일에 `CONFLICT (add/add)` 를 출력한다 — `docs/guide.md` 「사용자 소유 표면」 45행의 「충돌 시 조치」 로 풀고 `git commit --no-edit` 로 merge 를 마친다.
@@ -358,7 +360,8 @@
 - 앱 ID 변경 도구(`bin/rename.dart`)가 Android 앱 ID · iOS 번들 ID · 앱 이름 · Firebase 프로젝트 ID 접두어를 새 값으로 바꾼다(미리 보기가 기본).
 - 정적 분석: woody_lints · riverpod_lint 규칙으로 코드를 검사한다.
 
-[Unreleased]: https://github.com/woodkill/flutter-firebase-starter-kit/compare/v1.0.0-rc.19...HEAD
+[Unreleased]: https://github.com/woodkill/flutter-firebase-starter-kit/compare/v1.0.0-rc.20...HEAD
+[1.0.0-rc.20]: https://github.com/woodkill/flutter-firebase-starter-kit/releases/tag/v1.0.0-rc.20
 [1.0.0-rc.19]: https://github.com/woodkill/flutter-firebase-starter-kit/releases/tag/v1.0.0-rc.19
 [1.0.0-rc.18]: https://github.com/woodkill/flutter-firebase-starter-kit/releases/tag/v1.0.0-rc.18
 [1.0.0-rc.17]: https://github.com/woodkill/flutter-firebase-starter-kit/releases/tag/v1.0.0-rc.17
