@@ -531,7 +531,7 @@ describe("naverCustomToken onCall (T-13-NAVER-CT)", () => {
       mockIdxGet.mockResolvedValue({exists: false});
       mockCreateUser.mockRejectedValueOnce(
         Object.assign(new Error("email exists"), {
-          code: "auth/email-already-in-use",
+          code: "auth/email-already-exists",
         }),
       );
 

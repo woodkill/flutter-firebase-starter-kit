@@ -620,7 +620,7 @@ describe("kakaoCustomToken onCall", () => {
   // 가능). helper 의 unexpected throw 는 internal 매핑.
   it(
     // eslint-disable-next-line max-len
-    "R3: email collision (createUser auth/email-already-in-use) → already-exists HttpsError + logger.warn",
+    "R3: email collision (createUser auth/email-already-exists) → already-exists HttpsError + logger.warn",
     async () => {
       mockVerifyKakaoIdToken.mockResolvedValue({
         sub: "kakao-collision",
@@ -633,7 +633,7 @@ describe("kakaoCustomToken onCall", () => {
       mockIdxGet.mockResolvedValue({exists: false});
       mockCreateUser.mockRejectedValueOnce(
         Object.assign(new Error("email exists"), {
-          code: "auth/email-already-in-use",
+          code: "auth/email-already-exists",
         }),
       );
 

@@ -213,7 +213,7 @@ async function mirrorRefreshedEmail(
  *
  * - `null` — 정상 path (충돌 없음).
  * - `'email_in_use'` — Two detect paths: (1) [기존, !callerUid 분기]
- *   `createUser` 가 `auth/email-already-in-use` rejection (Kakao biz / Naver
+ *   `createUser` 가 `auth/email-already-exists` rejection (Kakao biz / Naver
  *   email consent). (2) [Phase 9.2 Gap B — HUMAN-UAT 2026-05-11] callerUid
  *   분기 + userInfo.email 제공 + `getUserByEmail` 결과 providerData[] 가
  *   conflictingProviders 포함. caller (naverCustomToken/kakaoCustomToken)
@@ -710,7 +710,7 @@ export async function resolveIdentity(
   // 에 저장. starter kit 의 dev 단계 (일반 앱) 는 카카오 동의항목에 이메일
   // 비활성이라 undefined → email 미저장. 비즈 앱 전환 후 ID Token 에 email
   // claim 포함 시 자동으로 user.email 에 저장됨. 동일 이메일로 기존 user
-  // 존재 시 createUser 가 `auth/email-already-in-use` throw — account
+  // 존재 시 createUser 가 `auth/email-already-exists` throw — account
   // linking 정책은 별도 phase (백로그).
   // R10: email + displayName + photoURL 을 createUser 시점에 set —
   // !callerUid path 의 신규 user record 가 nickname/이메일/프로필 사진 모두
@@ -938,7 +938,7 @@ export async function resolveIdentity(
       // R3 (Phase 12.1-06 / BL-04, D-32) — email collision detect.
       // Kakao 비즈 앱 + email 필수 동의 시 ID Token 의 email claim 이
       // 기존 Firebase Auth user.email 과 일치하면 createUser 가
-      // `auth/email-already-in-use` throw. helper 는 conflictKind 로 *detect*
+      // `auth/email-already-exists` throw. helper 는 conflictKind 로 *detect*
       // 만 하고 caller 가 안전한 already-exists HttpsError 로 변환
       // (email enumeration 차단 + 사용자 recovery 가능).
       //
@@ -947,10 +947,15 @@ export async function resolveIdentity(
       // HTTP 응답 layer 책임.
       // WR-07: fingerprintError 로 as-assertion 일원화. helper 가 'auth/...' /
       // err.name / non-Error throw 까지 안전 추출.
-      if (fingerprintError(err) === "auth/email-already-in-use") {
-        // Phase 16 D-09 (Plan 16-03) — !callerUid + createUser email-already-
-        // in-use path 의 existingProvider 추론. helper 는 caller email 만
-        // 알고 있으므로 추가 getUserByEmail lookup 으로 providerData inspect.
+      // Admin SDK 의 중복 이메일 code 는 auth/email-already-exists 다
+      // (firebase-admin `lib/utils/error.js` EMAIL_ALREADY_EXISTS · 공식
+      // 「Admin Authentication API Errors」) — 클라이언트 SDK 의 code 이름과
+      // 다르다.
+      if (fingerprintError(err) === "auth/email-already-exists") {
+        // Phase 16 D-09 (Plan 16-03) — !callerUid + createUser
+        // auth/email-already-exists path 의 existingProvider 추론. helper 는
+        // caller email 만 알고 있으므로 추가 getUserByEmail lookup 으로
+        // providerData inspect.
         // lookup 실패 시 'unknown' fallback (best-effort, caller-path 와
         // 정책 일관). PII 정책 보존 — existingProvider slug 만 노출.
         let existingProvider: ProviderId | "unknown" = "unknown";

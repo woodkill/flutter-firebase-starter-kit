@@ -620,7 +620,7 @@ describe("lineCustomToken onCall — Task 2 (Test 10-14)", () => {
 
   // Test 10: conflictKind=email_in_use → already-exists HttpsError.
   // helper level conflictKind injection — !callerUid 분기의 createUser
-  // auth/email-already-in-use rejection 으로 trigger 시뮬레이션.
+  // auth/email-already-exists rejection 으로 trigger 시뮬레이션.
   // eslint-disable-next-line max-len
   it("Test 10: conflictKind=email_in_use → already-exists HttpsError", async () => {
     mockVerifyLineIdToken.mockResolvedValue({
@@ -630,7 +630,7 @@ describe("lineCustomToken onCall — Task 2 (Test 10-14)", () => {
     mockIdxGet.mockResolvedValue({exists: false});
     mockCreateUser.mockRejectedValueOnce(
       Object.assign(new Error("email exists"), {
-        code: "auth/email-already-in-use",
+        code: "auth/email-already-exists",
       }),
     );
 
@@ -1216,7 +1216,7 @@ describe("lineCustomToken — quick 260928-luw LINE email (D-1 · D-2)", () => {
 
   it(
     // eslint-disable-next-line max-len
-    "LUW-5: 미인증 caller + email 있음 + createUser email-already-in-use → existingProvider 'google' 추론",
+    "LUW-5: 미인증 caller + email 있음 + createUser email-already-exists → existingProvider 'google' 추론",
     async () => {
       const existingUid = "PII_LINE_LUW5_EXISTING_UID";
       const platformUid = "PII_LINE_LUW5_google_platform_uid";
@@ -1228,7 +1228,7 @@ describe("lineCustomToken — quick 260928-luw LINE email (D-1 · D-2)", () => {
       mockIdxGet.mockResolvedValue({exists: false});
       mockCreateUser.mockRejectedValueOnce(
         Object.assign(new Error("email exists"), {
-          code: "auth/email-already-in-use",
+          code: "auth/email-already-exists",
         }),
       );
       mockGetUserByEmail.mockReset();

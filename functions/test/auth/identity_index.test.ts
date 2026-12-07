@@ -556,10 +556,10 @@ describe("resolveIdentity (Phase 12 lookup-first)", () => {
     "R3: createUser email collision detect → conflictKind 'email_in_use' (caller throw)",
     async () => {
       // 비-tx read 시점에 idx 미존재 + 미인증 → createUser 호출.
-      // createUser 가 'auth/email-already-in-use' throw → helper 가 detect.
+      // createUser 가 'auth/email-already-exists' throw → helper 가 detect.
       mockCreateUser.mockRejectedValueOnce(
         Object.assign(new Error("email exists"), {
-          code: "auth/email-already-in-use",
+          code: "auth/email-already-exists",
         }),
       );
       const {db} = makeDb({preExists: false, txExists: false});
@@ -605,9 +605,9 @@ describe("resolveIdentity (Phase 12 lookup-first)", () => {
   );
 
   it(
-    "R3: createUser 가 email-already-in-use 외 에러 throw 시 그대로 rethrow",
+    "R3: createUser 가 email-already-exists 외 에러 throw 시 그대로 rethrow",
     async () => {
-      // helper 는 'auth/email-already-in-use' 만 detect — 다른 에러는 caller
+      // helper 는 'auth/email-already-exists' 만 detect — 다른 에러는 caller
       // 가 catch 하여 internal 매핑.
       mockCreateUser.mockRejectedValueOnce(
         Object.assign(new Error("internal"), {code: "auth/internal-error"}),
@@ -2384,13 +2384,13 @@ describe("resolveIdentity Phase 16 Plan 16-17 — Custom Token existingProvider 
 
   it(
     // eslint-disable-next-line max-len
-    "T-16-17-07 (미인증 caller): createUser email-already-in-use + 역조회 kakao → existingProvider='kakao'",
+    "T-16-17-07 (미인증 caller): createUser email-already-exists + 역조회 kakao → existingProvider='kakao'",
     async () => {
       // !callerUid path — 충돌 자체는 기존에도 감지됐으나 라벨이 'unknown'
       // 으로 떨어지던 경로. 역조회 fallback 으로 정확한 slug 산출.
       mockCreateUser.mockRejectedValueOnce(
         Object.assign(new Error("email exists"), {
-          code: "auth/email-already-in-use",
+          code: "auth/email-already-exists",
         }),
       );
       mockGetUserByEmail.mockResolvedValueOnce({
@@ -3878,5 +3878,80 @@ describe("resolveIdentity — 익명 호출 = 미인증 호출 (T-36.1 sentinel)
       emailVerified: true,
     });
     expect(usersDocIds(db)).toEqual(["new-uid-pre"]);
+  });
+
+  // D-13 · D-03 다섯째 행 — 익명 첫 가입 이메일 충돌은 미인증 호출과 같게
+  // 사전 createUser 의 Admin 오류 code 로 잡아 email_in_use 로 끝난다.
+  // eslint-disable-next-line max-len
+  it("T-36.1-S4: 익명 + 미등록 + 이메일 native 소유 → createUser email-already-exists → email_in_use google", async () => {
+    mockCreateUser.mockRejectedValueOnce(
+      Object.assign(new Error("x"), {code: "auth/email-already-exists"}),
+    );
+    mockGetUserByEmail.mockResolvedValue({
+      uid: "G",
+      providerData: [{providerId: "google.com"}],
+    });
+    const {db, tx} = makeDb({preExists: false, txExists: false});
+    const res = await resolveIdentity(db, {
+      provider: "kakao",
+      providerUserId: "k-s4",
+      callerUid: "anon-s4",
+      callerIsAnonymous: true,
+      userInfo: {email: "dup@example.com", emailVerified: true},
+    });
+    expect(res).toMatchObject({
+      conflictKind: "email_in_use",
+      existingProvider: "google",
+    });
+    expect(mockCreateUser).toHaveBeenCalledTimes(1);
+    expect(tx.set).not.toHaveBeenCalled();
+  });
+
+  // eslint-disable-next-line max-len
+  it("T-36.1-S5: 익명 + 미등록 + 이메일 소유 계정 수단 미식별 → email_in_use unknown (지금 익명은 통과)", async () => {
+    mockCreateUser.mockRejectedValueOnce(
+      Object.assign(new Error("x"), {code: "auth/email-already-exists"}),
+    );
+    mockGetUserByEmail.mockResolvedValue({uid: "Z", providerData: []});
+    const {db} = makeDb({
+      preExists: false,
+      txExists: false,
+      reverseDocs: [],
+    });
+    const res = await resolveIdentity(db, {
+      provider: "line",
+      providerUserId: "l-s5",
+      callerUid: "anon-s5",
+      callerIsAnonymous: true,
+      userInfo: {email: "dup@example.com", emailVerified: true},
+    });
+    expect(res).toMatchObject({
+      conflictKind: "email_in_use",
+      existingProvider: "unknown",
+    });
+  });
+
+  // eslint-disable-next-line max-len
+  it("T-36.1-S6: 익명 + 미등록 + 이메일 소유 CT 계정 → email_in_use 그 slug", async () => {
+    mockCreateUser.mockRejectedValueOnce(
+      Object.assign(new Error("x"), {code: "auth/email-already-exists"}),
+    );
+    mockGetUserByEmail.mockResolvedValue({uid: "CT", providerData: []});
+    const {db} = makeDb({
+      preExists: false,
+      txExists: false,
+      reverseDocs: [{provider: "naver", providerUserId: "other"}],
+    });
+    const res = await resolveIdentity(db, {
+      provider: "kakao",
+      providerUserId: "k-s6",
+      callerUid: "anon-s6",
+      callerIsAnonymous: true,
+      userInfo: {email: "dup@example.com", emailVerified: true},
+    });
+    expect(res).toMatchObject({
+      conflictKind: "email_in_use",
+      existingProvider: "naver",
+    });
   });
 });
