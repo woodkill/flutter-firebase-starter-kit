@@ -4,6 +4,7 @@ import 'dart:io';
 import '../build_inputs.dart';
 import '../command_runner.dart';
 import '../flavor.dart';
+import '../providers/apple_key_input.dart';
 import '../providers/provider_catalog.dart';
 import '../rebuild_markers.dart';
 import '../rest_client.dart';
@@ -24,10 +25,11 @@ import 'billing_step.dart';
 /// 표시 이름은 화면 · 기록에 쓰지 않고 개수만 보인다.
 ///
 /// 실행은 패키지 받기 → 코드 생성 → 실행 대상 고르기(iOS · Android 만 · 기본값은
-/// iOS 시뮬레이터) → 할 일 안내 → 대화형 `flutter run` 이다. 사용자가 없으면 가입 ·
-/// 이메일 인증 안내를, 다시 빌드면 새 빌드에서 확인할 것을 안내한다. 대상이 없으면
-/// `xcrun simctl` 로 iPhone 시뮬레이터 하나를 켜고 Xcode 의 시뮬레이터 화면 앱을
-/// 연 뒤 다시 찾는다. 실행이 끝나 돌아오면 위저드가 다시 검사한다.
+/// iOS 시뮬레이터) → iOS 실기기면 Team ID 정하기([resolveTeamId]) → 할 일 안내 →
+/// 대화형 `flutter run` 이다. 사용자가 없으면 가입 · 이메일 인증 안내를, 다시
+/// 빌드면 새 빌드에서 확인할 것을 안내한다. 대상이 없으면 `xcrun simctl` 로 iPhone
+/// 시뮬레이터 하나를 켜고 Xcode 의 시뮬레이터 화면 앱을 연 뒤 다시 찾는다. 실행이
+/// 끝나 돌아오면 위저드가 다시 검사한다.
 final class RunStep implements Step {
   /// 앱 실행 · 로그인 확인 단계를 만든다.
   ///
@@ -606,7 +608,8 @@ final class RunStep implements Step {
     };
   }
 
-  /// 패키지 받기 → 코드 생성 → 대상 고르기 → 할 일 안내 → 앱 실행.
+  /// 패키지 받기 → 코드 생성 → 대상 고르기 → (iOS 실기기면) Team ID 정하기 →
+  /// 할 일 안내 → 앱 실행.
   Future<StepOutcome> _runApp(WizardContext context) async {
     final Failed? prepared = await prepareAppBuild(context);
     if (prepared != null) return prepared;
@@ -614,7 +617,8 @@ final class RunStep implements Step {
     return await launchAppForSignIn(context, guideLines: signUpGuideLines);
   }
 
-  /// 패키지 받기 → 코드 생성 → 대상 고르기 → 다시 빌드 안내 → 앱 실행.
+  /// 패키지 받기 → 코드 생성 → 대상 고르기 → (iOS 실기기면) Team ID 정하기 →
+  /// 다시 빌드 안내 → 앱 실행.
   ///
   /// 사용자가 이미 있으므로 가입 안내 대신 새 빌드에서 확인할 것을 안내한다.
   Future<StepOutcome> _rebuildApp(WizardContext context) async {
@@ -659,9 +663,13 @@ final class RunStep implements Step {
   /// [prepareAppBuild] 를 먼저 부른다).
   ///
   /// 실행 단계와 소셜 로그인 확인 단계가 함께 쓴다. [guideLines] 는 한 줄씩
-  /// 그대로 쓴다(들여쓰기는 넘기는 쪽 몫). 대상 목록을 읽지 못하거나 대상이
-  /// 없으면 실패, 고르기 입력이 끝나면 [Declined], 실행 종료 코드가 0 이 아니면
-  /// 실패, 아니면 [Applied] 다. 띄우기에 성공하면 지금 빌드 입력 지문을 세션에
+  /// 그대로 쓴다(들여쓰기는 넘기는 쪽 몫). iOS 실기기를 고르면 안내 전에 Team ID 를
+  /// 정한다([resolveTeamId] — flavor xcconfig 의 값이 비었거나 형식에 맞지 않을
+  /// 때만 묻고 쓴다). 쓰기는 빌드 입력 지문을 읽기 전이다. 대상 목록을 읽지 못하거나
+  /// 대상이 없으면 실패, 고르기 · Team ID 입력이 끝나거나 Team ID 를 정하지 못하면
+  /// [Declined], 실행 종료 코드가 0 이 아니면 실패, 아니면 [Applied] 다. xcconfig
+  /// 파일이 없거나 변수 줄이 없을 때의 예외는 잡지 않는다 — 위저드가 실패로 보인다.
+  /// 띄우기에 성공하면 지금 빌드 입력 지문을 세션에
   /// 남긴다 — 실행 단계의 재검사가 같은 빌드로 다시 빌드하지 않는다. 같은 자리에서
   /// 마지막 띄움 표지에 합성 해시를 쓰고 App Check 빌드 대기 표지를 지운다
   /// ([recordAppLaunchMarkers]) — 다음 실행이 이 빌드를 기준으로 판정한다.
@@ -684,6 +692,13 @@ final class RunStep implements Step {
     ], defaultIndex: findDefaultTargetIndex(targets));
     if (choice == null) return const Declined();
     final RunTarget target = targets[choice];
+
+    // iOS 실기기 서명에는 Team ID 가 필요하다. 지문을 읽기 전에 써서 재검사가
+    // 이 쓰기를 다시 빌드 사유로 보지 않게 한다.
+    if (target.isIos && !target.isEmulator) {
+      final String? teamId = await resolveTeamId(context);
+      if (teamId == null) return const Declined();
+    }
 
     for (final line in guideLines) {
       context.terminal.writeLine(line);

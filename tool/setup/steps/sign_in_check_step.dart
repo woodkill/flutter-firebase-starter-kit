@@ -158,8 +158,8 @@ final class SignInCheckStep implements DeferrableStep {
   /// — 실행 단계가 이미 마쳤으면 명령 0), 실패하면 앱을 띄우지 않고 그 실패를
   /// 돌려준다. 모두 1명 이상이면 [Applied](위저드가 다시 검사해 ✓ 줄을
   /// 낸다), 세지 못하면 실패, 나중에면 [DeferredByUser], 멈춤 · 입력 끝이면
-  /// [Declined] 다. 앱 실행이 끝나지 않은 결과(실패 · 대상 고르기 입력 끝)는
-  /// 그대로 돌려준다.
+  /// [Declined] 다. 앱 실행이 끝나지 않은 결과(실패 · 대상 고르기 입력 끝 · iOS
+  /// 실기기의 Team ID 입력 끝)는 그대로 돌려준다.
   Future<StepOutcome> _relaunchUntilSignedIn(WizardContext context) async {
     final Failed? prepared = await _launcher.prepareAppBuild(context);
     if (prepared != null) return prepared;

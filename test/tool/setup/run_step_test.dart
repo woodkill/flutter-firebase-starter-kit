@@ -6,7 +6,9 @@ import 'package:test/test.dart';
 
 import '../../../tool/setup/build_inputs.dart';
 import '../../../tool/setup/command_runner.dart';
+import '../../../tool/setup/config_files.dart';
 import '../../../tool/setup/flavor.dart';
+import '../../../tool/setup/providers/apple_key_input.dart';
 import '../../../tool/setup/rebuild_markers.dart';
 import '../../../tool/setup/redactor.dart';
 import '../../../tool/setup/rest_client.dart';
@@ -35,6 +37,45 @@ const String androidEmulatorId = 'emulator-5554';
 
 /// 가짜 iOS 실기기 id.
 const String iosDeviceId = '00008140-0011223344556677';
+
+/// 형식에 맞는 가짜 Apple Team ID(대문자 영숫자 10자).
+const String fakeTeamId = 'TEAMID1234';
+
+/// Team ID 를 정하는 함수가 묻기 전에 보이는 안내 줄의 조각.
+const String teamIdPromptFragment = '의 DEVELOPMENT_TEAM 가 비어 있거나 형식에 맞지 않습니다';
+
+/// [projectRoot] 아래 dev xcconfig 의 절대 경로를 만든다.
+String buildTestXcconfigPath(String projectRoot) =>
+    '$projectRoot/${UserFilesStep.xcconfigUserPath}';
+
+/// [projectRoot] 아래 dev xcconfig 에 dev 예시 xcconfig 사본을 쓴다 — [teamId] 를
+/// 주면 [developmentTeamVariable] 값으로 넣는다.
+///
+/// 예시 사본의 Team ID 는 비어 있다. 테스트 임시 디렉터리 아래에서만 부른다.
+void writeTestXcconfig(String projectRoot, {String? teamId}) {
+  final String path = buildTestXcconfigPath(projectRoot);
+  File(path)
+    ..parent.createSync(recursive: true)
+    ..writeAsStringSync(
+      File(const FlavorPaths(Flavor.dev).xcconfigExample).readAsStringSync(),
+    );
+  if (teamId != null) {
+    replaceXcconfigValue(path, developmentTeamVariable, teamId);
+  }
+}
+
+/// 화면이 Team ID 를 물은 횟수를 센다.
+int countTeamIdAsks(ScriptedTerminal screen) => screen.asks
+    .where((String question) => question == appleTeamIdQuestion)
+    .length;
+
+/// 가짜 iOS 실기기 항목.
+Map<String, Object?> buildIosDevice() => buildDevice(
+  name: 'Test iPhone',
+  id: iosDeviceId,
+  targetPlatform: 'ios',
+  isEmulator: false,
+);
 
 /// 끝난 앞 단계 stub — 검사는 늘 끝남이다.
 final class _FinishedStep implements Step {
@@ -737,6 +778,8 @@ void main() {
       ..writeAsStringSync(
         '${jsonEncode(<String, Object?>{'firebaseProjectId': projectId})}\n',
       );
+    // iOS 실기기 실행은 Team ID 가 필요하다 — 형식에 맞는 값을 미리 둔다.
+    writeTestXcconfig(other.path, teamId: fakeTeamId);
     final deviceOnly = _Harness(other.path, const <String?>['y', '']);
     deviceOnly.rest
       ..on(
@@ -781,6 +824,7 @@ void main() {
       ),
       1,
     );
+    expect(deviceOnly.screen.asks, isNot(contains(appleTeamIdQuestion)));
   });
 
   test('T-19-RUN-04: 대상 0 → simctl 목록 → iPhone 켜기 → 화면 앱 열기 → 기다린 뒤 '
@@ -2692,5 +2736,71 @@ void main() {
       buildAppCheckPendingMarkerPath(Flavor.stg),
       '.setup/app-check-rebuild-pending-stg',
     );
+  });
+
+  test('T-21-RUN-15: iOS 실기기 + 빈 Team ID → 안내 줄 · flutter run 전에 한 번 '
+      '묻고 xcconfig 에 씀 · 재검사 ✓ · 같은 실행에서 다시 묻지 않음', () async {
+    writeTestXcconfig(root);
+    final String xcconfigPath = buildTestXcconfigPath(root);
+    final harness = _Harness(root, const <String?>['y', '', fakeTeamId]);
+    harness.rest
+      ..on(
+        'GET',
+        harness.firstPageUrl,
+        buildPage(const <Map<String, Object?>>[]),
+      )
+      ..on(
+        'GET',
+        harness.firstPageUrl,
+        buildPage(const <Map<String, Object?>>[]),
+      )
+      ..on(
+        'GET',
+        harness.firstPageUrl,
+        buildPage(<Map<String, Object?>>[buildVerifiedUser('u1')]),
+      );
+    final String runKey = FakeCommandRunner.buildKey(
+      RunStep.buildRunCommand(iosDeviceId),
+    );
+    harness
+      ..registerPreparation()
+      ..registerDevices(
+        buildDevicesOutput(<Map<String, Object?>>[
+          buildIosDevice(),
+          buildMacOs(),
+        ]),
+      )
+      ..registerRun(iosDeviceId, 0);
+    String? teamIdAtRun;
+    harness.runner.onEffect(runKey, () {
+      teamIdAtRun = readXcconfigValue(xcconfigPath, developmentTeamVariable);
+    });
+
+    final int code = await harness.runEntry(harness.buildRunList());
+    final String output = harness.output;
+
+    // 1. 끝남 · 다시 빌드 사유 없음 · ✓ — 쓰기가 빌드 입력 지문보다 앞이다.
+    expect(code, wizardExitDone, reason: output);
+    expect(output, isNot(contains(RunStep.rebuildReasonPrefix)));
+    expect(output, contains('  ✓ 앱 실행 · 로그인 확인 — 인증된 이메일 사용자 1명'));
+    // 2. flutter run 이 실행되는 순간 xcconfig 에 받은 값이 있다.
+    expect(teamIdAtRun, fakeTeamId);
+    // 3. 한 번 묻고 파일 · 세션에 남기고 한 번 띄운다.
+    expect(countTeamIdAsks(harness.screen), 1);
+    expect(
+      readXcconfigValue(xcconfigPath, developmentTeamVariable),
+      fakeTeamId,
+    );
+    expect(harness.context.session.appleTeamId, fakeTeamId);
+    expect(harness.runner.countCalls(RunMode.interactive, runKey), 1);
+    // 4. 질문이 할 일 안내 줄보다 앞이다.
+    expect(output, contains(teamIdPromptFragment));
+    expect(
+      output.indexOf(teamIdPromptFragment),
+      lessThan(output.indexOf(RunStep.quitLine)),
+    );
+    // 5. 같은 실행에서 Team ID 를 다시 정해도 묻지 않는다(DeviceCheck 단계 자리).
+    expect(await resolveTeamId(harness.context), fakeTeamId);
+    expect(countTeamIdAsks(harness.screen), 1);
   });
 }
