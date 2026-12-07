@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:test/test.dart';
@@ -18,6 +19,47 @@ const String projectId = 'p';
 
 /// 실행 시점에 조립한 가짜 API 키 — 소스에 완형을 두지 않는다.
 final String fakeApiKey = 'AIza${'x' * 35}';
+
+/// 저장소 상대 경로 [path] 의 git index(커밋 기준) 바이트를 그대로 돌려준다.
+///
+/// 작업 트리 대신 index 를 읽는 까닭: 설정 위저드는 그 flavor 의 설정 파일에 내
+/// 프로젝트 값을 쓰고 skip-worktree 로 커밋에서 빼 두므로, 작업 트리를 읽으면
+/// 자리표시 대신 실값을 읽는다. index 는 커밋 훅 가드가 보는 기준과 같다.
+/// `:./` 는 [workingDirectory] 기준 경로라 저장소 하위 디렉터리에 놓인
+/// 프로젝트도 맞게 읽는다.
+///
+/// git 을 쓸 수 없을 때만 작업 트리 파일을 읽는다 — git 실행 파일이 없거나
+/// [workingDirectory] 가 git 작업 트리가 아닐 때다. git 작업 트리인데 index 에
+/// 경로가 없으면 조용히 작업 트리로 넘어가지 않고 시험을 실패시킨다. git 저장소
+/// 안에 놓인 git 아닌 사본은 상위 저장소의 작업 트리로 보이므로 실패로 알린다.
+List<int> readIndexBytes(String path, {String workingDirectory = '.'}) {
+  final ProcessResult probe;
+  try {
+    probe = Process.runSync('git', <String>[
+      'rev-parse',
+      '--is-inside-work-tree',
+    ], workingDirectory: workingDirectory);
+  } on ProcessException {
+    return File('$workingDirectory/$path').readAsBytesSync();
+  }
+  final bool isWorkTree =
+      probe.exitCode == 0 && (probe.stdout as String).trim() == 'true';
+  if (!isWorkTree) {
+    return File('$workingDirectory/$path').readAsBytesSync();
+  }
+  final ProcessResult shown = Process.runSync(
+    'git',
+    <String>['show', ':./$path'],
+    workingDirectory: workingDirectory,
+    stdoutEncoding: null,
+    stderrEncoding: utf8,
+  );
+  if (shown.exitCode != 0) {
+    final String detail = (shown.stderr as String).trim().split('\n').first;
+    fail('git index 에서 $path 를 읽지 못했다($workingDirectory): $detail');
+  }
+  return shown.stdout as List<int>;
+}
 
 void main() {
   late Directory tempDir;
@@ -98,14 +140,16 @@ void main() {
     () {
       for (final flavor in <Flavor>[Flavor.stg, Flavor.prod]) {
         final paths = FlavorPaths(flavor);
-        // 저장소에 tracked 된 자리표시 파일을 그대로 복사한다 — 값을 소스에 박지 않는다.
+        // index(커밋 기준)의 자리표시 바이트를 쓴다 — 작업 트리가 위저드 실값이어도
+        // 같다. 값을 소스에 박지 않는다.
         for (final path in <String>[
           paths.dartOptions,
           paths.iosPlist,
           paths.androidJson,
         ]) {
-          final copy = File('$root/$path')..parent.createSync(recursive: true);
-          File(path).copySync(copy.path);
+          File('$root/$path')
+            ..parent.createSync(recursive: true)
+            ..writeAsBytesSync(readIndexBytes(path));
         }
 
         final files = FirebaseAppFiles.read(root, flavor: flavor);
@@ -136,4 +180,62 @@ void main() {
       expect(devFiles.androidProjectId, isNull);
     },
   );
+
+  /// 임시 [root] 에서 전역 · 시스템 설정을 막고 git 을 돌려 rc 0 을 단언한다.
+  void runGitChecked(List<String> args) {
+    final ProcessResult result = Process.runSync(
+      'git',
+      args,
+      workingDirectory: root,
+      environment: <String, String>{
+        'GIT_CONFIG_GLOBAL': '/dev/null',
+        'GIT_CONFIG_NOSYSTEM': '1',
+      },
+    );
+    expect(
+      result.exitCode,
+      0,
+      reason: 'git ${args.join(' ')}: ${result.stderr}',
+    );
+  }
+
+  test(
+    'T-20-STG-15: git 저장소에서는 skip-worktree 로 작업 트리가 달라도 index 의 바이트를 그대로 읽는다',
+    () {
+      // UTF-8 이 아닌 바이트를 넣어 문자열 변환 없이 바이트 그대로인지 본다.
+      const indexBytes = <int>[0xff, 0x00, 0x41, 0x0a];
+      const workTreeBytes = <int>[0x59, 0x0a];
+      runGitChecked(<String>['init', '-q']);
+      File('$root/a/b.txt')
+        ..parent.createSync(recursive: true)
+        ..writeAsBytesSync(indexBytes);
+      runGitChecked(<String>['add', 'a/b.txt']);
+      runGitChecked(<String>['update-index', '--skip-worktree', 'a/b.txt']);
+      File('$root/a/b.txt').writeAsBytesSync(workTreeBytes);
+
+      expect(readIndexBytes('a/b.txt', workingDirectory: root), indexBytes);
+    },
+  );
+
+  test('T-20-STG-16: git 작업 트리가 아닌 디렉터리에서는 작업 트리 파일 바이트를 읽는다', () {
+    final ProcessResult probe = Process.runSync('git', <String>[
+      'rev-parse',
+      '--is-inside-work-tree',
+    ], workingDirectory: root);
+    expect(probe.exitCode, isNot(0), reason: '임시 디렉터리가 git 저장소 안에 있다');
+    const workTreeBytes = <int>[0x00, 0xfe, 0x5a];
+    File('$root/z.bin').writeAsBytesSync(workTreeBytes);
+
+    expect(readIndexBytes('z.bin', workingDirectory: root), workTreeBytes);
+  });
+
+  test('T-20-STG-17: git 저장소에서 index 에 없는 경로는 작업 트리로 넘어가지 않고 실패한다', () {
+    runGitChecked(<String>['init', '-q']);
+    File('$root/c.txt').writeAsStringSync('untracked\n');
+
+    expect(
+      () => readIndexBytes('c.txt', workingDirectory: root),
+      throwsA(isA<TestFailure>()),
+    );
+  });
 }
