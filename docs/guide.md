@@ -3847,7 +3847,7 @@ release 빌드에도 보이는 내 앱 설정(예: 거리 단위 · 기능 켜�
 DEVELOPMENT_TEAM = <your-team-id>
 ```
 
-- 비어 있으면 Team ID 가 필요한 위저드 단계(Apple 로그인 · App Check — DeviceCheck · APNs 키)가 한 번 묻고 이 파일에 쓴다.
+- 비어 있으면 위저드가 Team ID 가 필요할 때 `Apple Team ID` 를 한 번 묻고 이 파일에 쓴다 — 「Apple 로그인 — Android 쪽」 · 「App Check — DeviceCheck」 단계와, iOS 실기기를 고른 「앱 실행 · 로그인 확인」 · 「소셜 로그인 확인」 단계다.
 - Team 을 Xcode 의 Signing & Capabilities 에서 고르지 않는다.
   - 고르면 Xcode 가 `project.pbxproj` 에 값을 써 넣고, target 수준의 그 값이 xcconfig 의 값을 덮는다.
 - `fvm flutter build ipa` 는 자동 서명으로 ipa 를 내보낸다.

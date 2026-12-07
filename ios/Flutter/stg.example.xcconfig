@@ -27,6 +27,6 @@ NAVER_CLIENT_SECRET = your-naver-client-secret-here
 // LINE Channel ID — config/stg.json 의 lineChannelId 와 같은 값.
 LINE_CHANNEL_ID = REPLACE_WITH_STG_LINE_CHANNEL_ID
 // 아래 줄은 Apple Developer Team ID(10자) — 실기기에 설치할 때만 필요하고, 시뮬레이터 빌드는 비워 둬도 된다.
-// Xcode > Runner > Signing & Capabilities 의 Team 과 같은 값이다. 비어 있으면 Team ID 가 필요한
-// 위저드 단계(Apple 로그인 · App Check — DeviceCheck · APNs 키)가 한 번 묻고 복사본에 쓴다.
+// Xcode > Runner > Signing & Capabilities 의 Team 과 같은 값이다. 비어 있으면 위저드가 Team ID 가 필요한 단계에서
+// 한 번 묻고 복사본에 쓴다 — 묻는 단계는 docs/guide.md 「iOS 서명」 에 있다.
 DEVELOPMENT_TEAM =
