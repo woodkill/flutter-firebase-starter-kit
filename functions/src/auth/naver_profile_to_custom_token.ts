@@ -396,14 +396,6 @@ export async function verifyNaverProfileAndIssueCustomToken(
     );
     // 16-13: existingProvider slug 를 details 로 전달 (client sheet 분기 wiring).
     throw buildAccountExistsError(resolution.existingProvider);
-  case "anonymous_existing_collision":
-    logger.warn(
-      "Anonymous user attempted to login with existing Naver identity",
-      {event: "naver_anonymous_conflict", path},
-    );
-    // 16-13: anonymous collision 도 resolution.existingProvider (= 호출
-    // provider slug) 를 details 로 전달.
-    throw buildAccountExistsError(resolution.existingProvider);
   case "caller_identity_mismatch":
     // debug reauth-login-auto-merge — 정식 로그인 caller 가 자기 계정에
     // 매핑되지 않은 Naver identity 로 호출 (재인증 화면에서 다른 계정 ·

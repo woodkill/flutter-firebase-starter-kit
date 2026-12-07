@@ -266,17 +266,6 @@ export const kakaoCustomToken = onCall<KakaoCustomTokenRequest>(
       );
       // 16-13: existingProvider slug 를 details 로 전달 (client sheet 분기 wiring).
       throw buildAccountExistsError(resolution.existingProvider);
-    case "anonymous_existing_collision":
-      // 익명 사용자가 기존 kakao identity 로 로그인 시도 — anonymous Firestore
-      // 데이터 손실 / UID hijack 위험 차단. Phase 17 (Account Linking) 가
-      // 자동 마이그레이션 처리. 사용자에게는 동일 안전 메시지로 안내.
-      logger.warn(
-        "Anonymous user attempted to login with existing Kakao identity",
-        {event: "kakao_anonymous_conflict"},
-      );
-      // 16-13: anonymous collision 도 resolution.existingProvider (= 호출
-      // provider slug) 를 details 로 전달.
-      throw buildAccountExistsError(resolution.existingProvider);
     case "caller_identity_mismatch":
       // debug reauth-login-auto-merge — 정식 로그인 caller 가 자기 계정에
       // 매핑되지 않은 Kakao identity 로 호출 (재인증 화면에서 다른 계정 ·

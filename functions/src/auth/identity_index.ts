@@ -479,14 +479,14 @@ export type IdentityResolution = {
   uid: string;
   isNewUser: boolean;
   /**
-   * - `email_in_use` / `anonymous_existing_collision` — 기존 충돌 (Phase 12.1).
+   * - `email_in_use` — 첫 가입의 사전 createUser 중복 이메일
+   *   (`auth/email-already-exists`) 또는 정식 caller 의 이메일 블록.
    * - `caller_identity_mismatch` — 비익명 caller 가 자기 계정에 매핑되지 않은
    *   identity 로 호출 (debug reauth-login-auto-merge). `uid` 는 `""` 이며
    *   identity 등록 · 사용자 기록 변경은 일어나지 않는다.
    */
   conflictKind:
     | "email_in_use"
-    | "anonymous_existing_collision"
     | "caller_identity_mismatch"
     | null;
   /**
@@ -499,9 +499,7 @@ export type IdentityResolution = {
    *
    * - `email_in_use` path: getUserByEmail 의 providerData[] 첫 known native
    *   provider 매핑 (mapProviderDataToProviderId helper). 매핑 실패 시
-   *   'unknown'.
-   * - `anonymous_existing_collision` path: identity_index 의 doc ID 가
-   *   `provider:providerUserId` 이므로 caller 가 호출한 provider slug 자체.
+   *   identity_index 역조회의 Custom Token slug, 그마저 없으면 'unknown'.
    */
   existingProvider?: ProviderId | "unknown";
   /**
@@ -1023,54 +1021,11 @@ export async function resolveIdentity(
       if (guardsCaller && existing.firebaseUid !== callerUid) {
         return callerIdentityMismatchResult(provider, true);
       }
-      // R3 (Phase 12.1-06 / WR-06, D-32) — anonymous + existing kakao
-      // identity 충돌 detect. callerUid (익명 사용자 uid) 가 있고 existing
-      // identity 가 *다른* Firebase user 와 매핑 → first-write-wins 로
-      // existing.firebaseUid 반환은 유지하지만 conflictKind 로 caller 에
-      // 충돌 사실 전달. caller 는 anonymous 데이터 보존 후 already-exists
-      // throw — Phase 17 (Account Linking) 가 자동 마이그레이션 처리.
-      //
-      // R12 (Phase 13 retroactive — 12.1 R3 안전 차단 정밀화):
-      // anonymous B 의 Firestore users/<callerUid> 문서가 비어있으면 (sign-out
-      // 직후 자동 재생성된 빈 익명 user) collision 차단 불필요 — existing.
-      // firebaseUid 재사용으로 sign-in 허용 (시나리오 3 "재로그인 동일 UID").
-      // 데이터 있으면 12.1 R3 의 보안 차단 그대로 (Phase 17 Account Linking
-      // 이 자동 마이그레이션). check 는 transaction 내부 — consistency 보장.
-      //
-      // **Firestore transaction "all reads before all writes" 제약**:
-      // tx.update / tx.set 의 *write* 가 호출되기 전에 모든 추가 read 를
-      // 완료해야 한다. callerUserSnap read 는 tx.update(idxRef, lastSeenAt)
-      // 보다 위에 위치해야 violation 회피 (mock test 는 이 제약을 강제하지
-      // 않아 R12 첫 구현에서 누락 → 13-UAT 시나리오 3 시 실 단말 통신 시점에
-      // 노출됨).
-      let callerHasData = false;
-      if (callerUid && existing.firebaseUid !== callerUid) {
-        const callerUserSnap = await tx.get(userRefFor(callerUid));
-        callerHasData = callerUserSnap.exists;
-      }
-      const isAnonymousCollision =
-        callerUid !== undefined &&
-        existing.firebaseUid !== callerUid &&
-        callerHasData;
-      // GAP 4 — 정상 재사용이면 쓰기(lastSeenAt)보다 먼저 토큰을 발급한다.
-      const customToken = isAnonymousCollision ?
-        undefined :
-        await issueTokenBeforeWrite(existing.firebaseUid);
+      // 기존 identity 재사용 — 미인증 · 익명 호출은 매핑 uid 로 로그인, 정식
+      // 호출은 위 재확인을 지난 자기 계정이다.
+      // GAP 4 — 쓰기(lastSeenAt)보다 먼저 토큰을 발급한다.
+      const customToken = await issueTokenBeforeWrite(existing.firebaseUid);
       tx.update(idxRef, {lastSeenAt: now});
-      if (isAnonymousCollision) {
-        // Phase 16 D-09 (Plan 16-03) — existingProvider = caller 가 호출한
-        // provider slug 자체. identity_index doc ID 가 `provider:providerUserId`
-        // 이므로 existing 매핑은 동일 provider 의 기존 user (정의상 다른
-        // provider 일 수 없음). provider 는 본 helper 의 arg → 7값 ProviderId.
-        return {
-          uid: existing.firebaseUid,
-          isNewUser: false,
-          conflictKind: "anonymous_existing_collision" as const,
-          existingProvider: provider,
-        };
-      }
-      // 정상 path — existing 재사용 (callerUid 없음, callerUid===existing,
-      // 또는 R12 우회 path = 빈 anonymous B).
       return {
         uid: existing.firebaseUid,
         isNewUser: false,
@@ -1155,88 +1110,35 @@ export async function resolveIdentity(
     await deletePreCreatedUser(preCreatedUid);
   }
 
-  // R9 (Phase 13 retroactive — Pitfall 9 두 번째 path):
-  // callerUid (anonymous user) + 신규 identity 등록 시 anonymous user
-  // record 의 emailVerified=false 가 그대로 남아 client-side router 의
-  // verify-email gate (auth_guard 분기 4) 가 잘못 트리거. transaction
-  // 외부 (Pitfall 4 — retry 시 다중 호출 회피) 에서 updateUser 로 갱신.
-  // strict — 실패 시 throw → caller 가 createCustomToken 차단 + internal
-  // 매핑 (emailVerified=false 인 social user 가 Home 진입하는 보안 회귀
-  // 차단). !callerUid path 는 createUser({emailVerified: true}) 로 처리.
-  // 12-04 retroactive fix 가 한 path 만 커버 + 12-UAT 가 재로그인 path
-  // 만 검증 → buggy "anonymous→소셜 첫 로그인" path 가 가려졌던 회귀.
-  // helper 자체에 fix → kakao + naver + Phase 14~16 자동 상속 (D-08).
-  //
-  // R10 (Phase 13 retroactive): emailVerified 외에 email/displayName/
-  // photoURL 도 동시 갱신. anonymous user 는 첫 익명 로그인 시점에 user
-  // record 가 비어있어 displayName/email/photoURL 이 없는 채로 남아
-  // EnvironmentInfoScreen 의 닉네임/이메일/프로필 사진 카드가 비어 보임.
-  // 12-UAT 의 검증 누락 → Phase 13 첫 anonymous→소셜 로그인 시 처음 노출.
-  // CR-02 (Phase 15 리뷰) — post-commit 실패의 보상.
-  //
-  // **문제:** 위 `db.runTransaction(...)` 은 이미 커밋됐다. 따라서 이전
-  // 구현 (`if (result.isNewUser && callerUid)`) 에서 `updateUser` 가 throw
-  // 하면 (`auth/internal-error` / 네트워크 / `auth/invalid-photo-url` —
-  // IdP 가 준 picture 가 Firebase URL 검증을 통과 못 하는 경우 등),
-  // `identity_index/{provider}:{sub}.firebaseUid = callerUid` 는 **영구
-  // 커밋된 채** 로 남고 caller 는 `internal` 을 받았다. 사용자가 재시도하면
-  // 이제 `idxSnap.exists === true` + `existing.firebaseUid === callerUid`
-  // 이므로 `isNewUser: false` 가 되어 **본 블록이 통째로 skip** 되고
-  // `createCustomToken` 이 발급된다. 즉 "첫 시도 실패 → 재시도 성공" 이라는
-  // 가장 흔한 사용자 행동이 `emailVerified=false` 인 social user 를 그대로
-  // 통과시켜, 이 코드가 막으려던 회귀가 retry path 로 재현됐다.
-  //
-  // **수정:** 판단 기준을 "신규 등록" 이 아니라 "미확정" 으로 바꾼다.
-  // caller 가 그 uid 의 소유자이고 `emailVerified` 가 아직 false 면 재시도
-  // 에서 반드시 다시 시도된다 (멱등).
+  // 정식 caller 의 자기 매핑 재로그인(재인증) 보상 (R9 · CR-02).
+  // emailVerified 를 true 로 올려야 하는데 못 올린 Custom Token 계정만
+  // 갱신한다 — 앞선 시도가 post-commit 에서 실패했어도 재시도에서 다시
+  // 시도된다 (멱등). transaction 밖 (Pitfall 4 — retry 시 다중 호출 회피).
+  // strict — 실패하면 throw 해 caller 가 createCustomToken 을 막는다 (보안
+  // 게이트 — emailVerified=false 인 social user 가 Home 에 들어가지 않게).
+  // 익명 caller 는 판정 줄에서 callerUid 가 없어 여기에 오지 않고, 새 가입의
+  // emailVerified · 프로필은 사전 createUser 가 넣는다.
   if (callerUid && result.uid === callerUid) {
-    let shouldSetEmailVerified = result.isNewUser;
-    if (!shouldSetEmailVerified) {
-      // 재시도 path — 직전 시도가 post-commit 에서 실패했을 수 있다.
-      const current = await getAuth().getUser(callerUid);
-      // **native provider 계정은 건드리지 않는다.** google / apple /
-      // facebook / password 가 연결된 계정에서 `emailVerified` 는 그쪽
-      // 인증 게이트 (이메일 인증 / 비밀번호 재설정) 의 근거다. 여기서
-      // 강제로 true 를 쓰면 그 게이트를 우회시키는 보안 강등이 된다.
-      // Custom Token 및 익명 계정은 `providerData` 가 항상 비어 있다
-      // (`resolveCustomTokenExistingProvider` docstring 의 라이브 확인
-      // 근거 참조) — 그 population 만 보상 대상이다.
-      const hasNativeProvider = (current.providerData ?? []).length > 0;
-      // WR-04: 목표값이 false 인 경우 (IdP 가 unverified email 을 보고) 는
-      // 보상할 것이 없다 — verify-email gate 가 **정상적으로** 트리거되는
-      // 상태이기 때문이다. 보상은 "true 로 올려야 하는데 못 올린" 경우만.
-      shouldSetEmailVerified =
-        resolvedEmailVerified && !current.emailVerified && !hasNativeProvider;
-    }
+    const current = await getAuth().getUser(callerUid);
+    // **native provider 계정은 건드리지 않는다.** google / apple /
+    // facebook / password 가 연결된 계정에서 `emailVerified` 는 그쪽
+    // 인증 게이트 (이메일 인증 / 비밀번호 재설정) 의 근거다. 여기서
+    // 강제로 true 를 쓰면 그 게이트를 우회시키는 보안 강등이 된다.
+    // Custom Token 계정은 `providerData` 가 항상 비어 있다
+    // (`resolveCustomTokenExistingProvider` docstring 의 라이브 확인
+    // 근거 참조) — 그 population 만 보상 대상이다.
+    const hasNativeProvider = (current.providerData ?? []).length > 0;
+    // WR-04: 목표값이 false 인 경우 (IdP 가 unverified email 을 보고) 는
+    // 보상할 것이 없다 — verify-email gate 가 **정상적으로** 트리거되는
+    // 상태이기 때문이다. 보상은 "true 로 올려야 하는데 못 올린" 경우만.
+    const shouldSetEmailVerified =
+      resolvedEmailVerified && !current.emailVerified && !hasNativeProvider;
     if (shouldSetEmailVerified) {
       // strict — 실패 시 throw. 보안 게이트이므로 caller 가
       // createCustomToken 을 차단해야 한다.
       await getAuth().updateUser(callerUid, {
         emailVerified: resolvedEmailVerified,
       });
-    }
-
-    // CR-02 두 번째 갈래 — 프로필 필드를 보안 게이트와 **분리**한다.
-    // 이전에는 `{emailVerified: true, ...profileFields}` 한 번의 호출이라
-    // `auth/invalid-photo-url` 같은 프로필 필드 문제 하나가 보안 게이트까지
-    // 도미노로 실패시켰다 (그리고 그 실패가 위의 미보상 상태를 만들었다).
-    // 프로필은 UI freshness 수준이므로 best-effort 로 격하한다
-    // (R10-FOLLOWUP 재로그인 refresh 와 동일 정책).
-    if (result.isNewUser && Object.keys(profileFields).length > 0) {
-      try {
-        await getAuth().updateUser(callerUid, profileFields);
-      } catch (profileErr: unknown) {
-        // Pitfall 7 — err.message 본문 미로깅 (PII 가능성).
-        logger.warn(
-          "profile field update failed on new identity",
-          {
-            event: "identity_index_profile_set_failed",
-            uid: callerUid,
-            code: fingerprintError(profileErr),
-          },
-        );
-        // 의도적으로 재던지지 않음 — 로그인은 계속 (best-effort).
-      }
     }
   }
 
