@@ -5,7 +5,9 @@ import 'dart:math';
 import 'package:test/test.dart';
 
 import '../../../tool/setup/command_runner.dart';
+import '../../../tool/setup/config_files.dart';
 import '../../../tool/setup/flavor.dart';
+import '../../../tool/setup/providers/apple_key_input.dart';
 import '../../../tool/setup/providers/sign_in_counts.dart';
 import '../../../tool/setup/redactor.dart';
 import '../../../tool/setup/rest_client.dart';
@@ -29,6 +31,35 @@ const String simulatorId = '0A1B2C3D-4E5F-4A6B-8C7D-9E0F1A2B3C4D';
 const String runKey =
     'fvm flutter run --flavor dev --dart-define-from-file=config/dev.json '
     '-d $simulatorId';
+
+/// 가짜 iOS 실기기 id.
+const String iosDeviceId = '00008140-0011223344556677';
+
+/// iOS 실기기로 다시 실행할 때 부르는 대화형 실행 명령 키.
+const String deviceRunKey =
+    'fvm flutter run --flavor dev --dart-define-from-file=config/dev.json '
+    '-d $iosDeviceId';
+
+/// 형식에 맞는 가짜 Apple Team ID(대문자 영숫자 10자).
+const String fakeTeamId = 'TEAMID1234';
+
+/// Team ID 를 정하는 함수가 묻기 전에 보이는 안내 줄의 조각.
+const String teamIdPromptFragment = '의 DEVELOPMENT_TEAM 가 비어 있거나 형식에 맞지 않습니다';
+
+/// [projectRoot] 아래 dev xcconfig 의 절대 경로를 만든다.
+String buildTestXcconfigPath(String projectRoot) =>
+    '$projectRoot/${UserFilesStep.xcconfigUserPath}';
+
+/// [projectRoot] 아래 dev xcconfig 에 dev 예시 xcconfig 사본(빈 Team ID)을 쓴다.
+///
+/// 테스트 임시 디렉터리 아래에서만 부른다.
+void writeTestXcconfig(String projectRoot) {
+  File(buildTestXcconfigPath(projectRoot))
+    ..parent.createSync(recursive: true)
+    ..writeAsStringSync(
+      File(const FlavorPaths(Flavor.dev).xcconfigExample).readAsStringSync(),
+    );
+}
 
 /// 패키지 받기 명령 키.
 final String pubGetKey = FakeCommandRunner.buildKey(
@@ -383,6 +414,32 @@ final class _Harness {
         ),
       )
       ..on(runKey, const CommandResult(0, '', ''));
+  }
+
+  /// 다시 실행할 때의 준비 명령 · 기기 목록(iOS 실기기 하나) · 실행 명령을
+  /// 등록한다.
+  void registerDeviceLaunch() {
+    registerPrepareBuild();
+    runner
+      ..on(
+        FakeCommandRunner.buildKey(RunStep.buildDevicesCommand()),
+        CommandResult(
+          0,
+          jsonEncode(<Object?>[
+            <String, Object?>{
+              'name': 'Test iPhone',
+              'id': iosDeviceId,
+              'isSupported': true,
+              'targetPlatform': 'ios',
+              'emulator': false,
+              'sdk': 'sdk',
+              'capabilities': <String, Object?>{'hotReload': true},
+            },
+          ]),
+          '',
+        ),
+      )
+      ..on(deviceRunKey, const CommandResult(0, '', ''));
   }
 
   /// 실행 단계(끝남) · 로그인 확인 · ([withNext] 면) 뒤 단계로 위저드를 돌린다.
@@ -1245,5 +1302,49 @@ void main() {
       expect(harness.launchCount, 2);
       expect(harness.lines, contains('  ✓ 소셜 로그인 확인 — Google 1명'));
     });
+  });
+
+  test('T-20-SIGNIN-15: 다시 실행에서 iOS 실기기를 고르면 Team ID 를 한 번 묻고 '
+      'xcconfig 에 쓴 뒤 앱을 띄운다', () async {
+    writeTestXcconfig(root);
+    final String xcconfigPath = buildTestXcconfigPath(root);
+    // 앱을 다시 실행 → 기기 기본값 → Team ID → 뒤 단계 진행.
+    final harness = _Harness(root, const <String?>['1', '', fakeTeamId, 'y']);
+    harness
+      ..onUsers(<RestResponse>[buildGoogleUsersPage(1)])
+      ..onIndex(<RestResponse>[
+        buildEmptyIndexPage(),
+        buildEmptyIndexPage(),
+        buildIndexPage(const <String, int>{'kakao': 1, 'line': 1}),
+      ])
+      ..registerDeviceLaunch();
+    String? teamIdAtRun;
+    harness.runner.onEffect(deviceRunKey, () {
+      teamIdAtRun = readXcconfigValue(xcconfigPath, developmentTeamVariable);
+    });
+
+    final int code = await harness.run(const <String>{
+      'google',
+      'kakao',
+      'line',
+    });
+    final String output = harness.output;
+    const relaunchLine = '  Kakao · LINE 로 로그인한 뒤 q 로 끝내세요';
+
+    expect(code, wizardExitDone, reason: output);
+    expect(
+      harness.screen.asks
+          .where((String question) => question == appleTeamIdQuestion)
+          .length,
+      1,
+    );
+    expect(harness.runner.countCalls(RunMode.interactive, deviceRunKey), 1);
+    expect(teamIdAtRun, fakeTeamId);
+    expect(output, contains(teamIdPromptFragment));
+    expect(output, contains(relaunchLine));
+    expect(
+      output.indexOf(teamIdPromptFragment),
+      lessThan(output.indexOf(relaunchLine)),
+    );
   });
 }

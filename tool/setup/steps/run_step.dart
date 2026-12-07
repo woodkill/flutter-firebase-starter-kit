@@ -315,8 +315,16 @@ final class RunStep implements Step {
       ? const <String>[preparedPlanNote]
       : buildPrepareBuildPlanLines();
 
+  /// iOS 실기기를 고르면 앱을 띄우기 전에 Team ID 를 정한다는 것을 알리는 괄호
+  /// 줄을 [context] flavor 의 xcconfig 경로로 만든다.
+  static String buildTeamIdPlanNote(WizardContext context) =>
+      '(iOS 실기기를 고르고 ${context.paths.xcconfig} 의 $developmentTeamVariable '
+      '이 비었거나 형식에 맞지 않으면 앱을 띄우기 전에 $appleTeamIdQuestion 를 묻고 '
+      '그 파일에 씁니다)';
+
   /// 앱을 띄우는 경로([launchAppForSignIn])의 계획 줄을 만든다 — 기기 목록 ·
-  /// 시뮬레이터 켜기 · [guideNote] · `flutter run` 순이다.
+  /// 시뮬레이터 켜기 · iOS 실기기 Team ID 괄호 줄([buildTeamIdPlanNote]) ·
+  /// [guideNote] · `flutter run` 순이다.
   ///
   /// [guideNote] 는 앱을 띄우기 전에 보일 안내를 설명하는 괄호 줄이다.
   static List<String> buildLaunchPlanLines(
@@ -329,6 +337,7 @@ final class RunStep implements Step {
     developerDirCommand.render(),
     'xcrun simctl boot <고른 iPhone 시뮬레이터>',
     'open -a <Xcode 의 시뮬레이터 화면 앱>',
+    buildTeamIdPlanNote(context),
     guideNote,
     'fvm flutter run --flavor ${context.flavor.name} --dart-define-from-file=${context.paths.json} -d <고른 기기>',
   ];

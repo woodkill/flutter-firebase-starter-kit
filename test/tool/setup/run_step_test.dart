@@ -38,6 +38,9 @@ const String androidEmulatorId = 'emulator-5554';
 /// 가짜 iOS 실기기 id.
 const String iosDeviceId = '00008140-0011223344556677';
 
+/// 가짜 Android 실기기 id.
+const String androidDeviceId = 'R5CX1234567';
+
 /// 형식에 맞는 가짜 Apple Team ID(대문자 영숫자 10자).
 const String fakeTeamId = 'TEAMID1234';
 
@@ -76,6 +79,26 @@ Map<String, Object?> buildIosDevice() => buildDevice(
   targetPlatform: 'ios',
   isEmulator: false,
 );
+
+/// 가짜 Android 실기기 항목.
+Map<String, Object?> buildAndroidDevice() => buildDevice(
+  name: 'Test Galaxy',
+  id: androidDeviceId,
+  targetPlatform: 'android-arm64',
+  isEmulator: false,
+);
+
+/// 가짜 Android 에뮬레이터 항목.
+Map<String, Object?> buildAndroidEmulator() => buildDevice(
+  name: 'sdk gphone64 arm64',
+  id: androidEmulatorId,
+  targetPlatform: 'android-arm64',
+  isEmulator: true,
+);
+
+/// [haystack] 에서 [needle] 이 나타나는 횟수를 센다.
+int countText(String haystack, String needle) =>
+    haystack.split(needle).length - 1;
 
 /// 끝난 앞 단계 stub — 검사는 늘 끝남이다.
 final class _FinishedStep implements Step {
@@ -401,6 +424,31 @@ final class _Harness {
     );
     registerRun(simulatorId, 0);
   }
+
+  /// 사용자 목록 [빈, 빈, 인증 1명] · 준비 · [devices] 기기 목록 · [deviceId] 실행
+  /// 성공을 등록한다 — 흐름이 끝까지 가도 등록하지 않은 명령 오류가 나지 않는다.
+  void registerDeviceLaunchFlow(
+    List<Map<String, Object?>> devices,
+    String deviceId,
+  ) {
+    rest
+      ..on('GET', firstPageUrl, buildPage(const <Map<String, Object?>>[]))
+      ..on('GET', firstPageUrl, buildPage(const <Map<String, Object?>>[]))
+      ..on(
+        'GET',
+        firstPageUrl,
+        buildPage(<Map<String, Object?>>[buildVerifiedUser('u1')]),
+      );
+    registerPreparation();
+    registerDevices(buildDevicesOutput(devices));
+    registerRun(deviceId, 0);
+  }
+
+  /// [deviceId] 로 대화형 실행한 횟수를 센다.
+  int countRuns(String deviceId) => runner.countCalls(
+    RunMode.interactive,
+    FakeCommandRunner.buildKey(RunStep.buildRunCommand(deviceId)),
+  );
 
   /// 할 일 경로의 앞 명령(pub get · 코드 생성)을 성공으로 등록한다.
   void registerPreparation() {
@@ -1912,6 +1960,10 @@ void main() {
     const recountNote =
         '(실행이 끝나면 아래 요청으로 인증된 이메일 사용자를 다시 셉니다 — 개수만 '
         '보입니다)';
+    const teamIdNote =
+        '(iOS 실기기를 고르고 ios/Flutter/dev.xcconfig 의 DEVELOPMENT_TEAM 이 '
+        '비었거나 형식에 맞지 않으면 앱을 띄우기 전에 Apple Team ID 를 묻고 그 '
+        '파일에 씁니다)';
 
     expect(await step.check(context), isA<Todo>());
     expect(step.plannedCommandLines(context), <String>[
@@ -1923,6 +1975,7 @@ void main() {
       'xcode-select -p',
       'xcrun simctl boot <고른 iPhone 시뮬레이터>',
       'open -a <Xcode 의 시뮬레이터 화면 앱>',
+      teamIdNote,
       '(앱을 띄우기 전에 앱에서 할 일을 보여 줍니다 — 가입 · 이메일 인증)',
       runLine,
       recountNote,
@@ -2742,35 +2795,14 @@ void main() {
       '묻고 xcconfig 에 씀 · 재검사 ✓ · 같은 실행에서 다시 묻지 않음', () async {
     writeTestXcconfig(root);
     final String xcconfigPath = buildTestXcconfigPath(root);
-    final harness = _Harness(root, const <String?>['y', '', fakeTeamId]);
-    harness.rest
-      ..on(
-        'GET',
-        harness.firstPageUrl,
-        buildPage(const <Map<String, Object?>>[]),
-      )
-      ..on(
-        'GET',
-        harness.firstPageUrl,
-        buildPage(const <Map<String, Object?>>[]),
-      )
-      ..on(
-        'GET',
-        harness.firstPageUrl,
-        buildPage(<Map<String, Object?>>[buildVerifiedUser('u1')]),
-      );
+    final harness = _Harness(root, const <String?>['y', '', fakeTeamId])
+      ..registerDeviceLaunchFlow(<Map<String, Object?>>[
+        buildIosDevice(),
+        buildMacOs(),
+      ], iosDeviceId);
     final String runKey = FakeCommandRunner.buildKey(
       RunStep.buildRunCommand(iosDeviceId),
     );
-    harness
-      ..registerPreparation()
-      ..registerDevices(
-        buildDevicesOutput(<Map<String, Object?>>[
-          buildIosDevice(),
-          buildMacOs(),
-        ]),
-      )
-      ..registerRun(iosDeviceId, 0);
     String? teamIdAtRun;
     harness.runner.onEffect(runKey, () {
       teamIdAtRun = readXcconfigValue(xcconfigPath, developmentTeamVariable);
@@ -2802,5 +2834,161 @@ void main() {
     // 5. 같은 실행에서 Team ID 를 다시 정해도 묻지 않는다(DeviceCheck 단계 자리).
     expect(await resolveTeamId(harness.context), fakeTeamId);
     expect(countTeamIdAsks(harness.screen), 1);
+  });
+
+  test('T-21-RUN-16: iOS 실기기 + 형식에 맞는 Team ID → 묻지 않음 · 파일 그대로 · '
+      '세션에 그 값 · 실행 1회', () async {
+    writeTestXcconfig(root, teamId: fakeTeamId);
+    final xcconfig = File(buildTestXcconfigPath(root));
+    final List<int> before = xcconfig.readAsBytesSync();
+    final harness = _Harness(root, const <String?>['y', ''])
+      ..registerDeviceLaunchFlow(<Map<String, Object?>>[
+        buildIosDevice(),
+        buildMacOs(),
+      ], iosDeviceId);
+
+    expect(await harness.run(), wizardExitDone, reason: harness.output);
+    expect(countTeamIdAsks(harness.screen), 0);
+    expect(xcconfig.readAsBytesSync(), before);
+    expect(harness.context.session.appleTeamId, fakeTeamId);
+    expect(harness.countRuns(iosDeviceId), 1);
+  });
+
+  test('T-21-RUN-17: iOS 시뮬레이터 + 빈 Team ID → 묻지 않음 · 파일 그대로 · '
+      '세션 비어 있음 · 실행 1회', () async {
+    writeTestXcconfig(root);
+    final xcconfig = File(buildTestXcconfigPath(root));
+    final List<int> before = xcconfig.readAsBytesSync();
+    final harness = _Harness(root, const <String?>['y', ''])
+      ..registerDeviceLaunchFlow(<Map<String, Object?>>[
+        buildSimulator(),
+      ], simulatorId);
+
+    expect(await harness.run(), wizardExitDone, reason: harness.output);
+    expect(countTeamIdAsks(harness.screen), 0);
+    expect(xcconfig.readAsBytesSync(), before);
+    expect(harness.context.session.appleTeamId, isNull);
+    expect(harness.countRuns(simulatorId), 1);
+  });
+
+  test('T-21-RUN-18: Android 실기기 + 빈 Team ID → 묻지 않음 · 파일 그대로 · '
+      '세션 비어 있음 · 실행 1회', () async {
+    writeTestXcconfig(root);
+    final xcconfig = File(buildTestXcconfigPath(root));
+    final List<int> before = xcconfig.readAsBytesSync();
+    final harness = _Harness(root, const <String?>['y', ''])
+      ..registerDeviceLaunchFlow(<Map<String, Object?>>[
+        buildAndroidDevice(),
+      ], androidDeviceId);
+
+    expect(await harness.run(), wizardExitDone, reason: harness.output);
+    expect(countTeamIdAsks(harness.screen), 0);
+    expect(xcconfig.readAsBytesSync(), before);
+    expect(harness.context.session.appleTeamId, isNull);
+    expect(harness.countRuns(androidDeviceId), 1);
+  });
+
+  test('T-21-RUN-19: Android 에뮬레이터 + 빈 Team ID → 묻지 않음 · 파일 그대로 · '
+      '세션 비어 있음 · 실행 1회', () async {
+    writeTestXcconfig(root);
+    final xcconfig = File(buildTestXcconfigPath(root));
+    final List<int> before = xcconfig.readAsBytesSync();
+    final harness = _Harness(root, const <String?>['y', ''])
+      ..registerDeviceLaunchFlow(<Map<String, Object?>>[
+        buildAndroidEmulator(),
+      ], androidEmulatorId);
+
+    expect(await harness.run(), wizardExitDone, reason: harness.output);
+    expect(countTeamIdAsks(harness.screen), 0);
+    expect(xcconfig.readAsBytesSync(), before);
+    expect(harness.context.session.appleTeamId, isNull);
+    expect(harness.countRuns(androidEmulatorId), 1);
+  });
+
+  test('T-21-RUN-20: iOS 실기기 + 빈 Team ID + 입력 끝 → 멈춤 · 실행 0 · 안내 줄 '
+      '없음 · 파일 그대로', () async {
+    writeTestXcconfig(root);
+    final xcconfig = File(buildTestXcconfigPath(root));
+    final List<int> before = xcconfig.readAsBytesSync();
+    final harness = _Harness(root, const <String?>['y', ''])
+      ..registerDeviceLaunchFlow(<Map<String, Object?>>[
+        buildIosDevice(),
+      ], iosDeviceId);
+
+    expect(await harness.run(), wizardExitStopped, reason: harness.output);
+    expect(harness.countRuns(iosDeviceId), 0);
+    expect(harness.output, isNot(contains(RunStep.quitLine)));
+    expect(xcconfig.readAsBytesSync(), before);
+    expect(harness.context.session.appleTeamId, isNull);
+  });
+
+  test('T-21-RUN-21: iOS 실기기 + 빈 Team ID + 형식 3회 틀림 → 멈춤 · 실행 0 · '
+      '안내 줄 없음 · 파일 그대로', () async {
+    writeTestXcconfig(root);
+    final xcconfig = File(buildTestXcconfigPath(root));
+    final List<int> before = xcconfig.readAsBytesSync();
+    final harness =
+        _Harness(root, const <String?>['y', '', 'team', 'teamid1234', 'TEAM'])
+          ..registerDeviceLaunchFlow(<Map<String, Object?>>[
+            buildIosDevice(),
+          ], iosDeviceId);
+
+    expect(await harness.run(), wizardExitStopped, reason: harness.output);
+    expect(harness.countRuns(iosDeviceId), 0);
+    expect(harness.output, isNot(contains(RunStep.quitLine)));
+    expect(xcconfig.readAsBytesSync(), before);
+    expect(harness.context.session.appleTeamId, isNull);
+    expect(countText(harness.output, 'Apple Team ID 형식이 맞지 않습니다'), 3);
+  });
+
+  test('T-21-RUN-22: iOS 실기기 + xcconfig 에 DEVELOPMENT_TEAM 줄 없음 → 묻지 '
+      '않고 실패 줄 · 멈춤 · 실행 0 · 파일 그대로', () async {
+    final xcconfig = File(buildTestXcconfigPath(root))
+      ..parent.createSync(recursive: true)
+      ..writeAsStringSync('FLAVOR = dev\n');
+    final List<int> before = xcconfig.readAsBytesSync();
+    final harness = _Harness(root, const <String?>['y', ''])
+      ..registerDeviceLaunchFlow(<Map<String, Object?>>[
+        buildIosDevice(),
+      ], iosDeviceId);
+
+    expect(await harness.run(), wizardExitStopped, reason: harness.output);
+    expect(harness.output, contains('실패 — 실행하지 못했습니다 — ConfigEditException: '));
+    expect(harness.output, contains('DEVELOPMENT_TEAM 변수가 없습니다'));
+    expect(countTeamIdAsks(harness.screen), 0);
+    expect(harness.countRuns(iosDeviceId), 0);
+    expect(harness.output, isNot(contains(RunStep.quitLine)));
+    expect(xcconfig.readAsBytesSync(), before);
+  });
+
+  test('T-21-RUN-23: 실행 계획의 Team ID 괄호 줄은 flavor xcconfig 경로를 쓰고 '
+      '안내 괄호 줄 바로 앞이다', () {
+    final WizardContext dev = buildTestContext(projectRoot: root);
+    final WizardContext stg = buildTestContext(
+      projectRoot: root,
+      flavor: Flavor.stg,
+    );
+
+    expect(
+      RunStep.buildTeamIdPlanNote(dev),
+      '(iOS 실기기를 고르고 ios/Flutter/dev.xcconfig 의 DEVELOPMENT_TEAM 이 '
+      '비었거나 형식에 맞지 않으면 앱을 띄우기 전에 Apple Team ID 를 묻고 그 '
+      '파일에 씁니다)',
+    );
+    expect(
+      RunStep.buildTeamIdPlanNote(stg),
+      '(iOS 실기기를 고르고 ios/Flutter/stg.xcconfig 의 DEVELOPMENT_TEAM 이 '
+      '비었거나 형식에 맞지 않으면 앱을 띄우기 전에 Apple Team ID 를 묻고 그 '
+      '파일에 씁니다)',
+    );
+    for (final context in <WizardContext>[dev, stg]) {
+      final List<String> lines = RunStep.buildLaunchPlanLines(
+        context,
+        guideNote: '(안내)',
+      );
+      final int guide = lines.indexOf('(안내)');
+      expect(guide, greaterThan(0));
+      expect(lines[guide - 1], RunStep.buildTeamIdPlanNote(context));
+    }
   });
 }
