@@ -104,7 +104,10 @@ export type NaverProfileToCustomTokenInput = {
   accessToken: string;
   /** onCall `request.auth?.uid` — 미인증 호출이면 undefined (D-49). */
   callerUid: string | undefined;
-  /** `isAnonymousCaller(request.auth)` 결과 — 비익명 caller 가드 입력. */
+  /**
+   * `isAnonymousCaller(request.auth)` 결과 — 비익명 caller 가드 입력.
+   * 익명이면 resolveIdentity 가 미인증 caller 와 같게 다룬다.
+   */
   callerIsAnonymous: boolean;
   /**
    * `parseTermsAcceptanceJson(request.data?.termsAcceptanceSnapshot)` 결과.
@@ -288,7 +291,6 @@ export async function fetchNaverProfile(input: {
  * 4. caller switch on conflictKind (D-32 carry-forward).
  *    - 'email_in_use' → already-exists
  *      (errorAccountExistsWithDifferentCredential)
- *    - 'anonymous_existing_collision' → 동일
  *    - 'caller_identity_mismatch' → permission-denied (errorReauthUserMismatch)
  * 5. createCustomToken — 1h 만료. throw → internal (errorUnknown).
  * 6. termsSnapshot 이 있고 isNewUser 일 때만 termsAccepted mirror

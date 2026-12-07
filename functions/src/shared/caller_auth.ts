@@ -1,11 +1,11 @@
 // debug reauth-login-auto-merge (2026-09-17) — Custom Token callable caller 판정.
 //
-// 3 Custom Token provider (kakao / naver / line) 의 callable 은 미인증 · 익명 ·
-// 정식 로그인 caller 를 모두 받는다. 익명 caller 는 "익명 → 소셜 승격" 이라
-// 새 identity 를 caller uid 에 등록하는 것이 설계지만, 정식 로그인 caller 가
-// 같은 경로를 타면 사용자 동의 없는 provider 연결 + 프로필 덮어쓰기가 된다
-// (재인증 로그인 화면에서 실제 도달). `resolveIdentity` 가 두 caller 를
-// 구분할 수 있도록 판정을 한 곳에 둔다.
+// 3 Custom Token provider (kakao / naver / line) 의 로그인 callable 은
+// 미인증 · 익명 · 정식 로그인 caller 를 모두 받는다. 익명 caller 는
+// `resolveIdentity` 가 미인증 caller 와 같게 다룬다 (새 가입은 사전
+// createUser uid · 재로그인은 매핑 uid). 정식 caller 는 자기 계정에 매핑된
+// identity 로만 통과한다 (동의 없는 연결 · 프로필 덮어쓰기 차단). 그 판정
+// 입력을 이 한 곳에서 만든다.
 
 /**
  * onCall `request.auth` 중 caller 판정에 필요한 부분 shape.

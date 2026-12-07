@@ -212,19 +212,13 @@ async function mirrorRefreshedEmail(
  * helper 는 충돌을 *detect* 만 한다 (HttpsError throw 책임은 caller).
  *
  * - `null` — 정상 path (충돌 없음).
- * - `'email_in_use'` — Two detect paths: (1) [기존, !callerUid 분기]
- *   `createUser` 가 `auth/email-already-exists` rejection (Kakao biz / Naver
- *   email consent). (2) [Phase 9.2 Gap B — HUMAN-UAT 2026-05-11] callerUid
- *   분기 + userInfo.email 제공 + `getUserByEmail` 결과 providerData[] 가
- *   conflictingProviders 포함. caller (naverCustomToken/kakaoCustomToken)
- *   switch case 'email_in_use' 분기가 둘 다 동일하게 already-exists HttpsError
- *   throw. Phase 17 (Account Linking) — see ROADMAP.md.
- * - `'anonymous_existing_collision'` — 익명 사용자 (`callerUid` 가 anonymous
- *   uid) 가 *기존* identity_index 매핑이 존재하는 provider 사용자로 로그인
- *   시도. helper 는 first-write-wins 로 existing.firebaseUid 를 반환하지만,
- *   caller 가 anonymous Firestore 데이터 손실 / UID hijack 위험을 인지하고
- *   `already-exists` HttpsError throw (Phase 17 Account Linking 이 자동
- *   마이그레이션 처리).
+ * - `'email_in_use'` — 두 경로: (1) 미인증 · 익명 호출의 첫 가입 — 사전
+ *   `createUser` 가 `auth/email-already-exists` (Kakao biz / Naver email
+ *   consent). (2) 정식 caller 의 이메일 블록 — userInfo.email 제공 +
+ *   `getUserByEmail` 결과가 다른 계정 (native providerData 또는
+ *   identity_index 역조회의 Custom Token slug). caller
+ *   (naverCustomToken/kakaoCustomToken/lineCustomToken) 의 switch case
+ *   'email_in_use' 분기가 둘 다 동일하게 already-exists HttpsError throw.
  *
  * D-33 (layering) — helper 가 `firebase-functions/https` import 미추가. caller
  * 가 conflictKind 보고 정책 (throw / migrate / link) 자유롭게 선택. Phase
@@ -331,7 +325,8 @@ export const CUSTOM_TOKEN_PROVIDER_PRIORITY: readonly ProviderId[] = [
  *
  * **읽기 순서 계약**: 본 helper 는 `db.runTransaction` **밖**에서만 호출되어야
  * 한다. transaction 내부에서 호출하면 Firestore 의 "all reads before all
- * writes" 제약을 위반할 수 있다 (WR-05 / R12 회귀 계열).
+ * writes" 제약을 위반할 수 있다 (WR-05 회귀 계열 — transaction 안에서 쓰기
+ * 뒤 read 는 실패한다).
  *
  * **PII 정책 (D-51 / Pitfall 7)**: 반환 타입은
  * `CUSTOM_TOKEN_PROVIDER_PRIORITY` 화이트리스트 값 (kakao / naver / line) 또는
@@ -349,8 +344,8 @@ export const CUSTOM_TOKEN_PROVIDER_PRIORITY: readonly ProviderId[] = [
  * `identity_index` 문서를 만들기 때문에 이 상태는 Phase 16 의 정상 상태다.
  * 이때 형제 slug 를 라벨로 내보내면 사용자에게 쓰지도 않는 provider 로
  * 로그인하라고 안내하게 되므로 (`AccountLinkingSheet` step 1 CTA), `null` 을
- * 돌려 기존 transaction 경로 (`anonymous_existing_collision` — caller 자신의
- * slug 라벨) 에 위임한다 (T-16-17-10).
+ * 돌려 호출자가 라벨 없음으로 다룬다 — 첫 가입 경로는 `unknown`, 정식
+ * caller 이메일 블록은 충돌 아님 (T-16-17-10).
  *
  * **self 판정의 기준은 `providerUserId` 다 (WR-03 / 4차 리뷰)**: `identity_index`
  * 문서 ID 가 `{provider}:{providerUserId}` 이므로 **동일 provider 라도 sub 가
@@ -413,8 +408,8 @@ export async function resolveCustomTokenExistingProvider(
     // CR-01: 기존 계정이 caller provider 를 이미 보유 → cross-provider 충돌이
     // 아니라 자기 계정 재로그인이다. 형제 slug 를 라벨로 내보내면 사용자에게
     // 쓰지도 않는 provider 를 안내하게 되므로 (proactive linking 이 만든
-    // multi-identity 계정에서 발생), null 로 기존 transaction 경로
-    // (anonymous_existing_collision) 에 위임한다.
+    // multi-identity 계정에서 발생), null 을 돌려 호출자가 라벨 없음으로
+    // 다룬다 — 첫 가입 경로는 `unknown`, 정식 caller 이메일 블록은 충돌 아님.
     if (selfMatched) return null;
 
     // 입력 문서 순서와 무관하게 고정 우선순위로 결정 (결정성 보장).
@@ -561,18 +556,23 @@ async function deletePreCreatedUser(uid: string): Promise<void> {
 }
 
 /**
- * Identity Index lookup-first + seed UID + Pitfall 4 회피 (D-10, D-13).
+ * Identity Index lookup-first + 사전 createUser uid + Pitfall 4 회피 (D-10,
+ * D-13).
+ *
+ * 익명 호출은 미인증 호출과 같다 (판정 줄에서 callerUid 를 비운다). 정식
+ * caller 는 자기 계정에 매핑된 identity 로만 통과한다 (비익명 caller 가드).
  *
  * 흐름:
- * 1. transaction 외부에서 비-tx read 로 미존재 + caller 없음 인지 시
+ * 1. transaction 외부에서 비-tx read 로 미존재 + 미인증 · 익명 호출 인지 시
  *    `admin.auth().createUser()` 1회 호출 — transaction body 외부에서.
  *    (Pitfall 4 회피 — Firestore runTransaction 은 default 5회 retry 이고
  *    transaction body 안에서 createUser 호출 시 retry 마다 신규 사용자
  *    생성 위험.)
  * 2. transaction 내부에서 tx.get → existence check → tx.set:
- *    - 존재: existing.firebaseUid 반환 (D-12 first-write-wins)
- *    - 미존재 + callerUid 있음: callerUid 사용
- *    - 미존재 + 미인증 호출: 사전 createUser uid 사용
+ *    - 존재: existing.firebaseUid 반환 (D-12 first-write-wins) — 미인증 ·
+ *      익명 호출은 매핑 uid 로 로그인, 정식 caller 는 자기 매핑일 때만
+ *    - 미존재 + 정식 caller: 가드가 쓰기 없이 반환
+ *    - 미존재 + 미인증 · 익명 호출: 사전 createUser uid 로 등록
  *    - tx.set(idxRef, {firebaseUid, provider, providerUserId, linkedAt,
  *      lastSeenAt})
  *    - tx.set(userRef, {linkedProviders: arrayUnion({providerId,
@@ -583,7 +583,7 @@ async function deletePreCreatedUser(uid: string): Promise<void> {
  *      · providerLinkedAt ← Pitfall 5 회피 (linkedAt 은 arrayUnion 객체 밖
  *        별도 map)
  *      · signUpProviderId ← Phase 16.7 D-16 (가입 수단 — 신규 등록 분기에서만.
- *        기존 identity 재사용(재로그인 · R12 빈 익명 재사용) · 비익명 caller
+ *        기존 identity 재사용(재로그인) · 비익명 caller
  *        가드 · race-loser 는 users write 자체가 없다, D-18)
  * 3. transaction 이후 (tx 밖 · best-effort): 재로그인 (isNewUser=false +
  *    userInfo) 이면 로그인 계정 `users/{uid}` 를 1회 read 해
@@ -690,7 +690,7 @@ export async function resolveIdentity(
   const userRefFor = (uid: string) => db.collection("users").doc(uid);
 
   // Step 1: 비-tx read — Pitfall 4 (transaction retry 시 createUser 다중호출)
-  // 회피. 미존재 + 미인증 → createUser 1회 사전 호출.
+  // 회피. 미존재 + 미인증 · 익명 호출 → createUser 1회 사전 호출.
   //
   // emailVerified — **email 을 받지 않는 provider 는 `true`**. OAuth Custom
   // Token 사용자는 외부 IdP 가 인증을 책임지고, 이게 없으면 Firebase Auth 의
@@ -746,16 +746,12 @@ export async function resolveIdentity(
 
   // Step 0.5 (Phase 9.2 Gap B close — HUMAN-UAT 2026-05-11):
   //
-  // 익명승격 path (callerUid 가 익명 user uid + userInfo.email 제공) + 동일
-  // 이메일이 이미 *다른* provider 로 가입된 시나리오 에서 createUser pre-step
-  // 이 skip 되어 email_in_use detect 미발동 회귀를 차단.
+  // 이메일 블록은 정식 caller 의 자기 매핑 재로그인에서만 돈다 (callerUid
+  // + userInfo.email) — 이 경로는 createUser 를 부르지 않으므로, 이메일
+  // 주인이 다른 계정이면 여기서 email_in_use 를 detect 한다.
   //
-  // 기존 detect path (line 229~250 의 createUser try/catch) 는 !callerUid
-  // 분기에서만 활성 — 익명승격 path (callerUid 존재) 는 createUser 호출 0.
-  // 동일 이메일의 기존 user (예: Facebook 가입자) 와의 충돌은 transaction
-  // 으로 진입되어 신규 identity_index 등록 + Firebase Auth user 미창출
-  // (anonymous user record 재활용) 경로로 silent. 사용자는 verifyEmailScreen
-  // 의 'email 미설정' 상태에 stuck.
+  // 미인증 · 익명 호출의 첫 가입 이메일 충돌은 아래 사전 createUser 의 중복
+  // 이메일 오류 (`auth/email-already-exists`) 가 잡는다.
   //
   // **R2 Path A-narrow boundary 보존**: helper 는 detect 만 책임 (D-33 layering)
   // — caller (naverCustomToken / kakaoCustomToken) 의 기존 switch case
@@ -798,7 +794,7 @@ export async function resolveIdentity(
   // · `linkLineProvider`)의 익명 거부 게이트(T-16-10-01)도 우회한다. 다른 계정에 매핑된
   // identity 는 "다른 계정으로 전환" 을 뜻하므로 역시 거부한다.
   //
-  // 익명 caller (익명 → 소셜 승격) 와 미인증 caller 는 기존 경로 그대로다.
+  // 익명 caller 는 판정 줄에서 미인증 caller 와 같아져 가드 대상이 아니다.
   // `callerIsAnonymous` 미지정은 비익명으로 다룬다 (fail-closed).
   //
   // 비-tx 스냅샷으로 명백한 불일치를 부작용(Step 0.5 email lookup 포함)
@@ -834,8 +830,6 @@ export async function resolveIdentity(
       // (apple.com 등) 가 붙어 있으면 자기 계정을 가리키는 email_in_use
       // (409) 가 던져졌다. 매핑 uid 와 email 소유 uid 가 **같을 때만** self 다
       // — 다르면 (다른 계정이 그 email 을 소유) 기존 충돌 판정을 유지한다.
-      // self 판정 뒤에는 transaction 이 R12 정책 (빈 익명 → 재사용 / 데이터
-      // 있는 익명 → anonymous_existing_collision) 을 그대로 적용한다.
       const isSelf =
         existingByEmail.uid === callerUid ||
         existingByEmail.uid === readIndexedFirebaseUid(idxSnapPre);
@@ -1150,8 +1144,8 @@ export async function resolveIdentity(
   // 프로필 필드 stale. 사용자가 IdP 측 프로필 변경/삭제 시 starter-kit 에
   // 반영 안 되는 회귀.
   //
-  // **best-effort 정책 (R9 strict 와 차이):** R9 (anonymous→소셜 신규 등록의
-  // emailVerified 갱신) 는 보안 회귀 차단 의무 → strict throw. 본 R10-FOLLOWUP
+  // **best-effort 정책 (위 정식 caller 보상과 차이):** 정식 caller 보상
+  // (emailVerified 갱신) 은 보안 회귀 차단 의무 → strict throw. 본 R10-FOLLOWUP
   // 의 재로그인 프로필 refresh 는 UI freshness 정도 → best-effort + logger.warn
   // (R2 orphan cleanup 패턴과 동일). updateUser 실패가 caller 정상 path 차단
   // 하지 않음.

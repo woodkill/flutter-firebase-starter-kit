@@ -235,10 +235,11 @@ export const lineCustomToken = onCall<LineCustomTokenRequest>(
     case "email_in_use":
       // quick 260928-luw — LINE ID token 에 email 이 있을 때 도달한다.
       // `resolveIdentity` 가 `email_in_use` 를 반환하는 두 경로:
-      // (1) caller 가 있고 `userInfo.email` 이 있을 때 `getUserByEmail` 로
-      //     다른 계정 (native providerData 또는 identity_index 역조회의
-      //     Custom Token slug) 을 찾은 경우,
-      // (2) caller 가 없을 때 `createUser` 가 `auth/email-already-in-use`.
+      // (1) 정식 caller 의 자기 매핑 재로그인에서 이메일 주인이 다른 계정일
+      //     때 — `getUserByEmail` 로 그 계정 (native providerData 또는
+      //     identity_index 역조회의 Custom Token slug) 을 찾은 경우,
+      // (2) 미인증 · 익명 호출의 첫 가입에서 사전 `createUser` 가
+      //     `auth/email-already-exists`.
       //
       // **ops 주의:** email 권한이 없는 채널 (킷 dev 채널 포함) 은 payload 에
       // email 이 없어 이 arm 이 발화하지 않는다. `line_email_collision` 을
