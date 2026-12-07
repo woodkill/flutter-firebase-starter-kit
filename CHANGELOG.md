@@ -14,9 +14,17 @@
 
 ## [Unreleased]
 
+### 사용자 조치
+
+- 저장소에 같은 이름의 백업 규칙 파일(`android/app/src/main/res/xml/backup_rules.xml` · `android/app/src/main/res/xml/data_extraction_rules.xml`)이 있으면 merge 가 두 파일에 `CONFLICT (add/add)` 를 출력한다 — `docs/guide.md` 「사용자 소유 표면」 45행의 「충돌 시 조치」 로 풀고 `git commit --no-edit` 로 merge 를 마친다.
+- `android/app/src/main/AndroidManifest.xml` 이 다른 이름의 백업 규칙 파일을 가리키면 그 속성 줄에서 `CONFLICT (content)` 가 난다 — 같은 45행의 「충돌 시 조치」 로 푼다.
+- 내 시험이 백업 규칙 파일의 exclude 목록을 고정하고 있으면 그 목록에 `<exclude domain="sharedpref" path="." />` 줄을 더한다.
+- 백업 규칙 파일이 없던 저장소는 할 일이 없다.
+
 ### Fixed
 
 - 같은 이메일로 다른 수단에 가입된 계정이 있어 계정 연결 시트가 처음 누른 수단의 연결까지 맡는 경우(예: 처음 누른 수단이 Google 이거나 iPhone 에서 추적 허용(ATT)을 하지 않은 Facebook 일 때), 시트의 기존 수단 버튼(Google · Apple · Facebook)을 누르면 그 수단으로 기존 계정에 로그인한 다음 처음 누른 수단을 그 계정에 한 번 연결한다. 시트는 게스트이거나 로그인하지 않은 상태에서 열리는데 지금까지는 기존 계정에 로그인하지 않은 채 연결을 시도해, Apple 버튼은 일반 오류 안내와 함께 시트가 닫히고 게스트로 남았다. 로그인한 계정의 이메일이 시트가 안내한 계정의 이메일과 같을 때만 연결하고(다른 Apple ID · Google 계정을 고르면 그 계정으로 로그인만 한다), 연결을 건너뛰거나 연결이 실패해도 로그인은 그대로이며 기존 수단으로 로그인만 하는 시트 버튼과 같은 「… 계정으로 로그인했습니다. 다른 로그인 수단은 설정 > 내 계정 > 계정 연결에서 추가할 수 있습니다.」 안내가 뜬다. 로그인 단계가 실패하면 시트가 남고 로그인 실패 문구가 뜨며, 재인증을 요구하며 시트를 닫고 로그인 화면으로 보내던 동작은 없어진다. 시트 동작 설명은 `docs/guide.md` 「알아 둘 동작」 의 「같은 이메일로 다른 수단 로그인」 에 있다. `AuthRepository.linkPendingNativeCredential` 의 반환형이 `Future<Result<User>?>` 에서 `Future<Result<PendingLinkOutcome>?>`(새 `lib/features/auth/data/pending_link_outcome.dart` — `linked` · `signedInOnly`)로 바뀐다 — 이 메서드를 직접 부르거나 mock 하는 내 코드 · 시험은 성공 값을 `PendingLinkOutcome` 으로 받도록 고치고, 그런 코드가 없다면 고칠 곳이 없다. `lib/l10n/app_en.arb` 의 문구 키 10개는 설명(`description`)만 바뀌고 값은 그대로다. 바뀐 파일은 `lib/features/auth/data/auth_repository.dart` · `lib/features/auth/data/pending_link_outcome.dart`(새) · `lib/features/auth/presentation/_widgets/account_linking_sheet.dart` · `lib/features/auth/presentation/login_screen.dart`(주석) · `lib/core/error/app_exception.dart`(주석) · `lib/l10n/app_en.arb` · `lib/l10n/generated/app_localizations.dart` · `docs/guide.md` · 시험이고, 그 파일들을 고치지 않았다면 merge 로 끝난다.
+- Apple 로그인을 한 번 한 Android 앱이 Google 백업 · 기기 간 이동으로 복원되면(앱을 지웠다가 다시 설치하거나 새 폰으로 옮긴 경우) Apple 로그인 · 연결 · 재인증이 Apple 화면을 열기 전에 「서비스를 일시적으로 사용할 수 없습니다.」 로 끝나고, 앱 데이터를 지울 때까지 계속 실패했다. Firebase 로그인이 `shared_prefs` 에 둔 키 파일은 백업으로 옮겨지지만 그 파일을 잠근 Android Keystore 열쇠는 옮겨지지 않기 때문이다. 이제 `android/app/src/main/AndroidManifest.xml` 의 `<application>` 이 새 규칙 파일 `android/app/src/main/res/xml/backup_rules.xml`(Android 11 이하) · `android/app/src/main/res/xml/data_extraction_rules.xml`(Android 12 이상 · Google 백업 · 기기 간 이동)을 가리키고, 세 곳 모두에서 `shared_prefs` 폴더를 통째로 뺀다. 이 규칙이 든 빌드는 그 전 빌드가 만든 백업을 복원할 때도 이 폴더를 받지 않으므로, 이미 증상이 난 설치는 앱을 업데이트하는 것만으로는 풀리지 않고 앱 데이터를 지우거나 앱을 지우고 새 빌드를 다시 설치하면 풀린다. 대가로 복원된 앱은 SharedPreferences 에 둔 값(약관 동의 · 온보딩 · 테마 · 언어 · 알림 처리 기록과 내 앱이 둔 값) 없이 온보딩부터 다시 시작하고, 사용자는 다시 로그인한다. 동작 설명은 `docs/guide.md` 「알아 둘 동작」 의 「앱 데이터 백업 · 복원」 에 있다. 바뀐 파일은 `android/app/src/main/AndroidManifest.xml` · `android/app/src/main/res/xml/backup_rules.xml`(새) · `android/app/src/main/res/xml/data_extraction_rules.xml`(새) · `docs/guide.md` · 시험이고, 그 파일들을 고치지 않았다면 merge 로 끝난다.
 
 ## [1.0.0-rc.19] - 2026-12-06
 

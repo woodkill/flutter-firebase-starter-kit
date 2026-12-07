@@ -4544,6 +4544,10 @@ git update-index --skip-worktree lib/core/firebase/firebase_options_dev.dart ios
 블록의 `git merge` 가 다른 충돌로 멈추면 규칙 1 · 2 로 풀고 `git commit --no-edit` 한 뒤 남은 세 줄을 실행한다.
 - stg · prod 에도 `scripts/firebase-configure.sh` 를 실행했다면 그 flavor 의 파일도 같은 줄에 더한다.
 
+**규칙 5 — 킷이 새로 더한 파일이 내 저장소에도 같은 경로에 있다.**
+- merge 가 `CONFLICT (add/add)` 를 출력하고 `git status` 에 그 파일이 `both added` 로 보인다.
+- 「사용자 소유 표면」 표에 있는 파일이면 그 행의 「충돌 시 조치」 를 따르고, 표에 없는 파일은 규칙 2 처럼 직접 합친다.
+
 ### 바꾸지 않는 것
 
 **Dart 패키지명 `flutter_starter_kit` 은 그대로 둔다.**
@@ -4636,6 +4640,7 @@ merge 뒤 사용자가 손봐야 하는 판은 MAJOR 다 — 사용자 소유 �
 | 42 | `lib/features/onboarding/presentation/app_terms_confirmations.dart` | 약관 동의 묶음의 필수 확인 행(`buildAppTermsConfirmations`) | 없음 | 충돌 없음(킷 판은 빈 목록) |
 | 43 | `lib/features/auth/presentation/app_login_events.dart` | 로그인 시트 · 화면 이벤트를 받는 함수(`handleAppLoginEvent`) | 없음 | 충돌 없음(킷 판은 빈 함수) |
 | 44 | `lib/features/terms/presentation/app_terms_documents.dart` | 약관 「상세 보기」 가 여는 문서(`buildAppTermsDocuments` — 이용약관 · 개인정보처리방침 주소) | 없음 | 충돌 없음(킷 판은 두 약관 모두 앱 안 화면) |
+| 45 | `android/app/src/main/res/xml/backup_rules.xml` · `android/app/src/main/res/xml/data_extraction_rules.xml` | 백업 · 기기 간 이동에서 뺄 내 앱 파일(각 절의 `<exclude>` 줄) | 중간 (킷이 뺄 경로를 더한다) | 같은 이름의 내 파일이 있어 merge 가 `CONFLICT (add/add)` 를 출력하면 파일마다 `git checkout --ours -- <파일>` 로 내 파일을 남기고, 세 절(`<full-backup-content>` · `<cloud-backup>` · `<device-transfer>`)마다 그 절의 마지막 `<exclude` 줄 다음에 같은 들여쓰기로 `<exclude domain="sharedpref" path="." />` 를 한 줄씩 더한 뒤 `git add <파일>` 한다 · `AndroidManifest.xml` 이 다른 이름의 내 규칙 파일을 가리켜 그 두 속성 줄이 충돌하면 내 두 줄만 남기고 내 규칙 파일 두 개의 세 절에 같은 줄을 더한 뒤 `git add android/app/src/main/AndroidManifest.xml <내 규칙 파일 두 개>` 한다(킷이 더한 두 파일은 쓰이지 않고 남는다) |
 
 ### 확인 방법
 
@@ -5364,7 +5369,7 @@ iOS 변형 golden)은 [테스트 안내](../test/README.md) 에 있다.
 
 ## 알아 둘 동작
 
-앱 사용자가 로그인 · 계정 화면과 시스템 바에서 보게 되는 동작을 짧게 모은다. 항목 끝의 「바꾸려면」 이 고칠 파일이다.
+앱 사용자가 로그인 · 계정 화면과 시스템 바, 앱 재설치 · 새 폰 복원 뒤에 보게 되는 동작을 짧게 모은다. 항목 끝의 「바꾸려면」 이 고칠 파일이다.
 
 **로그인 화면.**
 - 켠 소셜 로그인 수단의 버튼이 위에서부터 놓이고(수단이 적어도 위 정렬 그대로다), 그 아래 「또는」 구분선 · 「이메일로 계속」 · 가입 링크가 있다.
@@ -5483,3 +5488,13 @@ iOS 변형 golden)은 [테스트 안내](../test/README.md) 에 있다.
   - Android 10 ~ 11 은 네이티브 스플래시의 내비게이션 바가 검정이라 Flutter 스플래시로 넘어갈 때 스플래시 배경색으로 바뀐다.
   - 다크 모드 · 3버튼 내비게이션에서는 스플래시가 끝나는 순간 내비게이션 바 자리가 한두 프레임 앱 바탕색으로 보였다가 막으로 바뀔 수 있다.
 - 바꾸려면: `lib/core/theme/app_system_bars.dart`(앱 기본값) · `lib/features/splash/presentation/splash_frame.dart`(스플래시) · `lib/core/bootstrap.dart`(켜는 코드).
+
+**앱 데이터 백업 · 복원.**
+- Android 의 Google 백업과 기기 간 이동은 앱의 `shared_prefs` 폴더를 옮기지 않는다 — 앱을 지웠다가 다시 설치하거나 새 폰으로 옮긴 앱은 온보딩 · 약관 동의부터 다시 시작하고, 사용자는 다시 로그인한다.
+  - 킷이 이 폴더에 두는 값은 약관 동의 · 온보딩 · 테마 · 언어 · 알림 처리 기록이고, 내 앱이 SharedPreferences 에 둔 값도 복원되지 않는다.
+- 이 폴더를 빼는 까닭은 Firebase 로그인의 키 파일이다 — 백업은 그 파일만 옮기고 파일을 잠근 Android Keystore 열쇠는 옮기지 않아, 그대로 두면 복원된 앱에서 Apple 로그인 · 연결 · 재인증이 Apple 화면을 열기 전에 실패한다.
+- 이 규칙이 든 빌드는 그 전 빌드가 만든 백업을 복원할 때도 `shared_prefs` 를 받지 않는다.
+  - 이미 Apple 로그인이 곧바로 실패하는 설치는 앱을 새 빌드로 업데이트하는 것만으로는 풀리지 않는다. 앱 데이터를 지우거나 앱을 지우고 새 빌드를 다시 설치하면 풀린다.
+- 내 앱 파일을 백업에서 더 빼려면 `android/app/src/main/res/xml/backup_rules.xml`(Android 11 이하)과 `android/app/src/main/res/xml/data_extraction_rules.xml`(Android 12 이상 · `<cloud-backup>` · `<device-transfer>` 두 절)의 각 절에 `<exclude>` 줄을 더한다.
+  - `<include>` 를 하나라도 두면 적은 것만 백업되므로 `<exclude>` 만 쓴다.
+- 바꾸려면: 두 규칙 파일과 그 파일을 가리키는 `android/app/src/main/AndroidManifest.xml` 의 `<application>` 속성 두 줄.
