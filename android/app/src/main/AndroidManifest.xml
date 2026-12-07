@@ -3,7 +3,20 @@
     <application
         android:label="${appName}"
         android:name="${applicationName}"
+        android:fullBackupContent="@xml/backup_rules"
+        android:dataExtractionRules="@xml/data_extraction_rules"
         android:icon="@mipmap/ic_launcher">
+        <!-- 기기 백업 규칙. 자동 백업(Google 백업)과 기기 간 이동에서 shared_prefs 폴더를
+             통째로 뺀다. 규칙은 res/xml 의 두 파일(Android 11 이하 전체 백업 규칙 ·
+             Android 12 이상 데이터 추출 규칙)에 있다. 백업 자체는 끄지 않는다 — 끄면 앱의
+             다른 저장까지 빠진다.
+             까닭: Firebase 로그인은 이 폴더에 Android Keystore 열쇠로 잠근 키 파일을 두는데,
+             백업은 열쇠를 옮기지 않아 복원된 앱의 Apple 로그인이 Apple 화면을 열기 전에
+             실패한다. 대가: 복원된 앱은 SharedPreferences 값 없이 처음 상태로 시작하고
+             사용자는 다시 로그인한다. 내 규칙을 더하는 법은 두 파일의 머리 주석에 있다.
+             대조 테스트는 android_backup_rules_contract_test 다.
+
+             이 주석에 XML 속성 리터럴을 쓰지 않는 이유는 아래 Naver 블록과 같다. -->
         <!-- 최근 앱 자동 제거 (debug notification-task-duplication RC2 · 2026-10-03).
              알림 탭으로 만든 task 의 루트 Activity 는 홈(런처) 발 실행이 아니라서
              시스템 뒤로에서 finish 된다(Android 12+ 의 「루트 런처 Activity 는 뒤로 대신
