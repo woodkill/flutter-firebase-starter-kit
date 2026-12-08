@@ -29,7 +29,7 @@
  *  - Test 4: exp 만료 → unauthenticated HttpsError
  *  - Test 5: nonce raw mismatch → unauthenticated HttpsError
  *  - Test 6: JWKS fetch 실패 (JWKSNoMatchingKey) → unauthenticated
- *  - Test 7: 익명 호출자 + identity_index 미등록 → seed UID = request.auth.uid
+ *  - Test 7: 익명 호출자 + identity_index 미등록 → 사전 createUser uid 로 새 계정
  *  - Test 8: 미인증 호출자 + identity_index 미등록 → 새 UID 자동 생성
  *  - Test 9: identity_index 기존 매핑 → 그 firebaseUid 재사용
  *
@@ -154,6 +154,9 @@ const mockIdxWhere = jest.fn();
 const mockIdxWhereGet = jest.fn().mockResolvedValue({docs: []});
 // Phase 16 D-13/D-14 (Plan 16-03 Task 3.2) — termsAcceptanceSnapshot mirror.
 const mockUserDocSet = jest.fn().mockResolvedValue(undefined);
+// Phase 36.1 (D-01 · D-02) — collection(name).doc(id) 호출 기록. 등록 tx ·
+// 약관 기록이 어느 uid 문서에 썼는지(새 uid · 익명 uid) 단언하는 데 쓴다.
+const mockDocIds: Array<[string, string | undefined]> = [];
 jest.mock("firebase-admin/firestore", () => {
   const idxRef = {
     get: (...args: unknown[]) => mockIdxGet(...args),
@@ -167,7 +170,10 @@ jest.mock("firebase-admin/firestore", () => {
     Firestore: class MockFirestore {},
     getFirestore: jest.fn(() => ({
       collection: (name: string) => ({
-        doc: () => (name === "identity_index" ? idxRef : userRef),
+        doc: (id?: string) => {
+          mockDocIds.push([name, id]);
+          return name === "identity_index" ? idxRef : userRef;
+        },
         where: (...args: unknown[]) => {
           mockIdxWhere(...args);
           return {get: (...a: unknown[]) => mockIdxWhereGet(...a)};
@@ -272,9 +278,11 @@ describe("lineCustomToken onCall — Task 1 (Test 1-9)", () => {
     mockIdxWhere.mockReset();
     mockIdxWhereGet.mockReset();
     mockIdxWhereGet.mockResolvedValue({docs: []});
+    mockDocIds.length = 0;
   });
 
-  it("Test 1: 정상 검증 → Identity Index 신규 등록 + Custom Token 발급", async () => {
+  // eslint-disable-next-line max-len
+  it("Test 1: 정상 검증 (익명 호출자) → 사전 createUser uid 로 Identity Index 신규 등록 + Custom Token 발급", async () => {
     mockVerifyLineIdToken.mockResolvedValue({
       sub: "U_line_user_1",
       name: "Taro",
@@ -295,8 +303,10 @@ describe("lineCustomToken onCall — Task 1 (Test 1-9)", () => {
     };
 
     expect(result.customToken).toBe("MOCK_LINE_TOKEN");
-    expect(result.uid).toBe("anon-uid-line-1");
+    // D-02 — 익명 호출은 미인증 호출과 같다: 사전 createUser uid 로 가입.
+    expect(result.uid).toBe("new-uid-line-pre");
     expect(result.isNewUser).toBe(true);
+    expect(mockCreateUser).toHaveBeenCalledTimes(1);
     // helper 호출 인자 검증 — caller 가 idToken + raw nonce 만 전달.
     expect(mockVerifyLineIdToken).toHaveBeenCalledWith(
       "FAKE_LINE_JWT",
@@ -304,7 +314,7 @@ describe("lineCustomToken onCall — Task 1 (Test 1-9)", () => {
     );
     // payload 에 email 없음(채널 email 권한 없음과 같은 상태) → 1-인자 호출
     // 유지 (quick 260928-luw D-2).
-    expect(mockCreateCustomToken).toHaveBeenCalledWith("anon-uid-line-1");
+    expect(mockCreateCustomToken).toHaveBeenCalledWith("new-uid-line-pre");
     // PII 금지 sentinel — info 호출 1회 이상.
     expect(infoMock.mock.calls.length).toBeGreaterThanOrEqual(1);
   });
@@ -460,26 +470,57 @@ describe("lineCustomToken onCall — Task 1 (Test 1-9)", () => {
   });
 
   // eslint-disable-next-line max-len
-  it("Test 7: 익명 호출자 + identity_index 미등록 → seed UID = request.auth.uid", async () => {
-    mockVerifyLineIdToken.mockResolvedValue({
-      sub: "U_line_anon",
-      name: "Hanako",
-    });
-    mockIdxGet.mockResolvedValue({exists: false});
-    mockTxGet.mockResolvedValue({exists: false});
+  it(
+    // eslint-disable-next-line max-len
+    "Test 7: 익명 호출자 + identity_index 미등록 → 사전 createUser uid 로 새 계정 · users 문서도 새 uid (익명 uid 미사용)",
+    async () => {
+      mockVerifyLineIdToken.mockResolvedValue({
+        sub: "U_line_anon",
+        name: "Hanako",
+      });
+      mockIdxGet.mockResolvedValue({exists: false});
+      mockTxGet.mockResolvedValue({exists: false});
+      mockUserDocSet.mockClear();
 
-    const wrapped = testEnv.wrap(myFunctions.lineCustomToken);
-    const result = (await wrapped({
-      auth: anonymousCallerAuth("anon-seed-uid-line"),
-      app: {appId: "test"},
-      data: {idToken: "FAKE", nonce: "n"},
-    } as never)) as {customToken: string; uid: string; isNewUser: boolean};
+      const snapshot = {
+        version: 1,
+        service: true,
+        privacy: true,
+        marketing: false,
+        acceptedAt: "2026-05-29T13:00:00.000Z",
+      };
 
-    expect(result.uid).toBe("anon-seed-uid-line");
-    expect(result.isNewUser).toBe(true);
-    // callerUid 가 있으면 createUser 미호출 (resolveIdentity 내부 비-tx read 분기).
-    expect(mockCreateUser).not.toHaveBeenCalled();
-  });
+      const wrapped = testEnv.wrap(myFunctions.lineCustomToken);
+      const result = (await wrapped({
+        auth: anonymousCallerAuth("anon-seed-uid-line"),
+        app: {appId: "test"},
+        data: {
+          idToken: "FAKE",
+          nonce: "n",
+          termsAcceptanceSnapshot: snapshot,
+        },
+      } as never)) as {customToken: string; uid: string; isNewUser: boolean};
+
+      // D-02 · D-09 — 익명 호출은 미인증 호출과 같다: 사전 createUser uid 로
+      // 가입한다 (LINE 실기기 첫 가입을 대신하는 callable 수준 증거).
+      expect(result.uid).toBe("new-uid-line-pre");
+      expect(result.isNewUser).toBe(true);
+      expect(mockCreateUser).toHaveBeenCalledTimes(1);
+      expect(mockCreateCustomToken).toHaveBeenCalledTimes(1);
+      expect(mockCreateCustomToken.mock.calls[0][0]).toBe("new-uid-line-pre");
+      // D-01 — 둘러보기 익명 계정은 지우지도 고치지도 않는다.
+      expect(mockDeleteUser).not.toHaveBeenCalled();
+      expect(mockUpdateUser).not.toHaveBeenCalled();
+      // 약관 기록 1회 — 등록 tx · 약관 기록 모두 새 uid 문서다.
+      expect(mockUserDocSet).toHaveBeenCalledTimes(1);
+      const userDocIds = mockDocIds
+        .filter(([name]) => name === "users")
+        .map(([, id]) => id);
+      expect(userDocIds.length).toBeGreaterThanOrEqual(1);
+      expect(userDocIds.every((id) => id === "new-uid-line-pre")).toBe(true);
+      expect(userDocIds).not.toContain("anon-seed-uid-line");
+    },
+  );
 
   it(
     // eslint-disable-next-line max-len
@@ -616,6 +657,7 @@ describe("lineCustomToken onCall — Task 2 (Test 10-14)", () => {
     mockIdxWhere.mockReset();
     mockIdxWhereGet.mockReset();
     mockIdxWhereGet.mockResolvedValue({docs: []});
+    mockDocIds.length = 0;
   });
 
   // Test 10: conflictKind=email_in_use → already-exists HttpsError.
@@ -664,7 +706,7 @@ describe("lineCustomToken onCall — Task 2 (Test 10-14)", () => {
   // Kakao CT-existing 매트릭스 mirror.
   it(
     // eslint-disable-next-line max-len
-    "T-16-17-LINE-CT-EXISTING-01: 기존 kakao Custom Token 계정 → details.existingProvider='kakao' (실제 발화)",
+    "T-16-17-LINE-CT-EXISTING-01: 익명 첫 가입 + 기존 kakao Custom Token 계정 이메일 → createUser 중복 이메일 → details.existingProvider='kakao' (실제 발화)",
     async () => {
       const email = "PII_LINE_CT_EXISTING_email@line.example";
       const existingUid = "PII_LINE_CT_EXISTING_UID";
@@ -674,6 +716,13 @@ describe("lineCustomToken onCall — Task 2 (Test 10-14)", () => {
         email,
       });
       mockIdxGet.mockResolvedValue({exists: false});
+      // D-02 · D-12 — 익명 첫 가입은 사전 createUser 를 지나고, 같은 이메일
+      // 주인이 있으면 Admin SDK 가 auth/email-already-exists 로 거부한다.
+      mockCreateUser.mockRejectedValueOnce(
+        Object.assign(new Error("email exists"), {
+          code: "auth/email-already-exists",
+        }),
+      );
       // Custom Token 계정 — providerData 비어 있음 (라이브 관측 사실).
       mockGetUserByEmail.mockReset();
       mockGetUserByEmail.mockResolvedValueOnce({
@@ -725,41 +774,52 @@ describe("lineCustomToken onCall — Task 2 (Test 10-14)", () => {
     },
   );
 
-  // Test 11: conflictKind=anonymous_existing_collision → already-exists.
-  // eslint-disable-next-line max-len
-  it("Test 11: anonymous + existing LINE identity → already-exists HttpsError", async () => {
-    mockVerifyLineIdToken.mockResolvedValue({
-      sub: "U_line_existing_b",
-      name: "Sato",
-    });
-    // 익명 사용자 'anon-A' 가 기존 LINE identity 'existing-B' 로 로그인 시도.
-    mockIdxGet.mockResolvedValue({exists: true});
-    mockTxGet.mockResolvedValue({
-      exists: true,
-      data: () => ({firebaseUid: "existing-line-B"}),
-    });
+  // Test 11: 익명 + 기존 LINE identity → 매핑 uid 로 재로그인 (D-03 셋째 행).
+  it(
+    // eslint-disable-next-line max-len
+    "Test 11: anonymous + existing LINE identity → 매핑 uid 로그인 (already-exists 아님 · 게스트 데이터 미이전)",
+    async () => {
+      mockVerifyLineIdToken.mockResolvedValue({
+        sub: "U_line_existing_b",
+        name: "Sato",
+      });
+      // 익명 사용자 'anon-A' 가 기존 LINE identity 'existing-B' 로 로그인 시도.
+      mockIdxGet.mockResolvedValue({exists: true});
+      mockTxGet.mockResolvedValue({
+        exists: true,
+        data: () => ({firebaseUid: "existing-line-B"}),
+      });
 
-    const wrapped = testEnv.wrap(myFunctions.lineCustomToken);
-    const promise = wrapped({
-      auth: anonymousCallerAuth("anon-A-line"),
-      app: {appId: "test"},
-      data: {idToken: "FAKE", nonce: "n"},
-    } as never);
-    await expect(promise).rejects.toBeInstanceOf(HttpsError);
-    await expect(promise).rejects.toMatchObject({
-      code: "already-exists",
-      message: "errorAccountExistsWithDifferentCredential",
-    });
-    // 16-13: anonymous collision details.existingProvider = 호출 endpoint
-    // provider slug ('line').
-    await expect(promise).rejects.toMatchObject({
-      details: {existingProvider: "line"},
-    });
-    expect(warnMock).toHaveBeenCalledWith(
-      expect.any(String),
-      expect.objectContaining({event: "line_anonymous_conflict"}),
-    );
-  });
+      const wrapped = testEnv.wrap(myFunctions.lineCustomToken);
+      const result = (await wrapped({
+        auth: anonymousCallerAuth("anon-A-line"),
+        app: {appId: "test"},
+        data: {idToken: "FAKE", nonce: "n"},
+      } as never)) as {customToken: string; uid: string; isNewUser: boolean};
+
+      // D-03 — 익명 호출은 미인증 호출과 같다: 기존 매핑 uid 로 로그인한다.
+      expect(result.customToken).toBe("MOCK_LINE_TOKEN");
+      expect(result.uid).toBe("existing-line-B");
+      expect(result.isNewUser).toBe(false);
+      expect(mockCreateCustomToken).toHaveBeenCalledTimes(1);
+      expect(mockCreateCustomToken.mock.calls[0][0]).toBe("existing-line-B");
+      // 새 계정 · 이메일 조회 · 익명 계정 정리 모두 없다.
+      expect(mockCreateUser).not.toHaveBeenCalled();
+      expect(mockGetUserByEmail).not.toHaveBeenCalled();
+      expect(mockDeleteUser).not.toHaveBeenCalled();
+      // 충돌 · 가드 경고 없음 — 재로그인은 정상 경로다. (이 mock 의 users
+      // 문서에는 get 이 없어 프로필 갱신 읽기 실패 warn 은 best-effort 로 남는다.)
+      const warnEvents = warnMock.mock.calls.map(
+        (args) => (args[1] as {event?: string} | undefined)?.event,
+      );
+      expect(warnEvents).not.toContain("line_email_collision");
+      expect(warnEvents).not.toContain("line_caller_identity_mismatch");
+      const userDocIds = mockDocIds
+        .filter(([name]) => name === "users")
+        .map(([, id]) => id);
+      expect(userDocIds).not.toContain("anon-A-line");
+    },
+  );
 
   // Test 12: resolveIdentity throw → internal HttpsError + logger.error.
   // eslint-disable-next-line max-len
@@ -895,7 +955,7 @@ describe("lineCustomToken onCall — Task 2 (Test 10-14)", () => {
   // present 시 5 필드 atomic mirror (C2).
   it(
     // eslint-disable-next-line max-len
-    "C1: termsAcceptanceSnapshot=undefined → 기존 behavior 보존 (users/{uid} 직접 set 호출 0)",
+    "C1: termsAcceptanceSnapshot=undefined → 익명 첫 가입도 약관 기록 0 (users/{uid} 직접 set 호출 0 · 사전 uid 가입)",
     async () => {
       mockVerifyLineIdToken.mockResolvedValue({
         sub: "line-C1",
@@ -912,7 +972,9 @@ describe("lineCustomToken onCall — Task 2 (Test 10-14)", () => {
         data: {idToken: "FAKE", nonce: "n"},
       } as never)) as {customToken: string; uid: string; isNewUser: boolean};
 
-      expect(result.uid).toBe("anon-line-C1");
+      // D-02 — 익명 호출도 사전 createUser uid 로 가입한다.
+      expect(result.uid).toBe("new-uid-line-pre");
+      expect(result.isNewUser).toBe(true);
       expect(mockUserDocSet).not.toHaveBeenCalled();
     },
   );
@@ -1049,11 +1111,12 @@ describe("lineCustomToken — quick 260928-luw LINE email (D-1 · D-2)", () => {
     mockIdxWhere.mockReset();
     mockIdxWhereGet.mockReset();
     mockIdxWhereGet.mockResolvedValue({docs: []});
+    mockDocIds.length = 0;
   });
 
   it(
     // eslint-disable-next-line max-len
-    "LUW-1: 익명 caller + email 있음 → userInfo verified · Auth record verified · developerClaims {email, email_verified: true}",
+    "LUW-1: 익명 caller + email 있음 → userInfo verified · 사전 createUser({emailVerified: true, email}) · developerClaims {email, email_verified: true}",
     async () => {
       mockVerifyLineIdToken.mockResolvedValue({
         sub: "U_line_luw_1",
@@ -1073,7 +1136,8 @@ describe("lineCustomToken — quick 260928-luw LINE email (D-1 · D-2)", () => {
           data: {idToken: "FAKE", nonce: "n"},
         } as never)) as {customToken: string; uid: string; isNewUser: boolean};
 
-        expect(result.uid).toBe("anon-uid-luw-1");
+        // D-02 — 익명 호출도 사전 createUser uid 로 가입한다.
+        expect(result.uid).toBe("new-uid-line-pre");
         expect(result.isNewUser).toBe(true);
         expect(spy).toHaveBeenCalledTimes(1);
         expect(spy.mock.calls[0][1].userInfo).toEqual({
@@ -1081,12 +1145,16 @@ describe("lineCustomToken — quick 260928-luw LINE email (D-1 · D-2)", () => {
           emailVerified: true,
           displayName: "Taro",
         });
-        // Auth record verified — auth_guard 분기 (4) (/verify-email) 미발동.
-        expect(mockUpdateUser).toHaveBeenCalledWith("anon-uid-luw-1", {
-          emailVerified: true,
-        });
+        // Auth record verified — 새 계정을 verified 로 만든다 (auth_guard
+        // 분기 (4) (/verify-email) 미발동). 익명 계정은 고치지 않는다(D-01).
+        expect(mockCreateUser).toHaveBeenCalledTimes(1);
+        expect(mockCreateUser).toHaveBeenCalledWith(
+          expect.objectContaining({emailVerified: true, email: lineEmail}),
+        );
+        expect(mockUpdateUser).not.toHaveBeenCalled();
+        expect(mockDeleteUser).not.toHaveBeenCalled();
         // developerClaims strict — Naver 와 같은 「email 있으면 verified」.
-        expect(mockCreateCustomToken).toHaveBeenCalledWith("anon-uid-luw-1", {
+        expect(mockCreateCustomToken).toHaveBeenCalledWith("new-uid-line-pre", {
           email: lineEmail,
           email_verified: true,
         });
@@ -1134,7 +1202,7 @@ describe("lineCustomToken — quick 260928-luw LINE email (D-1 · D-2)", () => {
     ["비문자열 12345", {email: 12345}],
   ])(
     // eslint-disable-next-line max-len
-    "LUW-3 (%s): email 없음으로 처리 → userInfo 에 email 없음 · getUserByEmail 0 · createCustomToken 1-인자",
+    "LUW-3 (%s): email 없음으로 처리 → userInfo 에 email 없음 · getUserByEmail 0 · 사전 uid 로 createCustomToken 1-인자",
     async (_label: string, emailField: Record<string, unknown>) => {
       mockVerifyLineIdToken.mockResolvedValue({
         sub: "U_line_luw_3",
@@ -1157,8 +1225,11 @@ describe("lineCustomToken — quick 260928-luw LINE email (D-1 · D-2)", () => {
         const userInfo = spy.mock.calls[0][1].userInfo;
         expect(userInfo).not.toHaveProperty("email");
         expect(userInfo).not.toHaveProperty("emailVerified");
-        // 이메일 없음 경로 = 오늘과 동일 — developerClaims 인자 자체가 없다.
-        expect(mockCreateCustomToken.mock.calls[0]).toEqual(["anon-uid-luw-3"]);
+        // 이메일 없음 경로 — developerClaims 인자 자체가 없다. 익명 호출도
+        // 사전 createUser uid 로 가입한다 (D-02).
+        expect(mockCreateCustomToken.mock.calls[0]).toEqual([
+          "new-uid-line-pre",
+        ]);
         expect(mockCreateCustomToken.mock.calls[0]).toHaveLength(1);
       } finally {
         spy.mockRestore();
@@ -1168,7 +1239,7 @@ describe("lineCustomToken — quick 260928-luw LINE email (D-1 · D-2)", () => {
 
   it(
     // eslint-disable-next-line max-len
-    "LUW-4: 익명 caller + email 있음 + 같은 이메일 Google 계정 → already-exists · existingProvider 'google'",
+    "LUW-4: 익명 caller + email 있음 + 같은 이메일 Google 계정 → 첫 가입 createUser 중복 이메일 → already-exists · existingProvider 'google'",
     async () => {
       const existingUid = "PII_LINE_LUW4_EXISTING_UID";
       const platformUid = "PII_LINE_LUW4_google_platform_uid";
@@ -1178,6 +1249,13 @@ describe("lineCustomToken — quick 260928-luw LINE email (D-1 · D-2)", () => {
         email: lineEmail,
       });
       mockIdxGet.mockResolvedValue({exists: false});
+      // D-02 · D-12 — 익명 첫 가입도 사전 createUser 를 지나고, 같은 이메일
+      // 주인이 있으면 auth/email-already-exists 로 거부된다.
+      mockCreateUser.mockRejectedValueOnce(
+        Object.assign(new Error("email exists"), {
+          code: "auth/email-already-exists",
+        }),
+      );
       mockGetUserByEmail.mockReset();
       mockGetUserByEmail.mockResolvedValueOnce({
         uid: existingUid,
