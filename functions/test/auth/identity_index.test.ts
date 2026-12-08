@@ -1213,6 +1213,10 @@ describe("resolveIdentity Gap B email collision (Phase 9.2, HUMAN-UAT 2026-05-11
     mockUpdateUser.mockReset();
     mockUpdateUser.mockResolvedValue(undefined);
     mockGetUserByEmail.mockReset();
+    // Phase 36.1 — 정식 caller 재로그인은 post-tx 보상이 getUser 를 부른다.
+    // 앞 describe 의 mock 상태를 물려받지 않게 기본값으로 되돌린다.
+    mockGetUser.mockReset();
+    mockGetUser.mockResolvedValue({emailVerified: true, providerData: []});
     warnMock.mockReset();
   });
 
@@ -1274,32 +1278,42 @@ describe("resolveIdentity Gap B email collision (Phase 9.2, HUMAN-UAT 2026-05-11
 
   it(
     // eslint-disable-next-line max-len
-    "WR-05: 다른 uid 이면 기존 native 충돌 detect 는 그대로 보존된다 (회귀 0)",
+    "WR-05: 다른 uid 이면 기존 native 충돌 detect 는 그대로 보존된다 (정식 caller 자기 매핑 · 회귀 0)",
     async () => {
+      // Phase 36.1 D-02 — 이 이메일 블록은 이제 정식 caller 의 자기 매핑
+      // 재로그인에서만 돈다. 익명 호출은 미인증 호출과 같아 닿지 않는다.
       mockGetUserByEmail.mockResolvedValueOnce({
         uid: "other-uid-wr05",
         providerData: [{providerId: "google.com", uid: "g-platform-id"}],
       });
-      const {db} = makeDb({preExists: false, txExists: false});
+      const selfDoc = {firebaseUid: "formal-uid-wr05b"};
+      const {db, callOrder} = makeDb({
+        preExists: true,
+        preData: selfDoc,
+        txExists: true,
+        txData: selfDoc,
+      });
 
       const res = await resolveIdentity(db, {
         provider: "kakao",
         providerUserId: "kakao-wr05b",
-        callerUid: "anon-uid-wr05b",
-        callerIsAnonymous: true,
+        callerUid: "formal-uid-wr05b",
+        callerIsAnonymous: false,
         userInfo: {email: "someone@example.com", emailVerified: true},
       });
 
       expect(res).toMatchObject({
+        uid: "",
         conflictKind: "email_in_use",
         existingProvider: "google",
       });
+      expect(callOrder).not.toContain("runTransaction");
     },
   );
 
   it(
     // eslint-disable-next-line max-len
-    "WR-05: native provider 를 caller 로 호출하면 self-identity 가 실제로 제외된다",
+    "WR-05: native provider 를 caller 로 호출하면 self-identity 가 실제로 제외된다 (정식 caller 자기 매핑)",
     async () => {
       // 기존 `id !== provider` 비교는 좌변이 Firebase 표기, 우변이 Custom
       // Token 슬러그라 **항상 참** 이었다. 역매핑 비교로 고친 뒤에는
@@ -1309,30 +1323,54 @@ describe("resolveIdentity Gap B email collision (Phase 9.2, HUMAN-UAT 2026-05-11
         uid: "other-uid-wr05c",
         providerData: [{providerId: "google.com", uid: "g-platform-id"}],
       });
-      const {db} = makeDb({preExists: false, txExists: false});
+      const selfDoc = {firebaseUid: "formal-uid-wr05c"};
+      const {db} = makeDb({
+        preExists: true,
+        preData: selfDoc,
+        txExists: true,
+        txData: selfDoc,
+      });
 
       const res = await resolveIdentity(db, {
         provider: "google",
         providerUserId: "google-wr05c",
-        callerUid: "anon-uid-wr05c",
-        callerIsAnonymous: true,
+        callerUid: "formal-uid-wr05c",
+        callerIsAnonymous: false,
         userInfo: {email: "same-provider@example.com", emailVerified: true},
       });
 
-      expect(res.conflictKind).not.toBe("email_in_use");
+      // 같은 provider 의 native 표기는 걸러져 충돌이 아니다 → 자기 계정 로그인.
+      expect(res).toMatchObject({
+        uid: "formal-uid-wr05c",
+        isNewUser: false,
+        conflictKind: null,
+      });
+      expect(warnMock).not.toHaveBeenCalledWith(
+        expect.any(String),
+        expect.objectContaining({
+          event: "identity_index_email_collision_caller_path",
+        }),
+      );
     },
   );
 
   it(
     // eslint-disable-next-line max-len
-    "T-IDX-COLLISION-01: callerUid + email + 다른 provider 가입자 → conflictKind email_in_use + transaction 미진입",
+    "T-IDX-COLLISION-01: 정식 callerUid(자기 매핑) + email + 다른 provider 가입자 → conflictKind email_in_use + transaction 미진입 (T-36.1-F2)",
     async () => {
-      // Gap B 핵심 — 익명승격 path 에서 동일 이메일의 Facebook 가입자 detect.
+      // Gap B 핵심 — 정식 caller 재로그인에서 동일 이메일의 Facebook 가입자
+      // detect (Phase 36.1 D-02 — 이 블록은 정식 caller 에서만 돈다).
       mockGetUserByEmail.mockResolvedValueOnce({
         uid: "fb-uid-99",
         providerData: [{providerId: "facebook.com", uid: "fb-platform-id"}],
       });
-      const {db, tx} = makeDb({preExists: false, txExists: false});
+      const selfDoc = {firebaseUid: "formal-uid-1"};
+      const {db, tx} = makeDb({
+        preExists: true,
+        preData: selfDoc,
+        txExists: true,
+        txData: selfDoc,
+      });
       // db.runTransaction spy — transaction 미진입 검증.
       const runTransactionSpy = jest.spyOn(
         db as unknown as {runTransaction: jest.Mock},
@@ -1342,8 +1380,8 @@ describe("resolveIdentity Gap B email collision (Phase 9.2, HUMAN-UAT 2026-05-11
       const res = await resolveIdentity(db, {
         provider: "naver",
         providerUserId: "naver-user-1",
-        callerUid: "anon-uid-1",
-        callerIsAnonymous: true,
+        callerUid: "formal-uid-1",
+        callerIsAnonymous: false,
         userInfo: {email: "foo@naver.com"},
       });
 
@@ -1356,6 +1394,7 @@ describe("resolveIdentity Gap B email collision (Phase 9.2, HUMAN-UAT 2026-05-11
       expect(runTransactionSpy).not.toHaveBeenCalled();
       expect(tx.get).not.toHaveBeenCalled();
       expect(tx.set).not.toHaveBeenCalled();
+      expect(tx.update).not.toHaveBeenCalled();
 
       // logger.warn payload 검증 (event + count 만, email 본문 / IdP uid 미노출).
       expect(warnMock).toHaveBeenCalledWith(
@@ -1377,15 +1416,23 @@ describe("resolveIdentity Gap B email collision (Phase 9.2, HUMAN-UAT 2026-05-11
 
   it(
     // eslint-disable-next-line max-len
-    "T-IDX-COLLISION-02: callerUid + email + providerData 비어있음 → conflictKind null + transaction 진입",
+    "T-IDX-COLLISION-02: 정식 callerUid(자기 매핑) + email + providerData 비어있음 · 역조회 0 → conflictKind null + transaction 진입",
     async () => {
-      // false-positive 차단 — 자기 자신 또는 Custom Token mirror 미지원으로
-      // providerData 비어있는 normal case (Phase 12.1 D-34 carry-forward).
+      // false-positive 차단 — Custom Token mirror 미지원으로 providerData 가
+      // 비어 있고 역조회로도 수단을 못 찾으면 정식 caller 는 그대로 통과한다
+      // (Phase 12.1 D-34 carry-forward · 정식의 「미식별 통과」).
       mockGetUserByEmail.mockResolvedValueOnce({
-        uid: "naver-uid-self",
+        uid: "other-uid-2",
         providerData: [],
       });
-      const {db, tx} = makeDb({preExists: false, txExists: false});
+      const selfDoc = {firebaseUid: "formal-uid-2"};
+      const {db, tx} = makeDb({
+        preExists: true,
+        preData: selfDoc,
+        txExists: true,
+        txData: selfDoc,
+        reverseDocs: [],
+      });
       const runTransactionSpy = jest.spyOn(
         db as unknown as {runTransaction: jest.Mock},
         "runTransaction",
@@ -1394,13 +1441,17 @@ describe("resolveIdentity Gap B email collision (Phase 9.2, HUMAN-UAT 2026-05-11
       const res = await resolveIdentity(db, {
         provider: "naver",
         providerUserId: "naver-user-2",
-        callerUid: "anon-uid-2",
-        callerIsAnonymous: true,
+        callerUid: "formal-uid-2",
+        callerIsAnonymous: false,
         userInfo: {email: "self@naver.com"},
       });
 
-      expect(res.conflictKind).toBeNull();
-      // 정상 path 진입 — transaction 1회 호출 (callerUid path → updateUser 도).
+      expect(res).toMatchObject({
+        uid: "formal-uid-2",
+        isNewUser: false,
+        conflictKind: null,
+      });
+      // 정상 path 진입 — transaction 1회 호출 (자기 매핑 재로그인).
       expect(runTransactionSpy).toHaveBeenCalledTimes(1);
       expect(tx.get).toHaveBeenCalled();
 
@@ -1412,16 +1463,22 @@ describe("resolveIdentity Gap B email collision (Phase 9.2, HUMAN-UAT 2026-05-11
 
   it(
     // eslint-disable-next-line max-len
-    "T-IDX-COLLISION-03: callerUid + email + getUserByEmail throws user-not-found → silent + 정상 path",
+    "T-IDX-COLLISION-03: 정식 callerUid(자기 매핑) + email + getUserByEmail throws user-not-found → silent + 정상 path",
     async () => {
-      // expected normal case — 이메일이 기존에 가입 안 되어 있음. logger.warn
-      // 미호출 (silent).
+      // expected normal case — 이메일이 기존에 가입 안 되어 있음. lookup 실패
+      // logger.warn 미호출 (silent).
       mockGetUserByEmail.mockRejectedValueOnce(
         Object.assign(new Error("not found"), {
           code: "auth/user-not-found",
         }),
       );
-      const {db, tx} = makeDb({preExists: false, txExists: false});
+      const selfDoc = {firebaseUid: "formal-uid-3"};
+      const {db, tx} = makeDb({
+        preExists: true,
+        preData: selfDoc,
+        txExists: true,
+        txData: selfDoc,
+      });
       const runTransactionSpy = jest.spyOn(
         db as unknown as {runTransaction: jest.Mock},
         "runTransaction",
@@ -1430,12 +1487,16 @@ describe("resolveIdentity Gap B email collision (Phase 9.2, HUMAN-UAT 2026-05-11
       const res = await resolveIdentity(db, {
         provider: "naver",
         providerUserId: "naver-user-3",
-        callerUid: "anon-uid-3",
-        callerIsAnonymous: true,
+        callerUid: "formal-uid-3",
+        callerIsAnonymous: false,
         userInfo: {email: "same@naver.com"},
       });
 
-      expect(res.conflictKind).toBeNull();
+      expect(res).toMatchObject({
+        uid: "formal-uid-3",
+        isNewUser: false,
+        conflictKind: null,
+      });
       expect(runTransactionSpy).toHaveBeenCalledTimes(1);
       expect(tx.get).toHaveBeenCalled();
 
@@ -1454,7 +1515,7 @@ describe("resolveIdentity Gap B email collision (Phase 9.2, HUMAN-UAT 2026-05-11
 
   it(
     // eslint-disable-next-line max-len
-    "T-IDX-COLLISION-04: callerUid + email + getUserByEmail throws internal-error → graceful + 정상 path + logger.warn",
+    "T-IDX-COLLISION-04: 정식 callerUid(자기 매핑) + email + getUserByEmail throws internal-error → graceful + 정상 path + logger.warn",
     async () => {
       // graceful skip — lookup 실패가 user-facing throw 로 escalate 안 됨.
       // logger.warn 1회 호출 (event=identity_index_email_lookup_failed).
@@ -1463,7 +1524,13 @@ describe("resolveIdentity Gap B email collision (Phase 9.2, HUMAN-UAT 2026-05-11
           code: "auth/internal-error",
         }),
       );
-      const {db, tx} = makeDb({preExists: false, txExists: false});
+      const selfDoc = {firebaseUid: "formal-uid-4"};
+      const {db, tx} = makeDb({
+        preExists: true,
+        preData: selfDoc,
+        txExists: true,
+        txData: selfDoc,
+      });
       const runTransactionSpy = jest.spyOn(
         db as unknown as {runTransaction: jest.Mock},
         "runTransaction",
@@ -1472,12 +1539,16 @@ describe("resolveIdentity Gap B email collision (Phase 9.2, HUMAN-UAT 2026-05-11
       const res = await resolveIdentity(db, {
         provider: "naver",
         providerUserId: "naver-user-4",
-        callerUid: "anon-uid-4",
-        callerIsAnonymous: true,
+        callerUid: "formal-uid-4",
+        callerIsAnonymous: false,
         userInfo: {email: "transient@naver.com"},
       });
 
-      expect(res.conflictKind).toBeNull();
+      expect(res).toMatchObject({
+        uid: "formal-uid-4",
+        isNewUser: false,
+        conflictKind: null,
+      });
       expect(runTransactionSpy).toHaveBeenCalledTimes(1);
       expect(tx.get).toHaveBeenCalled();
 
@@ -1999,30 +2070,37 @@ describe(
 
     it.each(["kakao", "naver", "line"] as const)(
       // eslint-disable-next-line max-len
-      "JWE-7: %s 신규 등록이 쓴 signUpProviderId → 같은 provider 재로그인 → updateUser 1회 (형식 일치 왕복)",
+      "JWE-7: %s 익명 첫 가입(사전 uid)이 쓴 signUpProviderId → 같은 provider 재로그인 → updateUser 1회 (형식 일치 왕복)",
       async (p) => {
-        // 1단계 — 신규 등록이 users 에 쓰는 가입 수단 값을 캡처.
+        // 1단계 — 첫 가입이 users 에 쓰는 가입 수단 값을 캡처. Phase 36.1
+        // D-01 — 익명 호출도 사전 createUser 가 만든 새 uid 로 등록한다.
+        const preUid = `U-jwe-${p}`;
+        mockCreateUser.mockResolvedValueOnce({uid: preUid});
         const first = makeDb({preExists: false, txExists: false});
-        await resolveIdentity(first.db, {
+        const created = await resolveIdentity(first.db, {
           provider: p,
           providerUserId: `${p}-jwe-7`,
           callerUid: `anon-jwe-${p}`,
           callerIsAnonymous: true,
         });
+        expect(created).toMatchObject({uid: preUid, isNewUser: true});
+        expect(mockCreateUser).toHaveBeenCalledTimes(1);
         const userSetCall = first.tx.set.mock.calls.find(
           (c) => c[0] === first.userRef,
         );
         const written = (userSetCall?.[1] as {signUpProviderId?: unknown})
           ?.signUpProviderId;
         expect(written).toBe(p);
+        expect(mockUpdateUser).not.toHaveBeenCalled();
         mockUpdateUser.mockClear();
 
-        // 2단계 — 그 값을 그대로 저장값으로 두고 같은 provider 로 재로그인.
+        // 2단계 — 그 값을 그대로 저장값으로 두고, 사전 uid 로 매핑된
+        // identity 로 같은 provider 재로그인.
         const second = makeDb({
           preExists: true,
-          preData: {firebaseUid: `U-jwe-${p}`},
+          preData: {firebaseUid: preUid},
           txExists: true,
-          txData: {firebaseUid: `U-jwe-${p}`},
+          txData: {firebaseUid: preUid},
           loginUserDoc: {exists: true, data: {signUpProviderId: written}},
         });
         await resolveIdentity(second.db, {
@@ -2033,7 +2111,7 @@ describe(
         });
 
         expect(mockUpdateUser).toHaveBeenCalledTimes(1);
-        expect(mockUpdateUser).toHaveBeenCalledWith("U-jwe-" + p, {
+        expect(mockUpdateUser).toHaveBeenCalledWith(preUid, {
           displayName: "n",
           photoURL: null,
         });
@@ -2058,6 +2136,9 @@ describe("resolveIdentity Phase 16 D-09 — existingProvider add-only", () => {
     mockGetUserByEmail.mockRejectedValue(
       Object.assign(new Error("not found"), {code: "auth/user-not-found"}),
     );
+    // Phase 36.1 — 앞 describe 의 getUser mock 상태를 물려받지 않는다.
+    mockGetUser.mockReset();
+    mockGetUser.mockResolvedValue({emailVerified: true, providerData: []});
     warnMock.mockReset();
   });
 
@@ -2090,15 +2171,21 @@ describe("resolveIdentity Phase 16 D-09 — existingProvider add-only", () => {
 
   it(
     // eslint-disable-next-line max-len
-    "I2: email_in_use (caller-path) + providerData=[google.com] → existingProvider='google'",
+    "I2: email_in_use (첫 가입 createUser 경로) + providerData=[google.com] → existingProvider='google'",
     async () => {
-      // Gap B (callerUid + email) path 의 collision detect → existingProvider
-      // 가 conflicting provider 의 첫 known IdP 매핑.
+      // Phase 36.1 D-13 — 익명 첫 가입도 미인증과 같이 사전 createUser 가
+      // auth/email-already-exists 로 충돌을 알리고, existingProvider 는 같은
+      // 이메일 주인의 첫 known IdP 매핑이다.
+      mockCreateUser.mockRejectedValueOnce(
+        Object.assign(new Error("email exists"), {
+          code: "auth/email-already-exists",
+        }),
+      );
       mockGetUserByEmail.mockResolvedValueOnce({
         uid: "google-uid-99",
         providerData: [{providerId: "google.com", uid: "google-platform-id"}],
       });
-      const {db} = makeDb({preExists: false, txExists: false});
+      const {db, callOrder} = makeDb({preExists: false, txExists: false});
 
       const res = await resolveIdentity(db, {
         provider: "kakao",
@@ -2114,6 +2201,8 @@ describe("resolveIdentity Phase 16 D-09 — existingProvider add-only", () => {
         conflictKind: "email_in_use",
         existingProvider: "google",
       });
+      expect(mockCreateUser).toHaveBeenCalledTimes(1);
+      expect(callOrder).not.toContain("runTransaction");
 
       // PII regression sentinel — email / IdP uid 본문 미노출.
       const logged = serializeLogCalls(warnMock.mock.calls);
@@ -2125,13 +2214,14 @@ describe("resolveIdentity Phase 16 D-09 — existingProvider add-only", () => {
 
   it(
     // eslint-disable-next-line max-len
-    "I3: anonymous_existing_collision → existingProvider = 충돌 trigger provider (kakao)",
+    "I3: 익명 + 기존 identity → 매핑 uid 로그인 (conflictKind null · existingProvider 미설정)",
     async () => {
-      // identity_index 의 기존 매핑은 `provider:providerUserId` 의 provider 자체
-      // 가 trigger. anonymous user 가 동일 provider 의 기존 user 와 collision —
-      // existingProvider 는 caller 가 호출한 provider slug 자체 (kakao).
+      // Phase 36.1 D-02 · D-03 셋째 행 — 익명 호출은 미인증 호출과 같아서
+      // 기존 identity 면 충돌이 아니라 매핑 계정 로그인이다. 정상 path 이므로
+      // existingProvider 필드도 노출되지 않는다.
       const {db} = makeDb({
         preExists: true,
+        preData: {firebaseUid: "existing-B"},
         txExists: true,
         txData: {firebaseUid: "existing-B"},
       });
@@ -2147,18 +2237,24 @@ describe("resolveIdentity Phase 16 D-09 — existingProvider add-only", () => {
       expect(res).toMatchObject({
         uid: "existing-B",
         isNewUser: false,
-        conflictKind: "anonymous_existing_collision",
-        existingProvider: "kakao",
+        conflictKind: null,
       });
+      expect(res.existingProvider).toBeUndefined();
     },
   );
 
   it(
     // eslint-disable-next-line max-len
-    "I4: email_in_use (caller-path) + providerData=[twitter.com] (미정의 provider) → existingProvider='unknown'",
+    "I4: email_in_use (첫 가입 createUser 경로) + providerData=[twitter.com] (미정의 provider) → existingProvider='unknown'",
     async () => {
-      // providerData 매핑 실패 (twitter.com — NATIVE_PROVIDER_MAP 미정의) →
-      // 'unknown' fallback. client 가 generic 라벨 표시 가능.
+      // providerData 매핑 실패 (twitter.com — NATIVE_PROVIDER_MAP 미정의) +
+      // 역조회 0 → 'unknown' fallback. client 가 generic 라벨 표시 가능.
+      // Phase 36.1 D-13 — 충돌은 사전 createUser 의 Admin 오류 code 로 잡는다.
+      mockCreateUser.mockRejectedValueOnce(
+        Object.assign(new Error("email exists"), {
+          code: "auth/email-already-exists",
+        }),
+      );
       mockGetUserByEmail.mockResolvedValueOnce({
         uid: "x-uid-99",
         providerData: [{providerId: "twitter.com", uid: "x-platform-id"}],
@@ -2179,12 +2275,13 @@ describe("resolveIdentity Phase 16 D-09 — existingProvider add-only", () => {
         conflictKind: "email_in_use",
         existingProvider: "unknown",
       });
+      expect(mockCreateUser).toHaveBeenCalledTimes(1);
     },
   );
 
   it(
     // eslint-disable-next-line max-len
-    "I5: ProviderId type export — 7값 enum 보존 (Plan 16-04 Flutter mirror baseline)",
+    "I5:ProviderId type export — 7값 enum 보존 (Plan 16-04 Flutter mirror baseline)",
     async () => {
       // 컴파일 타임 sentinel — 본 case 는 type-level 검증. import 시점에
       // ProviderId 가 7값 literal union 인지 확인 (TS 가 강제). 본 runtime
