@@ -203,8 +203,8 @@ class _AccountLinkingSheetState extends ConsumerState<AccountLinkingSheet> {
   ///   provider 로 로그인** (step 1) 한다. 성공 시 pop(true) → 안내 SnackBar
   ///   (step 2 = 설정 > 내 계정 > 계정 연결) → `/home`.
   /// - **경로 D:** (경로 A · B 공통) 취소(null) 는 silent no-op (sheet 유지),
-  ///   로그인 실패는 SnackBar 후 sheet 유지 — 익명 caller 재충돌(A-16-19-01) 도
-  ///   이 경로로 흡수되어 crash 0 · 네비게이션 0 이다.
+  ///   로그인 실패는 SnackBar 후 sheet 유지 — 고른 계정의 이메일을 다른 계정이
+  ///   이미 쓰는 결정적 실패도 이 경로로 흡수되어 crash 0 · 네비게이션 0 이다.
   Future<void> _onLinkPressed() async {
     if (_isLinking) return; // 이중 탭 가드.
     final navigator = Navigator.of(context);
@@ -333,7 +333,11 @@ class _AccountLinkingSheetState extends ConsumerState<AccountLinkingSheet> {
         messenger.showSnackBar(
           SnackBar(
             content: KeepHangulWordsText(
-              _signInFailureMessage(l10n, exception),
+              _signInFailureMessage(
+                l10n,
+                exception,
+                providerLabel: providerLabel,
+              ),
             ),
           ),
         );
@@ -357,12 +361,12 @@ class _AccountLinkingSheetState extends ConsumerState<AccountLinkingSheet> {
   ///   다른 방식으로 가입되어 있습니다. 처음 가입한 방식으로 다시 로그인해
   ///   주세요") 로 collapse 했는데, 사용자는 바로 그 순간 시트가 지목한 "처음
   ///   가입한 방식" 으로 로그인을 시도해 실패한 상태다 — 지시가 자기 자신을
-  ///   가리키는 순환이며 복구 행동을 알려주지 않는다. 익명 caller
-  ///   재충돌(A-16-19-01) 도 이 분기로 흡수되어 crash 0 · linkedProviders
-  ///   변경 0 이다.
+  ///   가리키는 순환이며 복구 행동을 알려주지 않는다. 고른 계정의 이메일을
+  ///   다른 계정이 이미 쓰는 결정적 실패도 이 분기에서 SnackBar 로 끝나
+  ///   crash 0 · linkedProviders 변경 0 이다.
   ///
   /// **분기 값은 3개다** (`authSignInFailedTransient` /
-  /// `authSignInBlockedByGuestSession` / `authSignInFailedUnknown`) —
+  /// `authSignInFailedEmailInUse` / `authSignInFailedUnknown`) —
   /// 세 키 모두 step 1 전용이다. 예외로 App Check 차단은 모든 callable
   /// 표면 공용 문구 `errorAppCheckFailed` 를 쓴다(Phase 17 D-43 — 재로그인
   /// 아님 · D-42). IN-06 (4차 리뷰) 이전에는 앞뒤 두 값이
@@ -372,13 +376,17 @@ class _AccountLinkingSheetState extends ConsumerState<AccountLinkingSheet> {
   /// proactive `AccountLinkingSection` 의 5값 outcome switch (transientFailure /
   /// emailInUse / alreadyLinked / alreadyLinkedHere / failed) 의 **부분집합**
   /// 이며 mirror 가 아니다. step 1 은 link 가 아니라 *로그인* 이므로
-  /// already-linked / email-in-use 계열은 이 경로의 실패 원인이 될 수 없다.
+  /// already-linked 계열은 이 경로의 실패 원인이 될 수 없다. 이메일 충돌은
+  /// 원인이 되지만 뜻이 다르다 — 연결의 emailInUse 는 연결하려는 수단의
+  /// 이메일이고, 여기서는 로그인하려고 고른 계정의 이메일이라 문구를 따로
+  /// 둔다.
   ///
-  /// **결정적 실패의 분리 (4차 WR-01):** 이 경로의 *지배적* 실패 원인인
-  /// A-16-19-01 (익명 caller 재충돌) 은 [AccountExistsWithDifferentCredential]
-  /// 로 도착하며 재시도로 해소되지 않는다. transient 와 catch-all 어느 쪽에
-  /// 넣어도 "잠시 후 다시 시도" 문구가 붙어 무한 왕복을 유도하므로 전용 arm
-  /// 으로 분리해 실 탈출구(하단 dismiss)를 안내한다.
+  /// **결정적 실패의 분리 (4차 WR-01 · quick 261208-i1b):** 고른 계정의
+  /// 이메일을 다른 계정이 이미 쓰는 실패는 [AccountExistsWithDifferentCredential]
+  /// 로 도착하며 같은 계정으로 다시 시도해도 결과가 같다. transient 와
+  /// catch-all 어느 쪽에 넣어도 "잠시 후 다시 시도" 문구가 붙어 같은 실패를
+  /// 되풀이하게 하므로 전용 arm 으로 분리해 가입한 계정인지 확인하거나 하단
+  /// dismiss(다른 방식)로 가라고 안내한다.
   ///
   /// **PII invariant (T-16-19-02):** 실패 로그는 `kDebugMode` 가드 하에
   /// runtimeType 만 1줄 출력한다 — 충돌 이메일 / ID Token / provider token
@@ -390,6 +398,7 @@ class _AccountLinkingSheetState extends ConsumerState<AccountLinkingSheet> {
   ) async {
     final messenger = ScaffoldMessenger.of(context);
     final l10n = context.l10n;
+    final providerLabel = _providerLabel(l10n, provider);
 
     final callback = widget.onExistingProviderSignIn;
     if (callback != null) {
@@ -421,7 +430,11 @@ class _AccountLinkingSheetState extends ConsumerState<AccountLinkingSheet> {
         messenger.showSnackBar(
           SnackBar(
             content: KeepHangulWordsText(
-              _signInFailureMessage(l10n, exception),
+              _signInFailureMessage(
+                l10n,
+                exception,
+                providerLabel: providerLabel,
+              ),
             ),
           ),
         );
@@ -564,20 +577,28 @@ enum _ExistingProviderSignInOutcome {
 /// 실패는 로그인 단계에서만 온다 — 로그인 뒤 연결 실패는
 /// [PendingLinkOutcome.signedInOnly] 로 성공 갈래에 실린다
 /// (debug fb-limited-sheet-user-mismatch).
-String _signInFailureMessage(AppLocalizations l10n, AppException exception) {
+///
+/// [providerLabel] 은 시트가 로그인하라고 한 수단의 라벨이다 — 이메일 충돌
+/// 문구가 「가입할 때 쓴 {provider} 계정」 으로 쓴다.
+String _signInFailureMessage(
+  AppLocalizations l10n,
+  AppException exception, {
+  required String providerLabel,
+}) {
   return switch (exception) {
     NetworkException() ||
     TooManyRequests() ||
     ServiceUnavailable() => l10n.authSignInFailedTransient,
-    // 4차 WR-01 — A-16-19-01 익명 caller 재충돌. 서버 resolveIdentity 의
-    // R12(anonymous_existing_collision) 재거부가 이 타입으로 매핑되며,
-    // 익명 세션이 유지되는 한 **재시도로 절대 해소되지 않는 결정적
-    // 실패**다. catch-all 의 "잠시 후 다시 시도" 문구로 흡수하면 매 탭
-    // 마다 실 IdP OAuth 왕복을 반복하는 무한 루프가 된다
-    // (auth_repository.dart 의 1차 리뷰 WR-06 과 동일한 오분류).
-    // AR-16-07 이 수용한 유일한 탈출구(하단 dismiss)를 안내한다.
-    AccountExistsWithDifferentCredential() =>
-      l10n.authSignInBlockedByGuestSession,
+    // 4차 WR-01 · quick 261208-i1b — 고른 계정의 이메일을 다른 계정이 이미
+    // 쓴다. 서버 첫 가입 createUser 의 auth/email-already-exists(callable
+    // already-exists) · native email-already-in-use(Google · Apple) ·
+    // Firebase account-exists-with-different-credential 이 이 타입으로 온다.
+    // 같은 계정으로 다시 시도해도 결과가 같은 결정적 실패라 catch-all 의
+    // "잠시 후 다시 시도" 문구로 흡수하지 않고, 가입한 계정 확인과 하단
+    // dismiss(다른 방식)를 안내한다.
+    AccountExistsWithDifferentCredential() => l10n.authSignInFailedEmailInUse(
+      providerLabel,
+    ),
     // Phase 17 D-43 — App Check 차단은 모든 callable 표면에서 같은
     // 문구 · 재로그인 아님(D-42).
     AppCheckFailedException() => l10n.errorAppCheckFailed,

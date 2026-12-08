@@ -55,6 +55,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:mocktail/mocktail.dart';
 
+import '../../../helpers/keep_hangul_words_finder.dart';
+
 class _MockAuthRepository extends Mock implements AuthRepository {}
 
 /// client-side `account-exists-with-different-credential` 이 보존하는 native
@@ -78,8 +80,11 @@ void main() {
 
   /// 모바일 portrait viewport — modal bottom sheet 하단 컨텐츠 hit-test 함정
   /// 회피 (memory feedback_test_viewport_ensure_visible).
-  Future<void> usePortraitSurface(WidgetTester tester) async {
-    await tester.binding.setSurfaceSize(const Size(400, 800));
+  Future<void> usePortraitSurface(
+    WidgetTester tester, {
+    Size size = const Size(400, 800),
+  }) async {
+    await tester.binding.setSurfaceSize(size);
     addTearDown(() => tester.binding.setSurfaceSize(null));
   }
 
@@ -102,6 +107,7 @@ void main() {
     WidgetTester tester, {
     required AccountProvider existingProvider,
     Object? pendingCredential,
+    Locale locale = const Locale('en'),
   }) async {
     when(() => mockRepo.signInWithKakao()).thenAnswer(
       (_) async => Result<User>.failure(
@@ -140,7 +146,7 @@ void main() {
         ],
         child: MaterialApp.router(
           theme: AppTheme.light(),
-          locale: const Locale('en'),
+          locale: locale,
           localizationsDelegates: AppLocalizations.localizationsDelegates,
           supportedLocales: AppLocalizations.supportedLocales,
           routerConfig: router,
@@ -154,12 +160,15 @@ void main() {
     WidgetTester tester, {
     required AccountProvider existingProvider,
     Object? pendingCredential,
+    Locale locale = const Locale('en'),
+    Size surfaceSize = const Size(400, 800),
   }) async {
-    await usePortraitSurface(tester);
+    await usePortraitSurface(tester, size: surfaceSize);
     await pumpHarness(
       tester,
       existingProvider: existingProvider,
       pendingCredential: pendingCredential,
+      locale: locale,
     );
     await tester.pumpAndSettle();
 
@@ -296,8 +305,10 @@ void main() {
         // 결정적 실패 전용 문구 (재시도 무한 왕복 차단).
         expect(
           find.text(
-            "You're browsing as a guest, so this existing account can't be "
-            'signed in here. Please use another sign-in method below.',
+            'The email on the account you chose is already used by another '
+            "account, so you couldn't sign in. Check that it's the Kakao "
+            'account you signed up with, or use another sign-in method '
+            'below.',
           ),
           findsOneWidget,
         );
@@ -404,8 +415,10 @@ void main() {
 
         expect(
           find.text(
-            "You're browsing as a guest, so this existing account can't be "
-            'signed in here. Please use another sign-in method below.',
+            'The email on the account you chose is already used by another '
+            "account, so you couldn't sign in. Check that it's the Kakao "
+            'account you signed up with, or use another sign-in method '
+            'below.',
           ),
           findsOneWidget,
         );
@@ -415,6 +428,43 @@ void main() {
         expect(find.byType(AccountLinkingSheet), findsOneWidget);
       },
     );
+
+    // quick 261208-i1b — ko 는 줄바꿈이 가장 긴 locale 이다. 좁은 폭(360dp)에서
+    // 사용자 승인 문구가 카카오 라벨을 펼친 원문 그대로 오류 없이 뜬다.
+    testWidgets('ko 360dp — 이메일 충돌 문구가 카카오 라벨로 펼쳐져 오류 없이 뜬다', (tester) async {
+      when(
+        () => mockRepo.signInWithExistingProvider(
+          provider: any(named: 'provider'),
+        ),
+      ).thenAnswer(
+        (_) async => const Result<User>.failure(
+          AccountExistsWithDifferentCredential(
+            email: 'collide@example.com',
+            existingProvider: AccountProvider.kakao,
+          ),
+        ),
+      );
+
+      await openSheet(
+        tester,
+        existingProvider: AccountProvider.kakao,
+        locale: const Locale('ko'),
+        surfaceSize: const Size(360, 800),
+      );
+      await tapSheetCta(tester);
+      await tester.pump(const Duration(seconds: 1));
+
+      expect(
+        findKeepHangulWordsText(
+          '고른 계정의 이메일을 다른 계정이 이미 쓰고 있어 로그인하지 '
+          '못했습니다. 가입할 때 쓴 카카오 계정이 맞는지 확인하거나, '
+          '아래에서 다른 방식으로 로그인해 주세요.',
+        ),
+        findsOneWidget,
+      );
+      expect(find.byType(AccountLinkingSheet), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
 
     testWidgets('Failure(UnknownException) → catch-all 문구 + 순환 안내 0', (
       tester,

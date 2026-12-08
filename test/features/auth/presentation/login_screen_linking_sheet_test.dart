@@ -411,9 +411,9 @@ void main() {
         const ServiceUnavailable(),
         en.authSignInFailedTransient,
       ),
-      'AccountExistsWithDifferentCredential (로그인 재충돌)': (
+      'AccountExistsWithDifferentCredential (고른 계정의 이메일 충돌)': (
         const AccountExistsWithDifferentCredential(),
-        en.authSignInBlockedByGuestSession,
+        en.authSignInFailedEmailInUse('Google'),
       ),
       'ReauthenticationRequiredException (분류 밖)': (
         const ReauthenticationRequiredException(),

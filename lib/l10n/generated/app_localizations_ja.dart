@@ -657,8 +657,9 @@ class AppLocalizationsJa extends AppLocalizations {
       '現在、このアカウントのログイン方法では本人確認ができません。しばらくしてからもう一度お試しください。';
 
   @override
-  String get authSignInBlockedByGuestSession =>
-      'ゲストとして利用中のため、既存のアカウントにログインできません。下の別の方法でログインしてください。';
+  String authSignInFailedEmailInUse(String provider) {
+    return '選んだアカウントのメールアドレスは別のアカウントですでに使われているため、ログインできませんでした。登録時に使った$providerアカウントかどうか確認するか、下の別の方法でログインしてください。';
+  }
 
   @override
   String get authSignInFailedTransient =>

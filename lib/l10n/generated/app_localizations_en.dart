@@ -674,8 +674,9 @@ class AppLocalizationsEn extends AppLocalizations {
       'You can\'t confirm it\'s you with this account\'s sign-in methods right now. Try again later.';
 
   @override
-  String get authSignInBlockedByGuestSession =>
-      'You\'re browsing as a guest, so this existing account can\'t be signed in here. Please use another sign-in method below.';
+  String authSignInFailedEmailInUse(String provider) {
+    return 'The email on the account you chose is already used by another account, so you couldn\'t sign in. Check that it\'s the $provider account you signed up with, or use another sign-in method below.';
+  }
 
   @override
   String get authSignInFailedTransient =>

@@ -658,8 +658,9 @@ class AppLocalizationsKo extends AppLocalizations {
       '지금은 이 계정의 로그인 수단으로 본인 확인을 할 수 없습니다. 잠시 후 다시 시도해 주세요.';
 
   @override
-  String get authSignInBlockedByGuestSession =>
-      '게스트로 이용 중이어서 기존 계정으로 로그인할 수 없습니다. 아래에서 다른 방식으로 로그인해 주세요.';
+  String authSignInFailedEmailInUse(String provider) {
+    return '고른 계정의 이메일을 다른 계정이 이미 쓰고 있어 로그인하지 못했습니다. 가입할 때 쓴 $provider 계정이 맞는지 확인하거나, 아래에서 다른 방식으로 로그인해 주세요.';
+  }
 
   @override
   String get authSignInFailedTransient =>

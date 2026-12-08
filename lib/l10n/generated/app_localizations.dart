@@ -1318,11 +1318,11 @@ abstract class AppLocalizations {
   /// **'You can\'t confirm it\'s you with this account\'s sign-in methods right now. Try again later.'**
   String get errorReauthMethodUnavailable;
 
-  /// Phase 16 WR-01 (4차 리뷰) — Surface A 경로 B step 1 (기존 provider 로 로그인) 의 **결정적(비-transient) 실패** 안내. 소비: AccountLinkingSheet._signInFailureMessage 의 AccountExistsWithDifferentCredential arm — 경로 B step 1 과 경로 A 로그인 단계 실패 공용(debug fb-limited-sheet-user-mismatch) (A-16-19-01 익명 caller 재충돌 — 서버 resolveIdentity 의 R12 anonymous_existing_collision 재거부가 client 에서 이 타입으로 매핑된다). **재시도 어휘 금지 의무:** 이 실패는 익명 세션이 유지되는 한 재시도로 절대 해소되지 않는다 — '잠시 후 다시 시도' 계열 문구(settingsLinkFailedTransient / settingsLinkFailedUnknown)를 쓰면 사용자가 매 탭마다 실 IdP OAuth 왕복을 반복하는 무한 루프에 든다 (auth_repository.dart 의 1차 리뷰 WR-06 원칙과 동일 결함). 따라서 문구는 16-SECURITY.md AR-16-07 이 수용한 유일한 실 탈출구 — 시트 하단의 accountLinkingDismiss('다른 방식으로 로그인') — 를 가리킨다. signOut 후 재시도는 /onboarding 리셋 경합 때문에 채택하지 않았고(AR-16-07), 익명 문서 승계 정책 자체는 Phase 17+ 범위다. email/uid/token 을 노출하지 않는다.
+  /// Surface A 계정 연결 시트의 로그인 단계 **결정적(비-transient) 실패** 안내 — 시트가 로그인하라고 한 수단에서 고른 계정의 이메일을 다른 계정이 이미 쓰고 있다. 소비: AccountLinkingSheet._signInFailureMessage 의 AccountExistsWithDifferentCredential arm — 경로 B step 1 과 경로 A 로그인 단계 실패 공용(debug fb-limited-sheet-user-mismatch). 이 타입은 세 출처에서 온다: 서버 첫 가입 createUser 의 auth/email-already-exists → callable already-exists, native 로그인의 email-already-in-use(Google · Apple), Firebase 의 account-exists-with-different-credential. {provider} 는 시트가 로그인하라고 한 수단의 라벨이다(authAccountProvider{X} 값 — ko 는 카카오 · 네이버 · 라인 · Google · Apple · Facebook). **재시도 어휘 금지 의무:** 같은 계정으로 다시 시도해도 결과가 같으므로 '잠시 후 다시 시도' 계열 문구(authSignInFailedTransient / authSignInFailedUnknown)를 쓰지 않는다 — 문구는 가입할 때 쓴 계정인지 확인하거나 시트 하단 accountLinkingDismiss('다른 방식으로 로그인')로 다른 방식을 고르라고 안내한다. 문의 채널을 가정하지 않는다. Phase 16 WR-01(4차 리뷰)이 만든 전용 arm 의 문구를 quick 261208-i1b 가 지금 원인으로 바꿨다 — ko 문구는 사용자 승인 verbatim 이며 en/ja 는 번역 초안이다. email/uid/token 을 노출하지 않는다.
   ///
   /// In en, this message translates to:
-  /// **'You\'re browsing as a guest, so this existing account can\'t be signed in here. Please use another sign-in method below.'**
-  String get authSignInBlockedByGuestSession;
+  /// **'The email on the account you chose is already used by another account, so you couldn\'t sign in. Check that it\'s the {provider} account you signed up with, or use another sign-in method below.'**
+  String authSignInFailedEmailInUse(String provider);
 
   /// Phase 16 IN-06 (4차 리뷰) — Surface A 경로 B step 1 (기존 provider 로 **로그인**) 의 일시적 네트워크·서비스 오류 문구. 소비: AccountLinkingSheet._signInFailureMessage 의 NetworkException / TooManyRequests / ServiceUnavailable arm — 경로 B step 1 과 경로 A 로그인 단계 실패 공용(debug fb-limited-sheet-user-mismatch). **키를 신설한 이유:** 이전에는 settingsLinkFailedTransient ('연결하지 못했습니다') 를 재사용했는데 그 순간 사용자가 수행한 동작은 link 가 아니라 로그인이다. 본 저장소는 ARB description 을 소비처 계약으로 운용하므로, '소비처 2곳의 동작 이름이 다른데 문구는 한쪽 어휘' 상태는 다음 문구 수정 때 다시 어긋난다. email/uid/token 을 노출하지 않는다.
   ///
@@ -1330,7 +1330,7 @@ abstract class AppLocalizations {
   /// **'Couldn\'t sign in due to a network or service error. Please try again later.'**
   String get authSignInFailedTransient;
 
-  /// Phase 16 IN-06 (4차 리뷰) — Surface A 경로 B step 1 (기존 provider 로 **로그인**) 의 미분류 catch-all 문구. 소비: AccountLinkingSheet._signInFailureMessage 의 마지막 arm — 경로 B step 1 과 경로 A 로그인 단계 실패 공용(debug fb-limited-sheet-user-mismatch). **키를 신설한 이유는 authSignInFailedTransient 와 동일** (link 어휘 vs 로그인 동작 불일치). 결정적 실패(A-16-19-01 익명 caller 재충돌)는 authSignInBlockedByGuestSession 전용 arm 이 먼저 가져가므로 이 키로 오지 않는다 — 여기에 '잠시 후 다시 시도' 어휘가 남아 있어도 무한 왕복을 유발하지 않는 이유다. 정확한 코드는 kDebugMode debugPrint 로 logcat 에 남는다 (T-16-15-01). email/uid/token 을 노출하지 않는다.
+  /// Phase 16 IN-06 (4차 리뷰) — Surface A 경로 B step 1 (기존 provider 로 **로그인**) 의 미분류 catch-all 문구. 소비: AccountLinkingSheet._signInFailureMessage 의 마지막 arm — 경로 B step 1 과 경로 A 로그인 단계 실패 공용(debug fb-limited-sheet-user-mismatch). **키를 신설한 이유는 authSignInFailedTransient 와 동일** (link 어휘 vs 로그인 동작 불일치). 결정적 실패(고른 계정의 이메일을 다른 계정이 이미 씀 — AccountExistsWithDifferentCredential)는 authSignInFailedEmailInUse 전용 arm 이 먼저 가져가므로 이 키로 오지 않는다 — 여기에 '잠시 후 다시 시도' 어휘가 남아 있어도 같은 결과를 되풀이하게 만들지 않는 이유다. 정확한 코드는 kDebugMode debugPrint 로 logcat 에 남는다 (T-16-15-01). email/uid/token 을 노출하지 않는다.
   ///
   /// In en, this message translates to:
   /// **'Couldn\'t sign you in. Please try again later.'**

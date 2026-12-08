@@ -268,7 +268,7 @@
   "authReauthSucceeded": "本人確認が完了しました。操作をもう一度お試しください。",
   "errorReauthUserMismatch": "現在ログインしているアカウントとは別のアカウントです。同じアカウントでもう一度お試しください。",
   "errorReauthMethodUnavailable": "現在、このアカウントのログイン方法では本人確認ができません。しばらくしてからもう一度お試しください。",
-  "authSignInBlockedByGuestSession": "ゲストとして利用中のため、既存のアカウントにログインできません。下の別の方法でログインしてください。",
+  "authSignInFailedEmailInUse": "選んだアカウントのメールアドレスは別のアカウントですでに使われているため、ログインできませんでした。登録時に使った{provider}アカウントかどうか確認するか、下の別の方法でログインしてください。",
   "authSignInFailedTransient": "ネットワークまたはサービスのエラーでログインできませんでした。しばらくしてからもう一度お試しください。",
   "authSignInFailedUnknown": "ログインに失敗しました。しばらくしてからもう一度お試しください。",
   "settingsLinkFailedAlreadyLinked": "このログイン方法は既に別のアカウントに連携されています。連携を解除してからもう一度お試しください。",

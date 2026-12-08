@@ -2275,7 +2275,8 @@ class AuthRepository implements AnonymousSignIn {
   /// 반환 3값 (위임 대상의 계약을 그대로 보존):
   /// - `Result.success(User)` — 로그인 성공.
   /// - `Result.failure(...)` — 로그인 실패. 예외 타입도 그대로 전파된다
-  ///   (익명 caller 재충돌의 [AccountExistsWithDifferentCredential] 포함).
+  ///   (고른 계정의 이메일을 다른 계정이 이미 쓰는
+  ///   [AccountExistsWithDifferentCredential] 포함).
   /// - `null` — 사용자가 IdP SDK 단계에서 취소 (no-op).
   ///
   /// **`async` 선언 이유 (IN-02, 4차 리뷰):** [AccountProvider.email] arm 의
