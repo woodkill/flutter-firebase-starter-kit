@@ -141,9 +141,9 @@ function makeDb(opts: {
   preData?: Record<string, unknown>;
   txExists: boolean;
   txData?: Record<string, unknown>;
-  // R12: callerUid 의 users/<uid> 문서 존재 여부. helper 가 collision detect
-  // 시 추가로 tx.get(userRef) 호출 → 데이터 없으면 collision 우회.
-  // 기본값 true — 12.1 R3 의 보안 차단 동작이 default (기존 R3 test 보존).
+  // 소스의 R12 read 는 없다 — 이 옵션은 S2 · S8 이 변이 M2(익명 uid users
+  // read 되살림)를 잡도록 남긴다. tx.get(userRef) 가 불리면 이 값으로
+  // 존재 여부를 돌려준다 (기본값 true).
   callerUserExists?: boolean;
   // Plan 16-17: identity_index where('firebaseUid','==',uid).get() 결과 주입.
   // 기본값 빈 배열 — 기존 케이스 회귀 0 (역조회 후보 0 = 충돌 아님).
@@ -3033,14 +3033,16 @@ describe("resolveIdentity — 기존 identity 재로그인은 자기 계정 emai
   ];
   it.each(selfMatrix)(
     // eslint-disable-next-line max-len
-    "SELF-IDX-01: caller=%s · 기존 계정(=identity 매핑 uid) 에 %s 부착 · 익명 caller → 매핑 uid 로 로그인 (충돌 아님)",
+    "SELF-IDX-01: caller=%s · 기존 계정(=identity 매핑 uid) 에 %s 부착 · 익명 caller → 이메일 블록 없이 매핑 uid 로 로그인 (충돌 아님)",
     async (provider, nativeProviderId, notLabel) => {
+      // Phase 36.1 — 익명 호출 = 미인증 호출이라 이메일 블록이 돌지 않는다.
+      // 이메일 주인(= 매핑 계정) stub 을 두어도 조회되지 않음을 단언한다.
       const sub = `${provider}-self-sub`;
       const doc = indexDoc(provider, sub, "U-self-indexed");
       mockGetUserByEmail.mockResolvedValueOnce(
         customTokenUserWithNative("U-self-indexed", nativeProviderId),
       );
-      const {db, tx, whereGet} = makeDb({
+      const {db, tx, whereGet, userRef} = makeDb({
         preExists: true,
         preData: doc,
         txExists: true,
@@ -3078,10 +3080,13 @@ describe("resolveIdentity — 기존 identity 재로그인은 자기 계정 emai
           expect.objectContaining({event}),
         );
       }
-      // identity 가 이미 자기 계정 매핑임을 알았으므로 역조회 read 추가 0.
+      // 익명 재로그인에는 이메일 블록 · 역조회가 돌지 않는다.
+      expect(mockGetUserByEmail).not.toHaveBeenCalled();
       expect(whereGet).not.toHaveBeenCalled();
-      // transaction 안 read 는 idx + caller users 2건뿐 (새 tx read 없음).
-      expect(tx.get).toHaveBeenCalledTimes(2);
+      // transaction 안 read 는 idx 1건뿐 (익명 uid users read 0).
+      expect(tx.get).toHaveBeenCalledTimes(1);
+      expect(tx.get).not.toHaveBeenCalledWith(userRef);
+      expect(mockCreateUser).not.toHaveBeenCalled();
       // 신규 identity 문서 커밋 0.
       expect(tx.set).not.toHaveBeenCalled();
       // PII sentinel — email · platform uid 본문 미노출.
@@ -3093,15 +3098,17 @@ describe("resolveIdentity — 기존 identity 재로그인은 자기 계정 emai
 
   it(
     // eslint-disable-next-line max-len
-    "SELF-IDX-02 (경계 — 다른 계정): identity 매핑 uid ≠ email 소유 uid → native 충돌 그대로 보고",
+    "SELF-IDX-02 (경계 — 다른 계정): 익명 재로그인 — identity 매핑 uid ≠ email 소유 uid 여도 매핑 uid 로 로그인 (이메일 블록 없음)",
     async () => {
-      // self 판정은 "email 소유 계정 == 이 identity 가 가리키는 계정" 일 때만
-      // 성립한다. 매핑이 존재한다는 사실만으로 충돌 검사를 건너뛰면 안 된다.
+      // Phase 36.1 (D-03 넷째 행) — 익명 호출 = 미인증 호출이라 이미 매핑된
+      // identity 는 이메일 주인과 무관하게 매핑 uid 로 로그인한다. 매핑 uid ≠
+      // 이메일 주인을 충돌로 보는 판정은 정식 caller 이메일 블록에만 남는다
+      // (T-36.1-F2 가 그 자리를 잠근다).
       const doc = indexDoc("naver", "naver-other-owner", "X-indexed");
       mockGetUserByEmail.mockResolvedValueOnce(
         customTokenUserWithNative("Y-email-owner", "apple.com"),
       );
-      const {db} = makeDb({
+      const {db, tx, userRef} = makeDb({
         preExists: true,
         preData: doc,
         txExists: true,
@@ -3118,27 +3125,32 @@ describe("resolveIdentity — 기존 identity 재로그인은 자기 계정 emai
       });
 
       expect(res).toMatchObject({
-        uid: "",
+        uid: "X-indexed",
         isNewUser: false,
-        conflictKind: "email_in_use",
-        existingProvider: "apple",
+        conflictKind: null,
       });
+      expect(res.existingProvider).toBeUndefined();
+      expect(mockGetUserByEmail).not.toHaveBeenCalled();
+      // transaction 안 read 는 idx 1건뿐 · 신규 문서 0 · 사전 createUser 0.
+      expect(tx.get).toHaveBeenCalledTimes(1);
+      expect(tx.get).not.toHaveBeenCalledWith(userRef);
+      expect(tx.set).not.toHaveBeenCalled();
+      expect(mockCreateUser).not.toHaveBeenCalled();
     },
   );
 
   it(
     // eslint-disable-next-line max-len
-    "SELF-IDX-03 (경계 — 데이터 있는 익명): 자기 계정 매핑이어도 R12 anonymous_existing_collision 차단은 유지 (라벨 = caller provider)",
+    "SELF-IDX-03 (경계 — 데이터 있는 익명): 자기 계정 매핑이면 익명 uid 의 데이터와 무관하게 매핑 uid 로 로그인 (users read 0)",
     async () => {
-      // 수정 전에는 1단이 먼저 email_in_use(apple) 로 조기 return 해 R12 의
-      // 익명 데이터 보호 분기에 도달하지 못했다. 수정 후에는 transaction 이
-      // caller users 문서 존재를 보고 차단한다 — 라벨은 사용자가 실제로 쓴
-      // provider(naver) 여야 한다.
+      // Phase 36.1 (D-03 셋째 행) — 익명 호출 = 미인증 호출이라 익명 uid 의
+      // users 문서를 읽지 않고 매핑 uid 로 로그인한다. callerUserExists: true
+      // 는 익명 uid users read 가 되살아나면 tx.get 횟수로 잡히도록 둔다.
       const doc = indexDoc("naver", "naver-anon-data", "U-anon-data");
       mockGetUserByEmail.mockResolvedValueOnce(
         customTokenUserWithNative("U-anon-data", "apple.com"),
       );
-      const {db, tx} = makeDb({
+      const {db, tx, userRef} = makeDb({
         preExists: true,
         preData: doc,
         txExists: true,
@@ -3157,23 +3169,35 @@ describe("resolveIdentity — 기존 identity 재로그인은 자기 계정 emai
       expect(res).toMatchObject({
         uid: "U-anon-data",
         isNewUser: false,
-        conflictKind: "anonymous_existing_collision",
-        existingProvider: "naver",
+        conflictKind: null,
       });
+      expect(res.existingProvider).toBeUndefined();
+      expect(mockGetUserByEmail).not.toHaveBeenCalled();
+      // transaction 안 read 는 idx 1건뿐 — 익명 uid users read 0.
+      expect(tx.get).toHaveBeenCalledTimes(1);
+      expect(tx.get).not.toHaveBeenCalledWith(userRef);
       expect(tx.set).not.toHaveBeenCalled();
+      expect(tx.update).toHaveBeenCalledTimes(1);
     },
   );
 
   it(
     // eslint-disable-next-line max-len
-    "SELF-IDX-04 (경계 — 미등록 sub): identity 문서 부재 + email 소유 계정 native 부착 → 충돌 그대로 보고 (신규 문서 커밋 0)",
+    "SELF-IDX-04 (경계 — 미등록 sub): identity 문서 부재 + email 소유 계정 native 부착 → 첫 가입 createUser 중복 이메일 충돌 (신규 문서 커밋 0)",
     async () => {
       // 같은 provider 라도 sub 가 다르면 문서 ID 가 달라 매핑이 없다 —
-      // Gap B 가 막으려던 "새 identity 를 익명 uid 로 등록" 경로다.
+      // 첫 가입이다. Phase 36.1 — 첫 가입 이메일 충돌은 사전 createUser 의
+      // 중복 이메일 오류가 잡고, 그 catch 가 이메일 주인 providerData 로
+      // 라벨을 낸다.
+      mockCreateUser.mockRejectedValueOnce(
+        Object.assign(new Error("email exists"), {
+          code: "auth/email-already-exists",
+        }),
+      );
       mockGetUserByEmail.mockResolvedValueOnce(
         customTokenUserWithNative("U-existing", "apple.com"),
       );
-      const {db, tx} = makeDb({
+      const {db, tx, callOrder} = makeDb({
         preExists: false,
         txExists: false,
         callerUserExists: false,
@@ -3193,6 +3217,8 @@ describe("resolveIdentity — 기존 identity 재로그인은 자기 계정 emai
         conflictKind: "email_in_use",
         existingProvider: "apple",
       });
+      expect(mockCreateUser).toHaveBeenCalledTimes(1);
+      expect(callOrder).not.toContain("runTransaction");
       expect(tx.set).not.toHaveBeenCalled();
     },
   );
@@ -3399,9 +3425,12 @@ describe("resolveIdentity — 비익명 caller 가드 (reauth-login-auto-merge)"
 
   it(
     // eslint-disable-next-line max-len
-    "GUARD-07 (대조군): 익명 caller + 미등록 identity 는 기존대로 caller uid 로 등록된다",
+    "GUARD-07 (대조군): 익명 caller + 미등록 identity 는 가드 없이 사전 createUser uid 로 등록된다",
     async () => {
-      const {db, tx} = makeDb({preExists: false, txExists: false});
+      // Phase 36.1 — 익명 caller 는 미인증과 같아 가드 대상이 아니고, 새
+      // 가입은 사전 createUser uid 로 등록된다 (익명 uid 는 쓰지 않는다).
+      mockCreateUser.mockResolvedValueOnce({uid: "pre-guard-07"});
+      const {db, tx, idxRef} = makeDb({preExists: false, txExists: false});
 
       const res = await resolveIdentity(db, {
         provider: "kakao",
@@ -3411,11 +3440,16 @@ describe("resolveIdentity — 비익명 caller 가드 (reauth-login-auto-merge)"
       });
 
       expect(res).toEqual({
-        uid: "anon-guard-07",
+        uid: "pre-guard-07",
         isNewUser: true,
         conflictKind: null,
       });
-      expect(tx.set).toHaveBeenCalled();
+      expect(mockCreateUser).toHaveBeenCalledTimes(1);
+      expect(tx.set).toHaveBeenCalledWith(
+        idxRef,
+        expect.objectContaining({firebaseUid: "pre-guard-07"}),
+      );
+      expect(usersDocIds(db)).toEqual(["pre-guard-07"]);
     },
   );
 
@@ -3497,11 +3531,18 @@ describe("resolveIdentity Phase 16.8 D-21 — 해제 후 재로그인 매트릭�
 
   it(
     // eslint-disable-next-line max-len
-    "M1: 같은 이메일 + 남은 계정 native → email_in_use + existingProvider native slug (시트 경로 A/C)",
+    "M1: 같은 이메일 + 남은 계정 native → 첫 가입 createUser 중복 이메일 → email_in_use + existingProvider native slug (시트 경로 A/C)",
     async () => {
       // D-21: 같은 이메일 → 기존 계정 안내 시트. 해제한 kakao 로 다시
       // 로그인해도 원 계정(google 이 남음)으로 자동 재연결되지 않는다.
       // dev 실기기 도달 불가(비즈 앱 · LINE email 권한 미신청) → Jest 가 보장.
+      // Phase 36.1 — 해제된 identity 는 첫 가입이라 사전 createUser 의 중복
+      // 이메일 오류가 충돌을 잡는다.
+      mockCreateUser.mockRejectedValueOnce(
+        Object.assign(new Error("email exists"), {
+          code: "auth/email-already-exists",
+        }),
+      );
       mockGetUserByEmail.mockResolvedValueOnce({
         uid: "orig-uid",
         providerData: [{providerId: "google.com", uid: "g"}],
@@ -3522,23 +3563,23 @@ describe("resolveIdentity Phase 16.8 D-21 — 해제 후 재로그인 매트릭�
         conflictKind: "email_in_use",
         existingProvider: "google",
       });
-      // tx 미진입 — 익명 uid 로 새 identity 를 등록하지 않는다.
+      // tx 미진입 — 새 identity 를 등록하지 않는다.
       expect(tx.get).not.toHaveBeenCalled();
       expect(tx.set).not.toHaveBeenCalled();
-      expect(mockCreateUser).not.toHaveBeenCalled();
+      expect(mockCreateUser).toHaveBeenCalledTimes(1);
     },
   );
 
   it(
     // eslint-disable-next-line max-len
-    "M2: 다른 이메일 → 신규 등록 (익명 uid 승격 · signUpProviderId: provider)",
+    "M2: 다른 이메일 → 사전 uid 신규 등록 (signUpProviderId: provider)",
     async () => {
       // D-21: 다른 이메일 → 새 계정. 원 계정과 무관한 새 가입이며 CT 새
       // 계정은 원 계정 재연결을 막으므로 새 계정 탈퇴가 필요하다(manual).
       // dev 실기기 도달 불가(비즈 앱 · LINE email 권한 미신청) → Jest 가 보장.
-      mockGetUserByEmail.mockRejectedValueOnce(
-        Object.assign(new Error("nf"), {code: "auth/user-not-found"}),
-      );
+      // Phase 36.1 — 이메일 중복 판정은 사전 createUser 가 맡는다 (성공 =
+      // 중복 아님) — 이메일 주인 조회는 돌지 않는다.
+      mockCreateUser.mockResolvedValueOnce({uid: "pre-relogin-m2"});
       const {db, tx, userRef} = makeDb({preExists: false, txExists: false});
 
       const res = await resolveIdentity(db, {
@@ -3549,9 +3590,13 @@ describe("resolveIdentity Phase 16.8 D-21 — 해제 후 재로그인 매트릭�
         userInfo: {email: "different@example.com", emailVerified: true},
       });
 
-      expect(res).toMatchObject({uid: "anon-relogin", isNewUser: true});
-      expect(mockGetUserByEmail).toHaveBeenCalledTimes(1);
-      expect(mockCreateUser).not.toHaveBeenCalled();
+      expect(res).toMatchObject({uid: "pre-relogin-m2", isNewUser: true});
+      expect(mockGetUserByEmail).not.toHaveBeenCalled();
+      expect(mockCreateUser).toHaveBeenCalledTimes(1);
+      expect(mockCreateUser).toHaveBeenCalledWith(
+        expect.objectContaining({email: "different@example.com"}),
+      );
+      expect(usersDocIds(db)).toEqual(["pre-relogin-m2"]);
       const userSetCall = tx.set.mock.calls.find((c) => c[0] === userRef);
       expect(userSetCall?.[1]).toMatchObject({signUpProviderId: "kakao"});
       expect(userSetCall?.[2]).toEqual({merge: true});
@@ -3560,10 +3605,11 @@ describe("resolveIdentity Phase 16.8 D-21 — 해제 후 재로그인 매트릭�
 
   it(
     // eslint-disable-next-line max-len
-    "M3: 이메일 없음 → getUserByEmail 미호출 + 신규 등록 (익명 uid 승격 · signUpProviderId: provider)",
+    "M3: 이메일 없음 → getUserByEmail 미호출 + 사전 uid 신규 등록 (signUpProviderId: provider)",
     async () => {
       // D-21: 이메일 없음 → 새 계정 (충돌 판정 근거가 없다). dev 의 Kakao ·
       // LINE 은 이메일이 오지 않아 이 행만 실기기로 관측된다.
+      mockCreateUser.mockResolvedValueOnce({uid: "pre-relogin-m3"});
       const {db, tx, userRef} = makeDb({preExists: false, txExists: false});
 
       const res = await resolveIdentity(db, {
@@ -3574,8 +3620,9 @@ describe("resolveIdentity Phase 16.8 D-21 — 해제 후 재로그인 매트릭�
       });
 
       expect(mockGetUserByEmail).not.toHaveBeenCalled();
-      expect(res).toMatchObject({uid: "anon-relogin", isNewUser: true});
-      expect(mockCreateUser).not.toHaveBeenCalled();
+      expect(res).toMatchObject({uid: "pre-relogin-m3", isNewUser: true});
+      expect(mockCreateUser).toHaveBeenCalledTimes(1);
+      expect(usersDocIds(db)).toEqual(["pre-relogin-m3"]);
       const userSetCall = tx.set.mock.calls.find((c) => c[0] === userRef);
       expect(userSetCall?.[1]).toMatchObject({signUpProviderId: "kakao"});
       expect(userSetCall?.[2]).toEqual({merge: true});
@@ -3584,12 +3631,17 @@ describe("resolveIdentity Phase 16.8 D-21 — 해제 후 재로그인 매트릭�
 
   it(
     // eslint-disable-next-line max-len
-    "M4: 같은 이메일 + 남은 계정 CT 전용 → 역조회 existingProvider CT slug (시트 경로 B)",
+    "M4: 같은 이메일 + 남은 계정 CT 전용 → 첫 가입 createUser 중복 이메일 → 역조회 existingProvider CT slug (시트 경로 B)",
     async () => {
       // D-21: 같은 이메일 → 기존 계정 안내 시트. 남은 계정이 CT 전용이라
       // providerData 가 비어 있어도 identity_index 역조회가 남은 provider
       // (line) 를 찾는다. dev 실기기 도달 불가(비즈 앱 · LINE email 권한 미신청)
-      // → Jest 가 보장.
+      // → Jest 가 보장. Phase 36.1 — 사전 createUser 중복 이메일 catch 경로.
+      mockCreateUser.mockRejectedValueOnce(
+        Object.assign(new Error("email exists"), {
+          code: "auth/email-already-exists",
+        }),
+      );
       mockGetUserByEmail.mockResolvedValueOnce({
         uid: "orig-uid",
         providerData: [],
@@ -3616,6 +3668,8 @@ describe("resolveIdentity Phase 16.8 D-21 — 해제 후 재로그인 매트릭�
       });
       expect(where).toHaveBeenCalledWith("firebaseUid", "==", "orig-uid");
       expect(tx.set).not.toHaveBeenCalled();
+      expect(tx.get).not.toHaveBeenCalled();
+      expect(mockCreateUser).toHaveBeenCalledTimes(1);
     },
   );
 });
@@ -3642,7 +3696,8 @@ describe("resolveIdentity Phase 17 D-26 — CT 경로 email mirror (T-17-MIRROR-
   });
 
   // eslint-disable-next-line max-len
-  it("T-17-MIRROR-05a: 신규 등록(익명 caller) → users payload 에 email · emailVerified 추가 · 기존 3키 그대로", async () => {
+  it("T-17-MIRROR-05a: 신규 등록(익명 caller · 사전 uid) → users payload 에 email · emailVerified 추가 · 기존 3키 그대로", async () => {
+    mockCreateUser.mockResolvedValueOnce({uid: "pre-m05a"});
     const {db, tx, userRef, userSet} = makeDb({
       preExists: false,
       txExists: false,
@@ -3656,7 +3711,8 @@ describe("resolveIdentity Phase 17 D-26 — CT 경로 email mirror (T-17-MIRROR-
       userInfo: {email: "m05a@example.com", emailVerified: true},
     });
 
-    expect(res).toMatchObject({uid: "anon-m05a", isNewUser: true});
+    expect(res).toMatchObject({uid: "pre-m05a", isNewUser: true});
+    expect(usersDocIds(db)).toEqual(["pre-m05a"]);
     const userSetCall = tx.set.mock.calls.find((c) => c[0] === userRef);
     expect(userSetCall?.[2]).toEqual({merge: true});
     const payload = userSetCall?.[1] as Record<string, unknown>;
@@ -3710,13 +3766,14 @@ describe("resolveIdentity Phase 17 D-26 — CT 경로 email mirror (T-17-MIRROR-
   });
 
   // eslint-disable-next-line max-len
-  it("T-17-MIRROR-05c: 신규 등록 · 빈 문자열 email · 미보고 emailVerified → null · false", async () => {
+  it("T-17-MIRROR-05c: 신규 등록(익명 caller · 사전 uid) · 빈 문자열 email · 미보고 emailVerified → null · false", async () => {
+    mockCreateUser.mockResolvedValueOnce({uid: "pre-m05c"});
     const {db, tx, userRef} = makeDb({
       preExists: false,
       txExists: false,
     });
 
-    await resolveIdentity(db, {
+    const res = await resolveIdentity(db, {
       provider: "kakao",
       providerUserId: "kakao-m05c",
       callerUid: "anon-m05c",
@@ -3724,6 +3781,7 @@ describe("resolveIdentity Phase 17 D-26 — CT 경로 email mirror (T-17-MIRROR-
       userInfo: {email: ""},
     });
 
+    expect(res).toMatchObject({uid: "pre-m05c", isNewUser: true});
     const userSetCall = tx.set.mock.calls.find((c) => c[0] === userRef);
     expect(userSetCall?.[1]).toMatchObject({email: null, emailVerified: false});
   });
@@ -3918,7 +3976,9 @@ describe("resolveIdentity GAP 4 — 토큰 발급은 쓰기보다 먼저 (debug 
     warnMock.mockReset();
   });
 
-  it("익명 caller 신규 등록 — 발급 실패면 쓰기 0 · 사후 갱신 0 · 원래 오류 보존", async () => {
+  // eslint-disable-next-line max-len
+  it("익명 caller 첫 가입(사전 uid) — 발급 실패면 쓰기 0 · 사후 갱신 0 · 미리 만든 사용자 삭제 · 원래 오류 보존", async () => {
+    mockCreateUser.mockResolvedValueOnce({uid: "pre-gap4-anon"});
     const {db, tx} = makeDb({preExists: false, txExists: false});
     const err = signErr();
     const issue = jest.fn().mockRejectedValue(err);
@@ -3934,10 +3994,13 @@ describe("resolveIdentity GAP 4 — 토큰 발급은 쓰기보다 먼저 (debug 
     await expect(promise).rejects.toBeInstanceOf(CustomTokenIssueError);
     await expect(promise).rejects.toMatchObject({tokenError: err});
 
-    expect(issue).toHaveBeenCalledWith("anon-gap4");
+    expect(issue).toHaveBeenCalledTimes(1);
+    expect(issue).toHaveBeenCalledWith("pre-gap4-anon");
     expect(tx.set).not.toHaveBeenCalled();
     expect(mockUpdateUser).not.toHaveBeenCalled();
-    expect(mockDeleteUser).not.toHaveBeenCalled();
+    // 미리 만든 사용자만 지운다 — 익명 uid 는 건드리지 않는다.
+    expect(mockDeleteUser).toHaveBeenCalledTimes(1);
+    expect(mockDeleteUser).toHaveBeenCalledWith("pre-gap4-anon");
     expectSentinelNotLogged();
   });
 
@@ -4018,7 +4081,9 @@ describe("resolveIdentity GAP 4 — 토큰 발급은 쓰기보다 먼저 (debug 
     expectSentinelNotLogged();
   });
 
-  it("성공 — 신규 · 재사용 모두 결과 uid 로 1회 발급해 customToken 에 싣는다", async () => {
+  // eslint-disable-next-line max-len
+  it("성공 — 신규(사전 uid) · 재사용(매핑 uid) 모두 결과 uid 로 1회 발급해 customToken 에 싣는다", async () => {
+    mockCreateUser.mockResolvedValueOnce({uid: "pre-ok"});
     const fresh = makeDb({preExists: false, txExists: false});
     const issueNew = jest.fn().mockResolvedValue("TOKEN-NEW");
     const resNew = await resolveIdentity(fresh.db, {
@@ -4029,16 +4094,16 @@ describe("resolveIdentity GAP 4 — 토큰 발급은 쓰기보다 먼저 (debug 
       issueCustomToken: issueNew,
     });
     expect(issueNew).toHaveBeenCalledTimes(1);
-    expect(issueNew).toHaveBeenCalledWith("anon-ok");
+    expect(issueNew).toHaveBeenCalledWith("pre-ok");
     expect(resNew).toMatchObject({
-      uid: "anon-ok",
+      uid: "pre-ok",
       isNewUser: true,
       conflictKind: null,
       customToken: "TOKEN-NEW",
     });
     expect(fresh.tx.set).toHaveBeenCalledTimes(2);
 
-    // R12 빈 익명 재사용 — 발급 대상은 caller 가 아니라 기존 매핑 uid.
+    // 익명 재로그인 — 발급 대상은 caller 가 아니라 기존 매핑 uid.
     const reuse = makeDb({
       preExists: true,
       preData: {firebaseUid: "U-old"},
@@ -4058,26 +4123,34 @@ describe("resolveIdentity GAP 4 — 토큰 발급은 쓰기보다 먼저 (debug 
     expect(resReuse).toMatchObject({uid: "U-old", customToken: "TOKEN-OLD"});
   });
 
-  it("충돌 · 가드 반환과 콜백 생략에는 발급하지 않는다", async () => {
-    // anonymous_existing_collision — 데이터 있는 익명 caller.
-    const collide = makeDb({
-      preExists: true,
-      preData: {firebaseUid: "U-other"},
-      txExists: true,
-      txData: {firebaseUid: "U-other"},
-      callerUserExists: true,
+  it("첫 가입 충돌 · 가드 반환과 콜백 생략에는 발급하지 않는다", async () => {
+    // 첫 가입 이메일 충돌 — 사전 createUser 중복 이메일 (Phase 36.1).
+    mockCreateUser.mockRejectedValueOnce(
+      Object.assign(new Error("email exists"), {
+        code: "auth/email-already-exists",
+      }),
+    );
+    mockGetUserByEmail.mockResolvedValueOnce({
+      uid: "U-other",
+      providerData: [{providerId: "google.com", uid: "g"}],
     });
+    const collide = makeDb({preExists: false, txExists: false});
     const issueA = jest.fn().mockResolvedValue("T");
     const resA = await resolveIdentity(collide.db, {
       provider: "kakao",
       providerUserId: "kakao-gap4-col",
       callerUid: "anon-data",
       callerIsAnonymous: true,
+      userInfo: {email: "gap4-col@example.com"},
       issueCustomToken: issueA,
     });
-    expect(resA.conflictKind).toBe("anonymous_existing_collision");
+    expect(resA).toMatchObject({
+      conflictKind: "email_in_use",
+      existingProvider: "google",
+    });
     expect(resA.customToken).toBeUndefined();
     expect(issueA).not.toHaveBeenCalled();
+    expect(collide.callOrder).not.toContain("runTransaction");
 
     // caller_identity_mismatch — 비익명 caller · 미등록 identity.
     const guard = makeDb({preExists: false, txExists: false});
@@ -4093,6 +4166,7 @@ describe("resolveIdentity GAP 4 — 토큰 발급은 쓰기보다 먼저 (debug 
     expect(issueB).not.toHaveBeenCalled();
 
     // 콜백 생략 — 기존 동작 (customToken 없음).
+    mockCreateUser.mockResolvedValueOnce({uid: "pre-plain"});
     const plain = makeDb({preExists: false, txExists: false});
     const resC = await resolveIdentity(plain.db, {
       provider: "kakao",
@@ -4101,6 +4175,7 @@ describe("resolveIdentity GAP 4 — 토큰 발급은 쓰기보다 먼저 (debug 
       callerIsAnonymous: true,
     });
     expect(resC.customToken).toBeUndefined();
+    expect(resC.uid).toBe("pre-plain");
     expect(plain.tx.set).toHaveBeenCalledTimes(2);
   });
 });
