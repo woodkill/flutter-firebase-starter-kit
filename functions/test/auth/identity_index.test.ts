@@ -266,6 +266,25 @@ function makeDb(opts: {
   };
 }
 
+/**
+ * db.collection("users").doc(...) 에 넘긴 id 목록을 돌려준다.
+ *
+ * Phase 36.1 — 익명 첫 가입이 사전 createUser uid 로 users 문서를 쓰고
+ * 익명 uid 는 쓰지 않는지 앞쪽 describe 와 sentinel describe 가 함께 쓴다.
+ * @param {unknown} db makeDb 가 만든 mock db.
+ * @return {unknown[]} users 문서 id 목록(호출 순서).
+ */
+function usersDocIds(db: unknown): unknown[] {
+  const col = (db as {collection: jest.Mock}).collection;
+  const ids: unknown[] = [];
+  col.mock.calls.forEach((c: unknown[], i: number) => {
+    if (c[0] !== "users") return;
+    const ref = col.mock.results[i].value as {doc: jest.Mock};
+    ref.doc.mock.calls.forEach((d: unknown[]) => ids.push(d[0]));
+  });
+  return ids;
+}
+
 describe("identityIndexDocId", () => {
   it("provider:providerUserId 형식으로 키 생성 (D-09)", () => {
     expect(identityIndexDocId("kakao", "abc123")).toBe("kakao:abc123");
@@ -341,31 +360,37 @@ describe("resolveIdentity (Phase 12 lookup-first)", () => {
     expect(mockCreateUser).not.toHaveBeenCalled();
   });
 
-  it("미존재 + 익명 호출자 → callerUid 를 seed UID 로 사용", async () => {
-    const {db, tx, userRef} = makeDb({
-      preExists: false,
-      txExists: false,
-    });
+  // Phase 36.1 D-01 · D-02 — 익명 호출은 미인증 호출과 같다. 첫 가입은
+  // 사전 createUser 가 만든 새 uid 로 등록하고 익명 uid 는 쓰지 않는다.
+  it(
+    "미존재 + 익명 호출자 → 사전 createUser uid 로 등록 (익명 uid 미사용)",
+    async () => {
+      mockCreateUser.mockResolvedValueOnce({uid: "new-uid-seed"});
+      const {db, tx, userRef} = makeDb({
+        preExists: false,
+        txExists: false,
+      });
 
-    const res = await resolveIdentity(db, {
-      provider: "kakao",
-      providerUserId: "kakao-789",
-      callerUid: "anon-uid-1",
-      callerIsAnonymous: true,
-    });
+      const res = await resolveIdentity(db, {
+        provider: "kakao",
+        providerUserId: "kakao-789",
+        callerUid: "anon-uid-1",
+        callerIsAnonymous: true,
+      });
 
-    expect(res).toMatchObject({uid: "anon-uid-1", isNewUser: true});
-    // Pitfall 4 — callerUid 가 있으므로 createUser 미호출.
-    expect(mockCreateUser).not.toHaveBeenCalled();
-    // Pitfall 12 회귀 — userRef set 시 {merge: true} 의무.
-    const userSetCall = tx.set.mock.calls.find((c) => c[0] === userRef);
-    expect(userSetCall).toBeDefined();
-    if (userSetCall) {
-      expect(userSetCall[2]).toEqual({merge: true});
-      // Phase 16.7 D-16 — 익명 caller 제자리 승격도 가입 수단을 같은 write 에 싣는다.
-      expect(userSetCall[1]).toMatchObject({signUpProviderId: "kakao"});
-    }
-  });
+      expect(res).toMatchObject({uid: "new-uid-seed", isNewUser: true});
+      // Pitfall 4 — createUser 는 transaction 밖에서 단 1회.
+      expect(mockCreateUser).toHaveBeenCalledTimes(1);
+      expect(mockUpdateUser).not.toHaveBeenCalled();
+      expect(mockDeleteUser).not.toHaveBeenCalled();
+      expect(usersDocIds(db)).toEqual(["new-uid-seed"]);
+      // Pitfall 12 회귀 — userRef set 시 {merge: true} 의무.
+      const userSetCall = tx.set.mock.calls.find((c) => c[0] === userRef);
+      expect(userSetCall?.[2]).toEqual({merge: true});
+      // Phase 16.7 D-16 — 새 uid 등록도 가입 수단을 같은 write 에 싣는다.
+      expect(userSetCall?.[1]).toMatchObject({signUpProviderId: "kakao"});
+    },
+  );
 
   it(
     "미존재 + 미인증 호출자 → Pitfall 4 회피 (createUser 외부 1회 + tx 내부 0회)",
@@ -395,8 +420,9 @@ describe("resolveIdentity (Phase 12 lookup-first)", () => {
 
   it(
     // eslint-disable-next-line max-len
-    "D-16: line pass-through — provider line 신규 등록 → users payload signUpProviderId === \"line\"",
+    "D-16: line pass-through — provider line 익명 첫 가입(사전 uid) → users payload signUpProviderId === \"line\"",
     async () => {
+      mockCreateUser.mockResolvedValueOnce({uid: "new-uid-line"});
       const {db, tx, userRef} = makeDb({
         preExists: false,
         txExists: false,
@@ -409,7 +435,11 @@ describe("resolveIdentity (Phase 12 lookup-first)", () => {
         callerIsAnonymous: true,
       });
 
-      expect(res).toMatchObject({uid: "anon-uid-2", isNewUser: true});
+      expect(res).toMatchObject({uid: "new-uid-line", isNewUser: true});
+      expect(mockCreateUser).toHaveBeenCalledTimes(1);
+      expect(mockUpdateUser).not.toHaveBeenCalled();
+      expect(mockDeleteUser).not.toHaveBeenCalled();
+      expect(usersDocIds(db)).toEqual(["new-uid-line"]);
       // closed union ProviderId 를 그대로 따라간다
       // (값 형식 = linkedProviders[].providerId).
       const userSetCall = tx.set.mock.calls.find((c) => c[0] === userRef);
@@ -418,34 +448,41 @@ describe("resolveIdentity (Phase 12 lookup-first)", () => {
     },
   );
 
-  it("Pitfall 5 회피 — linkedProviders 객체에 linkedAt 미포함", async () => {
-    const {db, tx, userRef} = makeDb({
-      preExists: false,
-      txExists: false,
-    });
+  it(
+    "Pitfall 5 회피 — linkedProviders 객체에 linkedAt 미포함 (익명 첫 가입 · 사전 uid)",
+    async () => {
+      mockCreateUser.mockResolvedValueOnce({uid: "new-uid-p5"});
+      const {db, tx, userRef} = makeDb({
+        preExists: false,
+        txExists: false,
+      });
 
-    await resolveIdentity(db, {
-      provider: "kakao",
-      providerUserId: "kakao-555",
-      callerUid: "anon-1",
-      callerIsAnonymous: true,
-    });
+      const res = await resolveIdentity(db, {
+        provider: "kakao",
+        providerUserId: "kakao-555",
+        callerUid: "anon-1",
+        callerIsAnonymous: true,
+      });
 
-    const userSetCall = tx.set.mock.calls.find((c) => c[0] === userRef);
-    expect(userSetCall).toBeDefined();
-    if (!userSetCall) return;
-    const data = userSetCall[1] as Record<string, unknown>;
+      expect(res).toMatchObject({uid: "new-uid-p5", isNewUser: true});
+      expect(mockUpdateUser).not.toHaveBeenCalled();
+      expect(usersDocIds(db)).toEqual(["new-uid-p5"]);
+      const userSetCall = tx.set.mock.calls.find((c) => c[0] === userRef);
+      expect(userSetCall).toBeDefined();
+      if (!userSetCall) return;
+      const data = userSetCall[1] as Record<string, unknown>;
 
-    // arrayUnion 객체 스키마 = {providerId, providerUserId} 만.
-    // mock 환경에서는 FieldValue.arrayUnion 가 단순 객체 — JSON 직렬화로 검증.
-    const stringified = JSON.stringify(data.linkedProviders);
-    expect(stringified).not.toContain("linkedAt");
-    expect(stringified).toContain("providerId");
-    expect(stringified).toContain("providerUserId");
+      // arrayUnion 객체 스키마 = {providerId, providerUserId} 만.
+      // mock 환경에서는 FieldValue.arrayUnion 가 단순 객체 — JSON 직렬화로 검증.
+      const stringified = JSON.stringify(data.linkedProviders);
+      expect(stringified).not.toContain("linkedAt");
+      expect(stringified).toContain("providerId");
+      expect(stringified).toContain("providerUserId");
 
-    // linkedAt 은 별도 providerLinkedAt map 에 저장.
-    expect(data.providerLinkedAt).toBeDefined();
-  });
+      // linkedAt 은 별도 providerLinkedAt map 에 저장.
+      expect(data.providerLinkedAt).toBeDefined();
+    },
+  );
 
   it(
     "R2: race-loser orphan 시 deleteUser cleanup 호출 (uid mismatch)",
@@ -519,18 +556,16 @@ describe("resolveIdentity (Phase 12 lookup-first)", () => {
     },
   );
 
-  // R3 (Plan 12.1-06 / BL-04 + WR-06) — D-32 helper detect, caller throw.
-  // helper 는 conflictKind 를 detect 만 하고, HttpsError 변환 책임은 caller.
+  // R3 (Plan 12.1-06) → Phase 36.1 D-02 · D-03 셋째 행 — 익명 호출은 미인증
+  // 호출과 같아서 기존 identity 면 매핑 계정으로 로그인한다. 게스트 데이터는
+  // 옮기지 않고 충돌 종류도 돌려주지 않는다.
   it(
     // eslint-disable-next-line max-len
-    "R3: anonymous + existing kakao identity 충돌 → conflictKind 'anonymous_existing_collision'",
+    "R3: anonymous + existing kakao identity → 매핑 uid 로그인 (conflictKind null · 게스트 데이터 미이전)",
     async () => {
-      // 시나리오: 익명 사용자 'anon-A' 가 *기존* kakao identity 'existing-B' 로
-      // 로그인 시도. helper 는 first-write-wins 로 'existing-B' 반환하지만
-      // conflictKind 로 충돌 사실을 caller 에 전달 → caller 가 anonymous
-      // 데이터 보존 후 already-exists throw (Phase 17 가 자동 마이그레이션).
-      const {db} = makeDb({
+      const {db, tx, userRef} = makeDb({
         preExists: true,
+        preData: {firebaseUid: "existing-B"},
         txExists: true,
         txData: {firebaseUid: "existing-B"},
       });
@@ -546,8 +581,14 @@ describe("resolveIdentity (Phase 12 lookup-first)", () => {
       expect(res).toMatchObject({
         uid: "existing-B",
         isNewUser: false,
-        conflictKind: "anonymous_existing_collision",
+        conflictKind: null,
       });
+      // transaction 안에서 익명 계정 users 문서를 읽지 않는다.
+      expect(tx.get.mock.calls.filter((c) => c[0] === userRef)).toHaveLength(
+        0,
+      );
+      expect(mockCreateUser).not.toHaveBeenCalled();
+      expect(mockDeleteUser).not.toHaveBeenCalled();
     },
   );
 
@@ -654,9 +695,13 @@ describe("resolveIdentity (Phase 12 lookup-first)", () => {
   // updateUser({emailVerified: true}) 호출. Phase 12 UAT 가 "재로그인" path
   // 만 검증해서 buggy "anonymous→소셜 첫 로그인" path 가 가려졌던 회귀.
   // helper 자체에 fix → kakao + naver + Phase 14~16 자동 상속 (D-08).
+  // Phase 36.1 D-01 — 익명 첫 가입은 사전 createUser 가 emailVerified 를
+  // 처음부터 싣는다. 익명 uid 에 updateUser 로 덧칠하지 않는다.
   it(
-    "R9: 익명 callerUid + 신규 identity → updateUser({emailVerified: true})",
+    // eslint-disable-next-line max-len
+    "R9: 익명 callerUid + 신규 identity → createUser({emailVerified: true}) · updateUser 0",
     async () => {
+      mockCreateUser.mockResolvedValueOnce({uid: "new-uid-r9-anon"});
       const {db} = makeDb({preExists: false, txExists: false});
 
       const res = await resolveIdentity(db, {
@@ -667,14 +712,12 @@ describe("resolveIdentity (Phase 12 lookup-first)", () => {
         userInfo: undefined,
       });
 
-      expect(res).toMatchObject({uid: "anon-uid-r9", isNewUser: true});
-      // R9 핵심 — updateUser 1회 호출 + emailVerified: true.
-      expect(mockUpdateUser).toHaveBeenCalledTimes(1);
-      expect(mockUpdateUser).toHaveBeenCalledWith("anon-uid-r9", {
-        emailVerified: true,
-      });
-      // Pitfall 4 회피 보존 — createUser 미호출 (callerUid path).
-      expect(mockCreateUser).not.toHaveBeenCalled();
+      expect(res).toMatchObject({uid: "new-uid-r9-anon", isNewUser: true});
+      // R9 핵심 — emailVerified: true 는 createUser 인자로 처음부터 set.
+      expect(mockCreateUser).toHaveBeenCalledTimes(1);
+      expect(mockCreateUser).toHaveBeenCalledWith({emailVerified: true});
+      expect(mockUpdateUser).not.toHaveBeenCalled();
+      expect(mockDeleteUser).not.toHaveBeenCalled();
     },
   );
 
@@ -727,11 +770,13 @@ describe("resolveIdentity (Phase 12 lookup-first)", () => {
   // 12-UAT 가 nickname/email/photo UI 표시 명시 검증 누락 → Phase 13 시나리오 2
   // 에서 첫 노출. helper 자체에 fix → kakao + naver + Phase 14~16 자동 상속.
   it(
-    "R10: callerUid + 신규 + userInfo → updateUser 가 모든 필드 set",
+    // eslint-disable-next-line max-len
+    "R10: 익명 callerUid + 신규 + userInfo → createUser 가 모든 필드 set · updateUser 0",
     async () => {
+      mockCreateUser.mockResolvedValueOnce({uid: "new-uid-r10-anon"});
       const {db} = makeDb({preExists: false, txExists: false});
 
-      await resolveIdentity(db, {
+      const res = await resolveIdentity(db, {
         provider: "naver",
         providerUserId: "naver-r10",
         callerUid: "anon-r10",
@@ -746,18 +791,18 @@ describe("resolveIdentity (Phase 12 lookup-first)", () => {
         },
       });
 
-      // CR-02 (Phase 15 리뷰): 보안 게이트 (emailVerified) 와 프로필 필드를
-      // **분리된 두 호출** 로 나눴다. 한 호출로 묶여 있던 이전 구현은
-      // `auth/invalid-photo-url` 같은 프로필 문제 하나가 보안 게이트까지
-      // 도미노로 실패시켰다.
-      expect(mockUpdateUser).toHaveBeenCalledWith("anon-r10", {
+      // Phase 36.1 D-01 — 익명 첫 가입도 미인증 첫 가입과 같이 프로필 칸 ·
+      // emailVerified 를 사전 createUser 한 번에 싣는다.
+      expect(res).toMatchObject({uid: "new-uid-r10-anon", isNewUser: true});
+      expect(mockCreateUser).toHaveBeenCalledTimes(1);
+      expect(mockCreateUser).toHaveBeenCalledWith({
         emailVerified: true,
-      });
-      expect(mockUpdateUser).toHaveBeenCalledWith("anon-r10", {
         email: "user@example.com",
         displayName: "홍길동",
         photoURL: "https://example.com/pic.jpg",
       });
+      expect(mockUpdateUser).not.toHaveBeenCalled();
+      expect(usersDocIds(db)).toEqual(["new-uid-r10-anon"]);
     },
   );
 
@@ -819,11 +864,15 @@ describe("resolveIdentity (Phase 12 lookup-first)", () => {
     },
   );
 
+  // Phase 36.1 D-02 · D-03 셋째 행 — 익명 B 에 데이터가 있어도 기존 계정으로
+  // 로그인한다. transaction 안에서 users/<B> 를 읽지 않는다.
   it(
-    "R12: anonymous + existing identity + users/<B> 존재 → 12.1 R3 보안 차단 보존",
+    // eslint-disable-next-line max-len
+    "R12: anonymous + existing identity + users/<B> 존재 → 매핑 uid 로그인 (users read 0)",
     async () => {
-      const {db} = makeDb({
+      const {db, tx, userRef} = makeDb({
         preExists: true,
+        preData: {firebaseUid: "existing-A"},
         txExists: true,
         txData: {firebaseUid: "existing-A"},
         callerUserExists: true, // anonymous B 가 onboarding/social 데이터 보유
@@ -840,8 +889,11 @@ describe("resolveIdentity (Phase 12 lookup-first)", () => {
       expect(res).toMatchObject({
         uid: "existing-A",
         isNewUser: false,
-        conflictKind: "anonymous_existing_collision", // 차단 보존
+        conflictKind: null,
       });
+      expect(tx.get.mock.calls.filter((c) => c[0] === userRef)).toHaveLength(
+        0,
+      );
     },
   );
 
@@ -955,31 +1007,38 @@ describe("resolveIdentity (Phase 12 lookup-first)", () => {
   // ---------------------------------------------------------------------------
   it(
     // eslint-disable-next-line max-len
-    "CR-02: 재시도 (isNewUser=false, 소유자 일치) + emailVerified=false → 보상 updateUser",
+    "CR-02: 재시도 (isNewUser=false, 소유자 일치) + emailVerified=false → 보상 updateUser (정식 caller) (T-36.1-F1)",
     async () => {
-      // 첫 시도가 post-commit 에서 실패해 idx 문서만 남은 상태의 재현.
-      mockGetUser.mockResolvedValue({
+      // Phase 36.1 D-02 — post-tx 보상은 정식 caller 의 자기 매핑 재로그인에서만
+      // 돈다. 첫 시도가 post-commit 에서 실패해 idx 문서만 남은 상태의 재현.
+      mockGetUser.mockResolvedValueOnce({
         emailVerified: false,
-        providerData: [], // Custom Token / 익명 계정 — providerData 비어 있음.
+        providerData: [], // Custom Token 계정 — providerData 비어 있음.
       });
       const {db} = makeDb({
         preExists: true,
+        preData: {firebaseUid: "formal-cr02"},
         txExists: true,
-        txData: {firebaseUid: "anon-cr02"},
+        txData: {firebaseUid: "formal-cr02"},
       });
 
       const res = await resolveIdentity(db, {
         provider: "kakao",
         providerUserId: "kakao-cr02",
-        callerUid: "anon-cr02",
-        callerIsAnonymous: true,
+        callerUid: "formal-cr02",
+        callerIsAnonymous: false,
         userInfo: undefined,
       });
 
-      expect(res).toMatchObject({uid: "anon-cr02", isNewUser: false});
+      expect(res).toMatchObject({
+        uid: "formal-cr02",
+        isNewUser: false,
+        conflictKind: null,
+      });
       // 핵심 — 재시도에서도 보안 게이트가 반드시 다시 적용된다.
-      expect(mockGetUser).toHaveBeenCalledWith("anon-cr02");
-      expect(mockUpdateUser).toHaveBeenCalledWith("anon-cr02", {
+      expect(mockGetUser).toHaveBeenCalledWith("formal-cr02");
+      expect(mockUpdateUser).toHaveBeenCalledTimes(1);
+      expect(mockUpdateUser).toHaveBeenCalledWith("formal-cr02", {
         emailVerified: true,
       });
     },
@@ -1065,66 +1124,77 @@ describe("resolveIdentity (Phase 12 lookup-first)", () => {
 
   it(
     // eslint-disable-next-line max-len
-    "CR-02: 프로필 필드 실패 (invalid-photo-url) 가 보안 게이트를 도미노로 실패시키지 않는다",
+    "CR-02 → D-14: 익명 첫 가입의 프로필 칸 오류는 사전 createUser 에서 그대로 던진다 (새 보호 없음)",
     async () => {
-      // 1번째 호출 = emailVerified (성공), 2번째 = profileFields (실패).
-      mockUpdateUser.mockReset();
-      mockUpdateUser.mockResolvedValueOnce(undefined);
-      mockUpdateUser.mockRejectedValueOnce(
+      // Phase 36.1 D-14 — 프로필 칸은 사전 createUser 인자로 실린다. 그
+      // 오류(invalid-photo-url)는 미인증 첫 가입과 같이 그대로 던진다.
+      // best-effort 처리를 되살리지 않는다(표준 먼저).
+      mockCreateUser.mockRejectedValueOnce(
         Object.assign(new Error("bad photo"), {
           code: "auth/invalid-photo-url",
         }),
       );
-      const {db} = makeDb({preExists: false, txExists: false});
+      const {db, callOrder} = makeDb({preExists: false, txExists: false});
 
-      const res = await resolveIdentity(db, {
-        provider: "kakao",
-        providerUserId: "kakao-cr02e",
-        callerUid: "anon-cr02e",
-        callerIsAnonymous: true,
-        userInfo: {photoURL: "not-a-valid-url"},
-      });
-
-      // 로그인은 계속된다 (프로필은 best-effort).
-      expect(res).toMatchObject({uid: "anon-cr02e", isNewUser: true});
-      expect(mockUpdateUser).toHaveBeenNthCalledWith(1, "anon-cr02e", {
-        emailVerified: true,
-      });
-      expect(warnMock).toHaveBeenCalledWith(
-        expect.any(String),
-        expect.objectContaining({
-          event: "identity_index_profile_set_failed",
-          code: "auth/invalid-photo-url",
+      await expect(
+        resolveIdentity(db, {
+          provider: "kakao",
+          providerUserId: "kakao-cr02e",
+          callerUid: "anon-cr02e",
+          callerIsAnonymous: true,
+          userInfo: {photoURL: "not-a-valid-url"},
         }),
-      );
-      // PII 금지 — err.message 본문 미노출.
-      expect(serializeLogCalls(warnMock.mock.calls)).not.toContain("bad photo");
+      ).rejects.toMatchObject({code: "auth/invalid-photo-url"});
+
+      expect(mockCreateUser).toHaveBeenCalledTimes(1);
+      expect(mockCreateUser).toHaveBeenCalledWith({
+        emailVerified: true,
+        photoURL: "not-a-valid-url",
+      });
+      // transaction 미진입 · 정리 · 덧칠 0.
+      expect(callOrder).not.toContain("runTransaction");
+      expect(mockDeleteUser).not.toHaveBeenCalled();
+      expect(mockUpdateUser).not.toHaveBeenCalled();
     },
   );
 
   it(
-    "R9: updateUser 실패 시 throw (strict — caller 가 internal 매핑)",
+    // eslint-disable-next-line max-len
+    "R9: updateUser 실패 시 throw (strict — caller 가 internal 매핑 · 정식 caller 보상) (T-36.1-F3)",
     async () => {
       // updateUser 실패 시 emailVerified=false 가 그대로 남아 verify-email
       // gate 가 잘못 트리거됨 → strict 정책으로 throw → caller 가
       // createCustomToken 차단 + internal 에러 매핑.
+      // Phase 36.1 D-02 — 이 보상은 정식 caller 자기 매핑에서만 돈다.
+      mockGetUser.mockResolvedValueOnce({
+        emailVerified: false,
+        providerData: [],
+      });
       mockUpdateUser.mockReset();
       mockUpdateUser.mockRejectedValueOnce(
         Object.assign(new Error("update failed"), {
           code: "auth/internal-error",
         }),
       );
-      const {db} = makeDb({preExists: false, txExists: false});
+      const {db} = makeDb({
+        preExists: true,
+        preData: {firebaseUid: "formal-fail"},
+        txExists: true,
+        txData: {firebaseUid: "formal-fail"},
+      });
 
       await expect(
         resolveIdentity(db, {
           provider: "naver",
           providerUserId: "naver-fail",
-          callerUid: "anon-fail",
-          callerIsAnonymous: true,
+          callerUid: "formal-fail",
+          callerIsAnonymous: false,
           userInfo: undefined,
         }),
       ).rejects.toMatchObject({code: "auth/internal-error"});
+      expect(mockUpdateUser).toHaveBeenCalledWith("formal-fail", {
+        emailVerified: true,
+      });
     },
   );
 });
@@ -3834,22 +3904,6 @@ describe("resolveIdentity — 익명 호출 = 미인증 호출 (T-36.1 sentinel)
     mockGetUser.mockResolvedValue({emailVerified: true, providerData: []});
   });
 
-  /**
-   * db.collection("users").doc(...) 에 넘긴 id 목록을 돌려준다.
-   * @param {unknown} db makeDb 가 만든 mock db.
-   * @return {unknown[]} users 문서 id 목록(호출 순서).
-   */
-  function usersDocIds(db: unknown): unknown[] {
-    const col = (db as {collection: jest.Mock}).collection;
-    const ids: unknown[] = [];
-    col.mock.calls.forEach((c: unknown[], i: number) => {
-      if (c[0] !== "users") return;
-      const ref = col.mock.results[i].value as {doc: jest.Mock};
-      ref.doc.mock.calls.forEach((d: unknown[]) => ids.push(d[0]));
-    });
-    return ids;
-  }
-
   // eslint-disable-next-line max-len
   it("T-36.1-S1: 익명 + 미등록 → 사전 createUser uid 로 등록 · 익명 uid 미사용", async () => {
     mockCreateUser.mockResolvedValueOnce({uid: "new-uid-pre"});
@@ -3878,6 +3932,58 @@ describe("resolveIdentity — 익명 호출 = 미인증 호출 (T-36.1 sentinel)
       emailVerified: true,
     });
     expect(usersDocIds(db)).toEqual(["new-uid-pre"]);
+  });
+
+  // D-02 · D-03 셋째 행 — 익명 B 에 데이터가 있어도 기존 identity 면 기존
+  // 계정으로 로그인한다. transaction 안 users read(옛 R12) 는 0 이다.
+  // callerUserExists: true 는 그 read 가 되살아나면 잡히도록 둔다(변이 M2).
+  // eslint-disable-next-line max-len
+  it("T-36.1-S2: 익명(데이터 있음) + 기존 identity → 기존 uid 로그인 · R12 read 0", async () => {
+    const {db, tx, userRef} = makeDb({
+      preExists: true,
+      preData: {firebaseUid: "existing-A"},
+      txExists: true,
+      txData: {firebaseUid: "existing-A"},
+      callerUserExists: true,
+    });
+    const res = await resolveIdentity(db, {
+      provider: "naver",
+      providerUserId: "n-s2",
+      callerUid: "anon-B",
+      callerIsAnonymous: true,
+    });
+    expect(res).toMatchObject({
+      uid: "existing-A",
+      isNewUser: false,
+      conflictKind: null,
+    });
+    expect(tx.get.mock.calls.filter((c) => c[0] === userRef)).toHaveLength(0);
+  });
+
+  // D-02 · D-03 넷째 행 — 익명 재로그인은 IdP 이메일이 다른 계정 것이어도
+  // 매핑 계정으로 로그인한다. 이메일 블록(getUserByEmail)에 닿지 않는다.
+  // eslint-disable-next-line max-len
+  it("T-36.1-S3: 익명 + 기존 identity(X) + IdP 이메일이 Y(native) 소유 → X 로그인 · getUserByEmail 0", async () => {
+    mockGetUserByEmail.mockResolvedValue({
+      uid: "Y",
+      providerData: [{providerId: "apple.com"}],
+    });
+    const {db} = makeDb({
+      preExists: true,
+      preData: {firebaseUid: "X-indexed"},
+      txExists: true,
+      txData: {firebaseUid: "X-indexed"},
+      callerUserExists: false,
+    });
+    const res = await resolveIdentity(db, {
+      provider: "naver",
+      providerUserId: "n-s3",
+      callerUid: "anon-s3",
+      callerIsAnonymous: true,
+      userInfo: {email: "dup@example.com", emailVerified: true},
+    });
+    expect(res).toMatchObject({uid: "X-indexed", conflictKind: null});
+    expect(mockGetUserByEmail).not.toHaveBeenCalled();
   });
 
   // D-13 · D-03 다섯째 행 — 익명 첫 가입 이메일 충돌은 미인증 호출과 같게
@@ -3953,5 +4059,46 @@ describe("resolveIdentity — 익명 호출 = 미인증 호출 (T-36.1 sentinel)
       conflictKind: "email_in_use",
       existingProvider: "naver",
     });
+  });
+
+  // GAP 4 — 익명 첫 가입도 토큰 발급 실패면 미리 만든 사용자를 지우고
+  // 쓰기 0 으로 CustomTokenIssueError 를 던진다.
+  // eslint-disable-next-line max-len
+  it("T-36.1-S7: 익명 + 미등록 + 발급 실패 → 미리 만든 사용자 삭제 (GAP 4)", async () => {
+    mockCreateUser.mockResolvedValueOnce({uid: "new-uid-pre"});
+    const {db, tx} = makeDb({preExists: false, txExists: false});
+    await expect(
+      resolveIdentity(db, {
+        provider: "kakao",
+        providerUserId: "k-s7",
+        callerUid: "anon-s7",
+        callerIsAnonymous: true,
+        issueCustomToken: () => Promise.reject(new Error("sign")),
+      }),
+    ).rejects.toBeInstanceOf(CustomTokenIssueError);
+    expect(mockDeleteUser).toHaveBeenCalledWith("new-uid-pre");
+    expect(tx.set).not.toHaveBeenCalled();
+  });
+
+  // R2 — 익명 첫 가입의 race-loser 도 미리 만든 사용자를 지우고 winner 로
+  // 로그인한다. callerUserExists: true 는 users read 가 되살아나면 잡히도록
+  // 둔다(변이 M2).
+  // eslint-disable-next-line max-len
+  it("T-36.1-S8: 익명 + race-loser (tx 시점 다른 uid 매핑) → 미리 만든 사용자 삭제 (R2)", async () => {
+    mockCreateUser.mockResolvedValueOnce({uid: "new-uid-pre"});
+    const {db} = makeDb({
+      preExists: false,
+      txExists: true,
+      txData: {firebaseUid: "winner"},
+      callerUserExists: true,
+    });
+    const res = await resolveIdentity(db, {
+      provider: "kakao",
+      providerUserId: "k-s8",
+      callerUid: "anon-s8",
+      callerIsAnonymous: true,
+    });
+    expect(res).toMatchObject({uid: "winner", conflictKind: null});
+    expect(mockDeleteUser).toHaveBeenCalledWith("new-uid-pre");
   });
 });
