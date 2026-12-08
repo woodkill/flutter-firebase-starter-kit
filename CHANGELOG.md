@@ -14,6 +14,20 @@
 
 ## [Unreleased]
 
+### 사용자 조치
+
+- Kakao · Naver · LINE 을 켠 flavor 마다 `bash scripts/deploy_functions.sh <flavor> --apply` 로 함수를 다시 배포해 켠 수단의 로그인 함수(`kakaoCustomToken` · `naverCustomToken` · `naverWebCustomToken` · `lineCustomToken`)를 새로 올린다 — 아래 바뀐 동작 · 고친 점은 배포한 뒤에 나타난다.
+- 이 판 전에 Kakao · Naver · LINE 으로 가입한 계정은 익명 계정을 이어 쓴 계정일 수 있다 — 익명 계정 자동 정리를 켰거나 켤 프로젝트면 그 계정을 앱의 「회원탈퇴」 로 지우고 다시 가입한다.
+- Kakao · Naver · LINE 을 켠 적이 없는 저장소는 할 일이 없다.
+
+### Changed
+
+- 게스트로 둘러보다 Kakao · Naver · LINE 으로 처음 가입하면 서버가 새 계정을 만든다 — 지금까지는 둘러보던 익명 계정을 그 계정으로 이어 썼다. 둘러보던 익명 계정은 지우지 않고 빈 채로 남으며, 게스트 데이터는 새 계정으로 옮기지 않는다. 이미 가입한 사람이 게스트 상태에서 같은 수단으로 다시 로그인할 때 거부되던 두 경우(앱이 게스트에게 `users/{uid}` 문서를 써 두었을 때 · 그 수단의 이메일이 다른 계정의 이메일과 같을 때)는 이제 그 계정으로 로그인한다. 처음 가입인데 같은 이메일로 가입된 계정의 수단을 알 수 없으면 게스트 상태에서도 「이 이메일은 다른 방식으로 가입되어 있습니다. 처음 가입한 방식으로 다시 로그인해 주세요.」 로 거부한다. 서버 로그 이벤트 `kakao_anonymous_conflict` · `naver_anonymous_conflict` · `line_anonymous_conflict` · `identity_index_profile_set_failed` 는 더 나오지 않는다. 앱 코드 · 화면은 그대로다. 익명 계정이 생기고 남는 조건은 `docs/guide.md` 「익명 계정 정리」 에 있다. 바뀐 파일은 `functions/src/auth/identity_index.ts` · `functions/src/auth/kakao_custom_token.ts` · `functions/src/auth/naver_profile_to_custom_token.ts` · `functions/src/auth/line_custom_token.ts` · `functions/src/auth/account_exists_error.ts`(주석) · `functions/src/shared/caller_auth.ts`(주석) · `docs/guide.md` · `docs/maintainer/custom-token-provider-add-remove.md` · 시험이고, 그 파일들을 고치지 않았다면 merge 로 끝난다.
+
+### Fixed
+
+- 로그인하지 않은 상태에서 Kakao · Naver · LINE 으로 처음 가입할 때 그 이메일이 다른 수단으로 가입된 계정의 이메일과 같으면, 계정 연결 안내 대신 「알 수 없는 오류가 발생했습니다.」 로 끝났다. 서버가 Admin SDK 의 중복 이메일 오류 code(`auth/email-already-exists`)를 다른 이름으로 비교했기 때문이다. 이제 기존 계정의 수단을 알 수 있으면 그 수단을 안내하는 계정 연결 시트가 뜬다. 바뀐 파일은 `functions/src/auth/identity_index.ts` · 시험이고, 그 파일들을 고치지 않았다면 merge 로 끝난다.
+
 ## [1.0.0-rc.20] - 2026-12-07
 
 ### 사용자 조치
