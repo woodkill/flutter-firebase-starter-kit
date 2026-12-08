@@ -834,14 +834,14 @@ describe("resolveIdentity (Phase 12 lookup-first)", () => {
     },
   );
 
-  // R12 (Phase 13 retroactive — 12.1 R3 안전 차단 정밀화):
-  // anonymous B 의 Firestore users/<callerUid> 문서가 비어있으면 (sign-out
-  // 직후 자동 재생성된 빈 익명 user) collision 차단 우회 → existing.firebaseUid
-  // 재사용 (시나리오 3 "재로그인 동일 UID"). 데이터 있으면 12.1 R3 보안 차단 보존.
+  // Phase 36.1 결정 02 — 익명 B 는 미인증 호출과 같아 users/<B> 문서를 읽지
+  // 않고 매핑 uid 로 로그인한다. 이 시험(users 문서 부재)과 다음 시험(존재)이
+  // 짝으로 users read 0 을 잠근다(변이 M2 · Q3).
   it(
-    "R12: anonymous + existing identity + users/<B> 부재 → collision 우회",
+    // eslint-disable-next-line max-len
+    "R12: anonymous + existing identity + users/<B> 부재 → 매핑 uid 로그인 (users read 0)",
     async () => {
-      const {db} = makeDb({
+      const {db, tx, userRef} = makeDb({
         preExists: true,
         txExists: true,
         txData: {firebaseUid: "existing-A"},
@@ -859,8 +859,11 @@ describe("resolveIdentity (Phase 12 lookup-first)", () => {
       expect(res).toMatchObject({
         uid: "existing-A",
         isNewUser: false,
-        conflictKind: null, // collision 우회 — 정상 sign-in path
+        conflictKind: null, // 정상 로그인 path
       });
+      expect(tx.get.mock.calls.filter((c) => c[0] === userRef)).toHaveLength(
+        0,
+      );
     },
   );
 
@@ -1099,24 +1102,30 @@ describe("resolveIdentity (Phase 12 lookup-first)", () => {
 
   it(
     // eslint-disable-next-line max-len
-    "CR-02: 소유자가 다르면 (uid !== callerUid) 보상 판정 자체를 하지 않는다",
+    "CR-02: 정식 caller tx 재확인 mismatch (uid 빈 문자열) → 보상 판정 자체를 하지 않는다 (getUser 0)",
     async () => {
+      // Phase 36.1 리뷰 IN-04 — 정식 caller 가 tx 재확인에서 mismatch(uid 빈
+      // 문자열)면 `result.uid === callerUid` 항이 보상을 막는다(변이 Q1).
+      // 익명 caller 는 판정 줄에서 `callerUid` 가 비어 이 항을 시험하지 못한다.
       const {db} = makeDb({
         preExists: true,
+        preData: {firebaseUid: "formal-cr02d"},
         txExists: true,
         txData: {firebaseUid: "other-owner"},
-        callerUserExists: false, // R12 우회 — collision 차단 없이 통과.
       });
 
       const res = await resolveIdentity(db, {
         provider: "kakao",
         providerUserId: "kakao-cr02d",
-        callerUid: "anon-cr02d",
-        callerIsAnonymous: true,
+        callerUid: "formal-cr02d",
+        callerIsAnonymous: false,
         userInfo: undefined,
       });
 
-      expect(res).toMatchObject({uid: "other-owner", isNewUser: false});
+      expect(res).toMatchObject({
+        uid: "",
+        conflictKind: "caller_identity_mismatch",
+      });
       expect(mockGetUser).not.toHaveBeenCalled();
       expect(mockUpdateUser).not.toHaveBeenCalled();
     },
@@ -1200,9 +1209,11 @@ describe("resolveIdentity (Phase 12 lookup-first)", () => {
 });
 
 // Phase 9.2 Gap B (HUMAN-UAT 2026-05-11) — callerUid 분기에서 admin.auth().
-// getUserByEmail() lookup 으로 email collision detect. 익명승격 path (callerUid
-// 익명 + userInfo.email 제공) + 동일 이메일이 이미 *다른* provider 로 가입된
-// 시나리오 close. caller (naver/kakaoCustomToken) 의 switch 분기 unchanged —
+// getUserByEmail() lookup 으로 email collision detect. 지금 이 블록에 오는
+// 호출은 정식 caller 의 자기 매핑 재로그인(재인증)뿐이다 — 익명 caller 는
+// 판정 줄에서 미인증과 같아 오지 않고(Phase 36.1), 첫 가입의 같은 이메일
+// 충돌은 사전 createUser 의 중복 이메일 오류가 잡는다.
+// caller (naver/kakaoCustomToken) 의 switch 분기 unchanged —
 // 기존 'errorAccountExistsWithDifferentCredential' HttpsError throw path 재사용.
 // eslint-disable-next-line max-len
 describe("resolveIdentity Gap B email collision (Phase 9.2, HUMAN-UAT 2026-05-11)", () => {
@@ -3023,18 +3034,18 @@ describe("resolveIdentity — 기존 identity 재로그인은 자기 계정 emai
     };
   }
 
-  const selfMatrix: Array<[ProviderId, string, string]> = [
-    // [caller provider, 기존 계정에 붙은 native providerId, 기대하지 않는 라벨]
-    ["naver", "apple.com", "apple"], // G6 실측 조합.
-    ["naver", "google.com", "google"],
-    ["naver", "facebook.com", "facebook"],
-    ["naver", "password", "email"],
-    ["kakao", "apple.com", "apple"], // 비즈 앱 email 전달 시 같은 경로.
+  const selfMatrix: Array<[ProviderId, string]> = [
+    // [caller provider, 기존 계정에 붙은 native providerId]
+    ["naver", "apple.com"], // G6 실측 조합.
+    ["naver", "google.com"],
+    ["naver", "facebook.com"],
+    ["naver", "password"],
+    ["kakao", "apple.com"], // 비즈 앱 email 전달 시 같은 경로.
   ];
   it.each(selfMatrix)(
     // eslint-disable-next-line max-len
     "SELF-IDX-01: caller=%s · 기존 계정(=identity 매핑 uid) 에 %s 부착 · 익명 caller → 이메일 블록 없이 매핑 uid 로 로그인 (충돌 아님)",
-    async (provider, nativeProviderId, notLabel) => {
+    async (provider, nativeProviderId) => {
       // Phase 36.1 — 익명 호출 = 미인증 호출이라 이메일 블록이 돌지 않는다.
       // 이메일 주인(= 매핑 계정) stub 을 두어도 조회되지 않음을 단언한다.
       const sub = `${provider}-self-sub`;
@@ -3069,7 +3080,6 @@ describe("resolveIdentity — 기존 identity 재로그인은 자기 계정 emai
         conflictKind: null,
       });
       expect(res.existingProvider).toBeUndefined();
-      expect(res.existingProvider).not.toBe(notLabel);
       // 1단 · 2단 충돌 이벤트 모두 미발동.
       for (const event of [
         "identity_index_email_collision_caller_path",
@@ -3423,6 +3433,38 @@ describe("resolveIdentity — 비익명 caller 가드 (reauth-login-auto-merge)"
     },
   );
 
+  // Phase 36.1 리뷰 IN-02 — 익명 caller 는 판정 줄에서 미인증과 같아, 비-tx
+  // read 뒤 문서가 지워진 경합이면 사전 createUser 없이 transaction 에 들어가
+  // 방어 throw 한다. 정식 caller 판은 GUARD-06.
+  it(
+    // eslint-disable-next-line max-len
+    "GUARD-06A (경합 · 익명 caller): 비-tx read 는 문서가 있었지만 tx 시점에 부재 → 사전 createUser 가 없어 방어 throw (callable internal · 재시도로 회복)",
+    async () => {
+      const {db, tx} = makeDb({
+        preExists: true,
+        preData: {firebaseUid: "existing-guard-06a"},
+        txExists: false,
+      });
+
+      await expect(
+        resolveIdentity(db, {
+          provider: "kakao",
+          providerUserId: "kakao-race-deleted-anon",
+          callerUid: "anon-guard-06a",
+          callerIsAnonymous: true,
+          userInfo: fullUserInfo,
+        }),
+      ).rejects.toThrow("createUser pre-step missed");
+
+      expect(mockCreateUser).not.toHaveBeenCalled();
+      expect(mockGetUserByEmail).not.toHaveBeenCalled();
+      expect(mockDeleteUser).not.toHaveBeenCalled();
+      expect(mockUpdateUser).not.toHaveBeenCalled();
+      expect(tx.set).not.toHaveBeenCalled();
+      expect(tx.update).not.toHaveBeenCalled();
+    },
+  );
+
   it(
     // eslint-disable-next-line max-len
     "GUARD-07 (대조군): 익명 caller + 미등록 identity 는 가드 없이 사전 createUser uid 로 등록된다",
@@ -3510,7 +3552,7 @@ describe("resolveIdentity — 비익명 caller 가드 (reauth-login-auto-merge)"
 // 계약. 해제로 `identity_index/{provider}:{sub}` 문서가 사라졌으므로 lookup
 // 은 "미존재" 이고 caller 는 로그아웃 뒤의 익명 uid 다. 규칙(provider 공통):
 // 같은 이메일 → 기존 계정 안내 시트(email_in_use + existingProvider) /
-// 다른 이메일 · 이메일 없음 → 새 계정(익명 uid 승격).
+// 다른 이메일 · 이메일 없음 → 새 계정(사전 createUser uid — Phase 36.1).
 //
 // 이메일이 있는 Custom Token 행은 dev 실기기로 도달할 수 없다(Kakao 비즈 앱
 // 미전환 · LINE email 권한 미신청) → 본 Jest 가 서버 계약을 보장한다.

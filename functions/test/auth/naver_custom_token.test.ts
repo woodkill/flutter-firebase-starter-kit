@@ -32,8 +32,9 @@ jest.mock("firebase-functions/params", () => ({
 }));
 
 // firebase-admin/auth — getAuth().createCustomToken / createUser / deleteUser
-// / updateUser (R9: emailVerified retroactive — anonymous→소셜 path) /
-// getUserByEmail (Phase 9.2 Gap B — callerUid 분기 email collision detect).
+// / updateUser (정식 caller 자기 매핑 재로그인의 emailVerified 보상 · 가입
+// 수단 재로그인 프로필 갱신이 helper 에서 호출) / getUserByEmail (정식 caller
+// 이메일 블록 · 첫 가입 중복 이메일의 기존 수단 추론).
 const mockCreateCustomToken = jest.fn().mockResolvedValue("MOCK_NAVER_TOKEN");
 const mockCreateUser = jest.fn().mockResolvedValue({uid: "new-uid-naver"});
 const mockDeleteUser = jest.fn().mockResolvedValue(undefined);
@@ -824,9 +825,9 @@ describe("naverCustomToken onCall (T-13-NAVER-CT)", () => {
     },
   );
 
-  // Phase 9.2 Gap B (HUMAN-UAT 2026-05-11) — Naver Custom Token 익명승격 path
-  // 의 email collision detect integration. resolveIdentity 의 신규 callerUid
-  // 분기 + admin.auth().getUserByEmail() lookup 으로 다른 provider 가입자 detect
+  // Phase 9.2 Gap B (HUMAN-UAT 2026-05-11) — Naver Custom Token 익명(= 미인증)
+  // 첫 가입의 email collision detect integration. 사전 createUser 가 중복
+  // 이메일로 거부되면 resolveIdentity 가 email_in_use 를 돌려주고
   // → switch case 'email_in_use' → 'already-exists' HttpsError throw.
   it(
     // eslint-disable-next-line max-len

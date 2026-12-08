@@ -92,9 +92,10 @@ jest.mock("../../src/shared/oidc_verifier", () => ({
 }));
 
 // firebase-admin/auth — getAuth().createCustomToken / createUser
-// / deleteUser / updateUser (R9: emailVerified retroactive
-// — anonymous→소셜 path 가 helper 에서 updateUser 를 호출) /
-// getUserByEmail (Phase 9.2 Gap B — callerUid 분기 email collision detect).
+// / deleteUser / updateUser (정식 caller 자기 매핑 재로그인의 emailVerified
+// 보상 · 가입 수단 재로그인 프로필 갱신이 helper 에서 호출) /
+// getUserByEmail (정식 caller 이메일 블록 · 첫 가입 중복 이메일의 기존 수단
+// 추론).
 const mockCreateCustomToken = jest.fn().mockResolvedValue("MOCK_CUSTOM_TOKEN");
 const mockCreateUser = jest.fn().mockResolvedValue({uid: "new-uid-pre"});
 const mockDeleteUser = jest.fn().mockResolvedValue(undefined);
@@ -1083,9 +1084,11 @@ describe("kakaoCustomToken onCall", () => {
     },
   );
 
-  // Phase 9.2 Gap B (HUMAN-UAT 2026-05-11) — Kakao Custom Token 익명승격 path
-  // 의 email collision detect integration. Naver 와 동일 결함 사전 차단 — Custom
-  // Token architecture 동일 (resolveIdentity helper 공유). 회귀 가드 의무.
+  // Phase 9.2 Gap B (HUMAN-UAT 2026-05-11) — Kakao Custom Token 익명(= 미인증)
+  // 첫 가입의 email collision detect integration — 사전 createUser 가 중복
+  // 이메일로 거부되면 already-exists 로 끝난다(Phase 36.1).
+  // Naver 와 동일 결함 사전 차단 — Custom Token architecture 동일
+  // (resolveIdentity helper 공유). 회귀 가드 의무.
   it(
     // eslint-disable-next-line max-len
     "T-12-KAKAO-CT-COLLISION-A1: 익명 첫 가입 + Kakao email + Google 가입자 → createUser 중복 이메일 → already-exists + createCustomToken 미호출",
