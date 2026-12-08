@@ -14,6 +14,8 @@
 
 ## [Unreleased]
 
+## [1.0.0-rc.21] - 2026-12-08
+
 ### 사용자 조치
 
 - Kakao · Naver · LINE 을 켠 flavor 마다 `bash scripts/deploy_functions.sh <flavor> --apply` 로 함수를 다시 배포해 켠 수단의 로그인 함수(`kakaoCustomToken` · `naverCustomToken` · `naverWebCustomToken` · `lineCustomToken`)를 새로 올린다 — 아래 바뀐 동작 · 고친 점은 배포한 뒤에 나타난다.
@@ -376,7 +378,8 @@
 - 앱 ID 변경 도구(`bin/rename.dart`)가 Android 앱 ID · iOS 번들 ID · 앱 이름 · Firebase 프로젝트 ID 접두어를 새 값으로 바꾼다(미리 보기가 기본).
 - 정적 분석: woody_lints · riverpod_lint 규칙으로 코드를 검사한다.
 
-[Unreleased]: https://github.com/woodkill/flutter-firebase-starter-kit/compare/v1.0.0-rc.20...HEAD
+[Unreleased]: https://github.com/woodkill/flutter-firebase-starter-kit/compare/v1.0.0-rc.21...HEAD
+[1.0.0-rc.21]: https://github.com/woodkill/flutter-firebase-starter-kit/releases/tag/v1.0.0-rc.21
 [1.0.0-rc.20]: https://github.com/woodkill/flutter-firebase-starter-kit/releases/tag/v1.0.0-rc.20
 [1.0.0-rc.19]: https://github.com/woodkill/flutter-firebase-starter-kit/releases/tag/v1.0.0-rc.19
 [1.0.0-rc.18]: https://github.com/woodkill/flutter-firebase-starter-kit/releases/tag/v1.0.0-rc.18
