@@ -19,7 +19,7 @@
 - Kakao · Naver · LINE 을 켠 flavor 마다 `bash scripts/deploy_functions.sh <flavor> --apply` 로 함수를 다시 배포해 켠 수단의 로그인 함수(`kakaoCustomToken` · `naverCustomToken` · `naverWebCustomToken` · `lineCustomToken`)를 새로 올린다 — 아래 바뀐 동작 · 고친 점은 배포한 뒤에 나타난다.
 - 이 판 전에 Kakao · Naver · LINE 으로 가입한 계정은 익명 계정을 이어 쓴 계정일 수 있다 — 익명 계정 자동 정리를 켰거나 켤 프로젝트면 그 계정을 앱의 「회원탈퇴」 로 지우고 다시 가입한다.
 - Kakao · Naver · LINE 을 켠 적이 없는 저장소는 위 두 항목을 할 일이 없다.
-- `lib/l10n/app_en.arb` · `app_ko.arb` · `app_ja.arb` 에서 `authSignInBlockedByGuestSession` 값을 내 문구로 고친 저장소는 이 판을 받을 때 그 줄에서 `CONFLICT (content)` 가 난다 — 킷이 그 키 이름을 `authSignInFailedEmailInUse` 로 바꾸고 문구에 `{provider}`(계정 연결 시트가 로그인하라고 한 수단 이름) 자리를 더했기 때문이다. 충돌 블록은 킷 쪽 줄을 받고, 내 문구를 새 키 값으로 옮겨 실패 원인(고른 계정의 이메일을 다른 계정이 이미 씀)에 맞게 고친 뒤 `fvm flutter gen-l10n` 으로 `lib/l10n/generated/` 를 다시 만들어 함께 커밋한다. 「같은 키는 내 값」 대로 옛 줄을 남기면 `app_en.arb` 는 빌드가 `authSignInFailedEmailInUse` 를 찾지 못해 멈추고, `app_ko.arb` · `app_ja.arb` 는 그 문구가 영어로 뜬다. 내 시험이 옛 키를 쓰면 `authSignInFailedEmailInUse('<수단 이름>')` 으로 바꾼다.
+- `lib/l10n/app_en.arb` · `app_ko.arb` · `app_ja.arb` 에서 `authSignInBlockedByGuestSession` 값을 내 문구로 고친 저장소는 이 판을 받을 때 그 줄과 `lib/l10n/generated/` 의 생성 파일에서 `CONFLICT (content)` 가 난다 — 킷이 그 키 이름을 `authSignInFailedEmailInUse` 로 바꾸고 문구에 `{provider}`(계정 연결 시트가 로그인하라고 한 수단 이름) 자리를 더했기 때문이다. 충돌 블록은 킷 쪽 줄을 받고, 내 문구를 새 키 값으로 옮겨 실패 원인(고른 계정의 이메일을 다른 계정이 이미 씀)에 맞게 고친 뒤 `fvm flutter gen-l10n` 으로 `lib/l10n/generated/` 를 다시 만들어(생성 파일의 충돌은 이것으로 풀린다) 함께 커밋한다. 「같은 키는 내 값」 대로 옛 줄을 남기면 `app_en.arb` 는 빌드가 `authSignInFailedEmailInUse` 를 찾지 못해 멈추고, `app_ko.arb` · `app_ja.arb` 는 그 문구가 영어로 뜬다. 내 시험이 옛 키를 쓰면 `authSignInFailedEmailInUse('<수단 이름>')` 으로 바꾼다.
 
 ### Changed
 
