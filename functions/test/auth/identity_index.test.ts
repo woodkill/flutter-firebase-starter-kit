@@ -2312,20 +2312,62 @@ describe("resolveIdentity Phase 16 Plan 16-17 — Custom Token existingProvider 
     mockGetUserByEmail.mockRejectedValue(
       Object.assign(new Error("not found"), {code: "auth/user-not-found"}),
     );
+    // Phase 36.1 — 정식 caller 로 옮긴 시험은 post-tx 보상이 getUser 를
+    // 부른다. 앞 describe 의 mock 상태를 물려받지 않게 기본값을 다시 둔다.
+    mockGetUser.mockReset();
+    mockGetUser.mockResolvedValue({emailVerified: true, providerData: []});
     warnMock.mockReset();
+  });
+
+  /**
+   * 첫 가입(익명 = 미인증 호출)의 사전 createUser 중복 이메일 오류를 준비한다.
+   *
+   * Phase 36.1 — 첫 가입 이메일 충돌은 정식 이메일 블록이 아니라 사전
+   * createUser 의 `auth/email-already-exists` catch 가 잡고, 그 catch 의
+   * 역조회가 같은 slug 를 낸다 (D-13).
+   */
+  const rejectCreateUserEmailExists = (): void => {
+    mockCreateUser.mockRejectedValueOnce(
+      Object.assign(new Error("email exists"), {
+        code: "auth/email-already-exists",
+      }),
+    );
+  };
+
+  /**
+   * 정식 caller 자기 매핑 identity 문서 (비-tx · tx 스냅샷 공용).
+   *
+   * @param {string} callerUid 정식 caller uid (= 매핑 uid).
+   * @param {ProviderId} provider identity provider.
+   * @param {string} providerUserId identity sub.
+   * @return {Record<string, unknown>} identity_index 문서 데이터.
+   */
+  const formalSelfDoc = (
+    callerUid: string,
+    provider: ProviderId,
+    providerUserId: string,
+  ): Record<string, unknown> => ({
+    firebaseUid: callerUid,
+    provider,
+    providerUserId,
+    linkedAt: "MOCK_TIMESTAMP",
+    lastSeenAt: "MOCK_TIMESTAMP",
   });
 
   it(
     // eslint-disable-next-line max-len
-    "T-16-17-01 (A4 tracer): Kakao Custom Token 기존 계정 + Naver caller → existingProvider='kakao'",
+    "T-16-17-01 (A4 tracer): Kakao Custom Token 기존 계정 + Naver 첫 가입 createUser 중복 이메일 → existingProvider='kakao'",
     async () => {
       // A4 시나리오 — Kakao 로 가입된 custom-token user (providerData 비어
-      // 있음) 와 동일 email 로 Naver 로그인 시도.
+      // 있음) 와 동일 email 로 Naver 첫 가입 시도. 익명 caller 는 미인증과
+      // 같아 사전 createUser 가 중복 이메일로 거부되고, 그 catch 의 역조회가
+      // kakao 를 낸다.
+      rejectCreateUserEmailExists();
       mockGetUserByEmail.mockResolvedValueOnce({
         uid: "PII_KAKAO_UID_A",
         providerData: [],
       });
-      const {db, where, whereGet} = makeDb({
+      const {db, where, whereGet, callOrder, tx} = makeDb({
         preExists: false,
         txExists: false,
         reverseDocs: [{provider: "kakao"}],
@@ -2353,15 +2395,15 @@ describe("resolveIdentity Phase 16 Plan 16-17 — Custom Token existingProvider 
       );
       expect(whereGet).toHaveBeenCalledTimes(1);
 
-      // 신규 event 발동 — provider + existingProvider slug 만.
-      expect(warnMock).toHaveBeenCalledWith(
-        expect.any(String),
-        expect.objectContaining({
-          event: "identity_index_email_collision_custom_token_path",
-          provider: "naver",
-          existingProvider: "kakao",
-        }),
+      // 첫 가입 경로 — 사전 createUser 1회 · 이메일 주인 조회 1회 ·
+      // transaction 미진입 (문서 · 쓰기 0).
+      expect(mockCreateUser).toHaveBeenCalledTimes(1);
+      expect(mockGetUserByEmail).toHaveBeenCalledWith(
+        "PII_TRACER_EMAIL@example.com",
       );
+      expect(callOrder).not.toContain("runTransaction");
+      expect(tx.set).not.toHaveBeenCalled();
+      expect(tx.update).not.toHaveBeenCalled();
 
       // PII regression sentinel — email / 기존 uid 본문 미노출 (D-51).
       const logged = serializeLogCalls(warnMock.mock.calls);
@@ -2372,49 +2414,76 @@ describe("resolveIdentity Phase 16 Plan 16-17 — Custom Token existingProvider 
 
   it(
     // eslint-disable-next-line max-len
-    "T-16-17-02 (경계 0건): 역조회 후보 0 → 충돌 아님 + 정상 sign-in path 진행",
+    "T-16-17-02 (경계 0건): 정식 caller 역조회 후보 0 → 충돌 아님 + 매핑 uid 로그인 진행",
     async () => {
       // false-positive 차단 정책의 회귀 잠금 (T-16-17-02) — email 만 같고
       // 어떤 provider 도 식별되지 않으면 정당한 로그인을 막지 않는다.
+      // Phase 36.1 — 이 「미식별 통과」 는 정식 caller 이메일 블록의 정책이다
+      // (첫 가입의 같은 준비는 `unknown` 거부 — T-36.1-S5 가 맡는다).
+      // 이메일 주인은 caller 와 다른 uid 라 isSelf 단축 없이 역조회를 지난다.
+      const selfDoc = formalSelfDoc(
+        "formal-16-17-empty",
+        "naver",
+        "naver-16-17-empty",
+      );
       mockGetUserByEmail.mockResolvedValueOnce({
         uid: "unknown-source-uid",
         providerData: [],
       });
-      const {db, whereGet} = makeDb({
-        preExists: false,
-        txExists: false,
+      const {db, whereGet, callOrder, tx} = makeDb({
+        preExists: true,
+        preData: selfDoc,
+        txExists: true,
+        txData: selfDoc,
         reverseDocs: [],
       });
 
       const res = await resolveIdentity(db, {
         provider: "naver",
         providerUserId: "naver-16-17-empty",
-        callerUid: "anon-16-17-empty",
-        callerIsAnonymous: true,
+        callerUid: "formal-16-17-empty",
+        callerIsAnonymous: false,
         userInfo: {email: "empty@example.com"},
       });
 
-      expect(res.conflictKind).toBeNull();
-      expect(res.isNewUser).toBe(true);
+      expect(res).toMatchObject({
+        uid: "formal-16-17-empty",
+        isNewUser: false,
+        conflictKind: null,
+      });
       expect(whereGet).toHaveBeenCalledTimes(1);
+      // 충돌 아님 → transaction 진입 · 자기 매핑 재사용 (tx.update 만).
+      expect(callOrder).toContain("runTransaction");
+      expect(tx.update).toHaveBeenCalledTimes(1);
+      expect(tx.set).not.toHaveBeenCalled();
+      expect(mockCreateUser).not.toHaveBeenCalled();
     },
   );
 
   it(
     // eslint-disable-next-line max-len
-    "T-16-17-03 (경계 자기자신): 역조회 결과가 caller 와 동일 provider 1건뿐 → 충돌 아님",
+    "T-16-17-03 (경계 자기자신): 정식 caller 역조회 결과가 caller 와 동일 provider · sub 1건뿐 → 충돌 아님",
     async () => {
       // 동일 provider **동일 sub** 재로그인 — self-identity 는 충돌이 아니다.
       // WR-03 (4차 리뷰) 이후 self 판정 기준이 providerUserId 이므로 fixture 도
       // caller 와 같은 sub 를 담아야 이 테스트의 의도(자기 계정 재로그인)가
       // 성립한다. sub 가 다른 경우는 T-16-17-12 가 반대 방향으로 잠근다.
+      // Phase 36.1 — 「충돌 아님」 은 정식 caller 이메일 블록의 정책이다.
+      // 이메일 주인은 caller 와 다른 uid 라 역조회가 실제로 돈다.
+      const selfDoc = formalSelfDoc(
+        "formal-16-17-self",
+        "naver",
+        "naver-16-17-self",
+      );
       mockGetUserByEmail.mockResolvedValueOnce({
         uid: "self-source-uid",
         providerData: [],
       });
-      const {db} = makeDb({
-        preExists: false,
-        txExists: false,
+      const {db, whereGet, callOrder} = makeDb({
+        preExists: true,
+        preData: selfDoc,
+        txExists: true,
+        txData: selfDoc,
         reverseDocs: [
           {provider: "naver", providerUserId: "naver-16-17-self"},
         ],
@@ -2423,35 +2492,41 @@ describe("resolveIdentity Phase 16 Plan 16-17 — Custom Token existingProvider 
       const res = await resolveIdentity(db, {
         provider: "naver",
         providerUserId: "naver-16-17-self",
-        callerUid: "anon-16-17-self",
-        callerIsAnonymous: true,
+        callerUid: "formal-16-17-self",
+        callerIsAnonymous: false,
         userInfo: {email: "self@example.com"},
       });
 
       expect(res.conflictKind).toBeNull();
       expect(res.existingProvider).toBeUndefined();
+      expect(res.uid).toBe("formal-16-17-self");
+      expect(whereGet).toHaveBeenCalledTimes(1);
+      expect(callOrder).toContain("runTransaction");
     },
   );
 
   it(
     // eslint-disable-next-line max-len
-    "T-16-17-04 (경계 2건 이상/결정성): 문서 입력 순서를 뒤집어도 우선순위 첫 후보가 선택된다",
+    "T-16-17-04 (경계 2건 이상/결정성): 첫 가입 createUser 중복 이메일 — 문서 입력 순서를 뒤집어도 우선순위 첫 후보가 선택된다",
     async () => {
       // CUSTOM_TOKEN_PROVIDER_PRIORITY = kakao > naver > line.
-      // caller=naver, 기존 계정이 line + kakao 보유 → 항상 'kakao'.
+      // naver 첫 가입, 기존 계정이 line + kakao 보유 → 항상 'kakao'.
+      const callOrders: string[][] = [];
       const runOnce = async (
         docs: Array<{provider: unknown}>,
         suffix: string,
       ) => {
+        rejectCreateUserEmailExists();
         mockGetUserByEmail.mockResolvedValueOnce({
           uid: `multi-source-uid-${suffix}`,
           providerData: [],
         });
-        const {db} = makeDb({
+        const {db, callOrder} = makeDb({
           preExists: false,
           txExists: false,
           reverseDocs: docs,
         });
+        callOrders.push(callOrder);
         return resolveIdentity(db, {
           provider: "naver",
           providerUserId: `naver-16-17-multi-${suffix}`,
@@ -2476,33 +2551,52 @@ describe("resolveIdentity Phase 16 Plan 16-17 — Custom Token existingProvider 
       });
       // 입력 순서 무관 동일 결과 (결정성).
       expect(reversed.existingProvider).toBe(forward.existingProvider);
+      // 두 번 모두 사전 createUser 경로 — transaction 미진입.
+      expect(mockCreateUser).toHaveBeenCalledTimes(2);
+      expect(callOrders).toHaveLength(2);
+      callOrders.forEach((order) => {
+        expect(order).not.toContain("runTransaction");
+      });
     },
   );
 
   it(
     // eslint-disable-next-line max-len
-    "T-16-17-05 (쿼리 실패): 역조회 reject → graceful null + 충돌 미보고 + PII 미노출",
+    "T-16-17-05 (쿼리 실패): 정식 caller 역조회 reject → graceful null + 충돌 미보고 + PII 미노출",
     async () => {
+      // Phase 36.1 — 「쿼리 실패 = 충돌 미보고」 는 정식 caller 이메일 블록의
+      // 정책이다. post-tx 로그는 caller uid 를 남기므로 caller uid 에는
+      // PII sentinel 이름을 쓰지 않는다.
+      const selfDoc = formalSelfDoc(
+        "formal-16-17-reject",
+        "naver",
+        "naver-16-17-reject",
+      );
       mockGetUserByEmail.mockResolvedValueOnce({
         uid: "PII_REJECT_UID",
         providerData: [],
       });
-      const {db} = makeDb({
-        preExists: false,
-        txExists: false,
+      const {db, whereGet, callOrder} = makeDb({
+        preExists: true,
+        preData: selfDoc,
+        txExists: true,
+        txData: selfDoc,
         reverseRejects: true,
       });
 
       const res = await resolveIdentity(db, {
         provider: "naver",
         providerUserId: "naver-16-17-reject",
-        callerUid: "anon-16-17-reject",
-        callerIsAnonymous: true,
+        callerUid: "formal-16-17-reject",
+        callerIsAnonymous: false,
         userInfo: {email: "PII_REJECT_EMAIL@example.com"},
       });
 
       // best-effort — 쿼리 실패가 정당한 로그인을 차단하지 않는다.
       expect(res.conflictKind).toBeNull();
+      expect(res.uid).toBe("formal-16-17-reject");
+      expect(whereGet).toHaveBeenCalledTimes(1);
+      expect(callOrder).toContain("runTransaction");
       expect(warnMock).toHaveBeenCalledWith(
         expect.any(String),
         expect.objectContaining({
@@ -2518,15 +2612,17 @@ describe("resolveIdentity Phase 16 Plan 16-17 — Custom Token existingProvider 
 
   it(
     // eslint-disable-next-line max-len
-    "T-16-17-06 (native 회귀): providerData=[google.com] → 역조회 미호출 + existingProvider='google'",
+    "T-16-17-06 (native 회귀): 첫 가입 createUser 중복 이메일 + providerData=[google.com] → 역조회 미호출 + existingProvider='google'",
     async () => {
       // 1단(native) 해석이 성공하면 2단(Custom Token)은 진입하지 않는다 —
       // I2/I4 기대값 불변 + 불필요한 Firestore read 0.
+      // Phase 36.1 — 첫 가입 충돌은 사전 createUser 중복 이메일 catch 다.
+      rejectCreateUserEmailExists();
       mockGetUserByEmail.mockResolvedValueOnce({
         uid: "google-uid-16-17",
         providerData: [{providerId: "google.com", uid: "google-platform-id"}],
       });
-      const {db, where, whereGet} = makeDb({
+      const {db, where, whereGet, callOrder} = makeDb({
         preExists: false,
         txExists: false,
         reverseDocs: [{provider: "kakao"}],
@@ -2546,6 +2642,8 @@ describe("resolveIdentity Phase 16 Plan 16-17 — Custom Token existingProvider 
       });
       expect(where).not.toHaveBeenCalled();
       expect(whereGet).not.toHaveBeenCalled();
+      expect(mockCreateUser).toHaveBeenCalledTimes(1);
+      expect(callOrder).not.toContain("runTransaction");
     },
   );
 
@@ -2596,29 +2694,39 @@ describe("resolveIdentity Phase 16 Plan 16-17 — Custom Token existingProvider 
 
   it(
     // eslint-disable-next-line max-len
-    "T-16-17-08 (읽기 순서): 역조회 get 이 db.runTransaction 보다 먼저 호출된다",
+    "T-16-17-08 (읽기 순서): 정식 caller 역조회 get 이 db.runTransaction 보다 먼저 호출된다",
     async () => {
       // T-16-17-03 회귀 잠금 — 역조회는 transaction *밖* 선행 read 다.
       // (WR-05 MockTx phase tracker 는 transaction *안* 순서를 담당하고,
       //  본 케이스는 transaction 밖 순서를 담당한다.)
+      // Phase 36.1 — 역조회 뒤 transaction 에 들어가는 경로는 정식 caller
+      // 이메일 블록의 「충돌 아님」 뿐이다 (첫 가입 catch 는 반환한다).
+      const selfDoc = formalSelfDoc(
+        "formal-16-17-order",
+        "naver",
+        "naver-16-17-order",
+      );
       mockGetUserByEmail.mockResolvedValueOnce({
         uid: "order-source-uid",
         providerData: [],
       });
-      const {db, callOrder} = makeDb({
-        preExists: false,
-        txExists: false,
+      const {db, callOrder, whereGet} = makeDb({
+        preExists: true,
+        preData: selfDoc,
+        txExists: true,
+        txData: selfDoc,
         reverseDocs: [],
       });
 
       await resolveIdentity(db, {
         provider: "naver",
         providerUserId: "naver-16-17-order",
-        callerUid: "anon-16-17-order",
-        callerIsAnonymous: true,
+        callerUid: "formal-16-17-order",
+        callerIsAnonymous: false,
         userInfo: {email: "order@example.com"},
       });
 
+      expect(whereGet).toHaveBeenCalledTimes(1);
       expect(callOrder).toContain("reverse-lookup");
       expect(callOrder).toContain("runTransaction");
       expect(callOrder.indexOf("reverse-lookup")).toBeLessThan(
@@ -2642,13 +2750,16 @@ describe("resolveIdentity Phase 16 Plan 16-17 — Custom Token existingProvider 
   ];
   it.each(matrix)(
     // eslint-disable-next-line max-len
-    "T-16-17-09 (매트릭스): caller=%s + 기존 %s Custom Token 계정 → 그 slug 산출",
+    "T-16-17-09 (매트릭스): 첫 가입=%s + 기존 %s Custom Token 계정 → 그 slug 산출",
     async (caller: ProviderId, existing: ProviderId) => {
+      // Phase 36.1 — 첫 가입 충돌은 사전 createUser 중복 이메일 catch 의
+      // 역조회가 같은 규칙으로 slug 를 낸다 (D-13).
+      rejectCreateUserEmailExists();
       mockGetUserByEmail.mockResolvedValueOnce({
         uid: `matrix-uid-${caller}`,
         providerData: [],
       });
-      const {db} = makeDb({
+      const {db, where, callOrder} = makeDb({
         preExists: false,
         txExists: false,
         reverseDocs: [{provider: existing}],
@@ -2666,6 +2777,12 @@ describe("resolveIdentity Phase 16 Plan 16-17 — Custom Token existingProvider 
         conflictKind: "email_in_use",
         existingProvider: existing,
       });
+      expect(where).toHaveBeenCalledWith(
+        "firebaseUid",
+        "==",
+        `matrix-uid-${caller}`,
+      );
+      expect(callOrder).not.toContain("runTransaction");
     },
   );
 
@@ -2676,34 +2793,29 @@ describe("resolveIdentity Phase 16 Plan 16-17 — Custom Token existingProvider 
   // 9건은 전부 reverseDocs 0~1건 단일 identity 라 이 상태를 잠그지 못했다.
   it(
     // eslint-disable-next-line max-len
-    "T-16-17-10 (multi-identity): 기존 계정이 caller provider 를 이미 보유 → 충돌 아님 (형제 slug 미노출)",
+    "T-16-17-10 (multi-identity): 정식 caller — 이메일 주인 계정이 caller provider · sub 를 이미 보유 → 충돌 아님 (형제 slug 미노출)",
     async () => {
-      // Kakao 가입 후 설정 > 계정 연결로 LINE 을 연결한 계정 U 가, 새 단말의
-      // 익명 caller 로 Kakao 재로그인 하는 경로. 형제 slug 'line' 을 라벨로
-      // 내보내면 사용자에게 쓰지도 않는 provider 로 로그인하라고 안내하게
-      // 된다 (AccountLinkingSheet step 1 CTA = signInWithLine).
+      // Kakao 가입 후 설정 > 계정 연결로 LINE 을 연결한 multi-identity 계정
+      // 상태. 역조회 결과에 caller 자신의 문서(provider + sub 일치)가 있으면
+      // 형제 slug 'line' 을 라벨로 내보내지 않는다 — 사용자에게 쓰지도 않는
+      // provider 로 로그인하라고 안내하게 되기 때문이다 (CR-01).
+      // Phase 36.1 — 역조회 null 이 「충돌 아님」 으로 진행하는 자리는 정식
+      // caller 이메일 블록이다. 이메일 주인 uid 를 caller(= 매핑 uid)와 다르게
+      // 두어 isSelf 단축 없이 역조회의 selfMatched 단축을 지난다.
+      const selfDoc = formalSelfDoc(
+        "formal-16-17-multi-identity",
+        "kakao",
+        "kakao-16-17-multi-identity",
+      );
       mockGetUserByEmail.mockResolvedValueOnce({
         uid: "U-multi-identity",
         providerData: [],
       });
-      // naver-self-email-collision (2026-09-17): 비-tx 스냅샷도 실측 문서
-      // shape 를 담는다. 이전 fixture 는 `data` 없는 `{exists: true}` 라 Step
-      // 0.5 가 매핑 uid 를 읽을 때 TypeError → lookup_failed 로 삼켜진 채
-      // 통과했다. 이제 매핑 uid === email 소유 uid 라 self 로 판정되어 역조회
-      // 전에 transaction 으로 위임된다 (역조회 selfMatched 단위는 T-16-17-03
-      // 이 계속 잠근다).
-      const multiIdentityDoc = {
-        firebaseUid: "U-multi-identity",
-        provider: "kakao",
-        providerUserId: "kakao-16-17-multi-identity",
-        linkedAt: "MOCK_TIMESTAMP",
-        lastSeenAt: "MOCK_TIMESTAMP",
-      };
-      const {db} = makeDb({
+      const {db, whereGet, callOrder} = makeDb({
         preExists: true,
-        preData: multiIdentityDoc,
+        preData: selfDoc,
         txExists: true,
-        txData: multiIdentityDoc,
+        txData: selfDoc,
         // WR-03: caller 자신의 문서는 provider + sub 가 **둘 다** 일치한다.
         reverseDocs: [
           {provider: "kakao", providerUserId: "kakao-16-17-multi-identity"},
@@ -2714,21 +2826,22 @@ describe("resolveIdentity Phase 16 Plan 16-17 — Custom Token existingProvider 
       const res = await resolveIdentity(db, {
         provider: "kakao",
         providerUserId: "kakao-16-17-multi-identity",
-        callerUid: "anon-16-17-multi-identity",
-        callerIsAnonymous: true,
+        callerUid: "formal-16-17-multi-identity",
+        callerIsAnonymous: false,
         userInfo: {email: "multi-identity@example.com"},
       });
 
       // 형제 slug('line')를 라벨로 내보내면 안 된다 (CR-01 회귀 잠금).
       expect(res.existingProvider).not.toBe("line");
-      // 역조회가 null 을 돌려 기존 transaction 경로에 위임 → caller 자신의
-      // slug 라벨 (anonymous_existing_collision) 로 착지한다.
+      // 역조회가 null 을 돌려 충돌 아님 → transaction 에서 자기 매핑 로그인.
       expect(res).toMatchObject({
-        uid: "U-multi-identity",
+        uid: "formal-16-17-multi-identity",
         isNewUser: false,
-        conflictKind: "anonymous_existing_collision",
-        existingProvider: "kakao",
+        conflictKind: null,
       });
+      expect(res.existingProvider).toBeUndefined();
+      expect(whereGet).toHaveBeenCalledTimes(1);
+      expect(callOrder).toContain("runTransaction");
       // custom-token 역조회 경로의 email_in_use 조기 return 미발동.
       expect(warnMock).not.toHaveBeenCalledWith(
         expect.any(String),
@@ -2741,16 +2854,18 @@ describe("resolveIdentity Phase 16 Plan 16-17 — Custom Token existingProvider 
 
   it(
     // eslint-disable-next-line max-len
-    "T-16-17-11 (multi-identity, 진짜 충돌): caller 자신 identity 부재 → 우선순위 첫 slug",
+    "T-16-17-11 (multi-identity, 진짜 충돌): 첫 가입 — 이메일 주인에 caller 자신 identity 부재 → 우선순위 첫 slug",
     async () => {
       // 기존 계정이 LINE + Naver 를 보유하고 caller 는 Kakao — caller 자신의
       // identity 가 없으므로 정당한 cross-provider 충돌이다. selfMatched
       // 단축이 이 경로까지 삼키지 않음을 잠근다 (CR-01 fix 의 과잉 차단 방지).
+      // Phase 36.1 — 첫 가입 충돌은 사전 createUser 중복 이메일 catch 다.
+      rejectCreateUserEmailExists();
       mockGetUserByEmail.mockResolvedValueOnce({
         uid: "U-multi-conflict",
         providerData: [],
       });
-      const {db} = makeDb({
+      const {db, whereGet, callOrder} = makeDb({
         preExists: false,
         txExists: false,
         reverseDocs: [{provider: "line"}, {provider: "naver"}],
@@ -2771,26 +2886,29 @@ describe("resolveIdentity Phase 16 Plan 16-17 — Custom Token existingProvider 
         conflictKind: "email_in_use",
         existingProvider: "naver",
       });
+      expect(whereGet).toHaveBeenCalledTimes(1);
+      expect(callOrder).not.toContain("runTransaction");
     },
   );
 
   // WR-03 (4차 리뷰) — CR-01 fix 가 연 좁은 신규 경로. selfMatched 가 provider
-  // slug 만 보면 "같은 provider 의 다른 sub" 를 자기 계정으로 오인해 충돌을
-  // 통과시킨다. 그러면 tx 가 익명 uid 를 가리키는 identity_index 문서를
-  // 커밋한 뒤 getAuth().updateUser 가 auth/email-already-exists 로 throw 하고
-  // (try/catch 밖 — caller 에게 internal), 잘못된 문서는 영구 잔존한다.
+  // slug 만 보면 "같은 provider 의 다른 sub" 를 자기 계정으로 오인한다.
+  // Phase 36.1 — 첫 가입에서는 사전 createUser 가 중복 이메일로 거부되고,
+  // 그 catch 의 역조회가 자기 계정으로 오인하면 라벨이 `unknown` 으로
+  // 떨어진다. 다른 sub 는 다른 계정이므로 caller slug 라벨이 정확하다.
   it(
     // eslint-disable-next-line max-len
-    "T-16-17-12 (동일 provider·다른 sub): self 오인 없이 정당한 충돌로 차단 (WR-03)",
+    "T-16-17-12 (동일 provider·다른 sub): 첫 가입 createUser 중복 이메일 — self 오인 없이 정당한 충돌로 차단 (WR-03)",
     async () => {
       // IdP 계정 탈퇴 후 동일 이메일로 재가입 → sub 변경 시나리오. 기존 계정
       // U 는 kakao:subA + line:subB 를 보유하고, caller 는 같은 kakao 이지만
       // sub 가 subC 다 — 즉 **다른 계정**이므로 통과시키면 안 된다.
+      rejectCreateUserEmailExists();
       mockGetUserByEmail.mockResolvedValueOnce({
         uid: "U-same-provider-other-sub",
         providerData: [],
       });
-      const {db} = makeDb({
+      const {db, whereGet, callOrder, tx} = makeDb({
         preExists: false,
         txExists: false,
         reverseDocs: [
@@ -2817,6 +2935,9 @@ describe("resolveIdentity Phase 16 Plan 16-17 — Custom Token existingProvider 
       });
       // 신규 identity_index 문서가 커밋되면 안 된다 (영구 잔존 오염 차단).
       expect(res.isNewUser).toBe(false);
+      expect(whereGet).toHaveBeenCalledTimes(1);
+      expect(callOrder).not.toContain("runTransaction");
+      expect(tx.set).not.toHaveBeenCalled();
     },
   );
 });
