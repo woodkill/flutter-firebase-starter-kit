@@ -412,7 +412,11 @@ void main() {
         en.authSignInFailedTransient,
       ),
       'AccountExistsWithDifferentCredential (고른 계정의 이메일 충돌)': (
-        const AccountExistsWithDifferentCredential(),
+        // 예외의 수단(이메일 주인 계정)을 시트 수단(Google)과 다르게 둬,
+        // 문구 라벨이 시트 수단에서 오는지 가른다.
+        const AccountExistsWithDifferentCredential(
+          existingProvider: AccountProvider.kakao,
+        ),
         en.authSignInFailedEmailInUse('Google'),
       ),
       'ReauthenticationRequiredException (분류 밖)': (

@@ -404,7 +404,9 @@ void main() {
           (_) async => const Result<User>.failure(
             AccountExistsWithDifferentCredential(
               email: 'collide@example.com',
-              existingProvider: AccountProvider.kakao,
+              // 예외의 수단은 이메일 주인 계정의 수단이라 시트 수단과 다를 수
+              // 있다. 문구 라벨이 시트 수단(kakao)에서 오는지 가르려고 다르게 둔다.
+              existingProvider: AccountProvider.google,
             ),
           ),
         );
