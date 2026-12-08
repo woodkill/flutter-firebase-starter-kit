@@ -73,9 +73,14 @@ Kakao(OIDC ID token) · Naver(access token / REST) · LINE(OIDC ID token)의 통
 9. **Cloud Functions — 로그인 endpoint 와 연결 callable.**
    - 로그인: `functions/src/auth/<provider>_custom_token.ts` 신규(`kakao_custom_token.ts`
      미러). `setGlobalOptions` region 자동 상속(asia-northeast3) · `enforceAppCheck: true`
-     · `secrets: [<자기 secret>]` · `resolveIdentity(db, {provider, providerUserId, callerUid})`
+     · `secrets: [<자기 secret>]` ·
+     `resolveIdentity(db, {provider, providerUserId, callerUid, callerIsAnonymous})`
      재사용(`functions/src/auth/identity_index.ts` 단일 진실원). slug 는 `ProviderId`
-     closed union 에 먼저 넣는다.
+     closed union 에 먼저 넣는다. `callerUid` 는 `request.auth?.uid`, `callerIsAnonymous` 는
+     `isAnonymousCaller(request.auth)`(`functions/src/shared/caller_auth.ts`)를 그대로
+     넘긴다 — 익명 caller 를 미인증 caller 와 같게 다루는 판정(첫 가입은 사전 `createUser`
+     uid · 재로그인은 매핑 uid)과 정식 caller 가드는 `resolveIdentity` 한 곳이 하므로
+     endpoint 에서 따로 거르지 않는다.
    - 연결 — OIDC ID token provider: `functions/src/shared/oidc_providers.ts` 의
      `OidcProviderId` · `OIDC_VERIFIERS` 에 1줄, 그리고
      `functions/src/auth/link_<provider>_provider.ts` 에 공용 팩토리 선언 1개 —
