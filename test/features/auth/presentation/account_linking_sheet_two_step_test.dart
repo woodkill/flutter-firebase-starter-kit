@@ -16,12 +16,12 @@
 //        1회 호출 + linkCustomTokenProviderArm verifyNever (경로 B)
 //   TS2: 성공 후속 — 시트 닫힘 + 안내 SnackBar + /home 라우팅
 //   TS3: 취소(null) — 시트 유지 + 네비게이션 0
-//   TS4: 실패 graceful (A-16-19-01 익명 caller 재충돌) — 실패 SnackBar +
+//   TS4: 실패 graceful (고른 계정의 이메일 충돌) — 실패 SnackBar +
 //        시트 유지 + 네비게이션 0 + 예외 전파 0
 //   TS4b (WR-01, 2차·4차 리뷰): 실패 문구가 순환 안내
 //        (errorAccountExistsWithUnknownProvider = "처음 가입한 방식으로 다시
 //        로그인해 주세요") 로 collapse 되지 않고 transient / 결정적 실패
-//        (A-16-19-01 익명 caller 재충돌) / 그 외로 분리된다 — 결정적 실패에
+//        (고른 계정의 이메일 충돌) / 그 외로 분리된다 — 결정적 실패에
 //        "잠시 후 다시 시도" 어휘가 붙지 않음을 함께 잠근다
 //   TS5: native 회귀 (A1) — pendingCredential 존재 시 linkPendingNativeCredential
 //        호출 + signInWithExistingProvider verifyNever (경로 A 변경 0)
@@ -279,7 +279,7 @@ void main() {
     });
   });
 
-  group('TS4 — 실패 graceful (경로 D, A-16-19-01 익명 caller 재충돌)', () {
+  group('TS4 — 실패 graceful (경로 D, 고른 계정의 이메일 충돌)', () {
     testWidgets(
       'Failure(AccountExistsWithDifferentCredential) → 실패 SnackBar + 시트 유지 + '
       '네비게이션 0 + 예외 전파 0',
@@ -302,7 +302,7 @@ void main() {
         await tester.pump(const Duration(seconds: 1));
 
         // WR-01 (4차 리뷰): 순환 안내도, "잠시 후 다시 시도" 도 아닌
-        // 결정적 실패 전용 문구 (재시도 무한 왕복 차단).
+        // 결정적 실패 전용 문구 (같은 실패를 되풀이하는 재시도 차단).
         expect(
           find.text(
             'The email on the account you chose is already used by another '
@@ -389,9 +389,9 @@ void main() {
       expectNoCircularGuidance(tester);
     });
 
-    // 4차 WR-01 — 이 경로의 *지배적* 실패(A-16-19-01 익명 caller 재충돌)가
+    // 4차 WR-01 · quick 261208-i1b — 이메일 충돌(다시 시도해도 같은 결과)이
     // transient / catch-all arm 으로 되돌아가면 "잠시 후 다시 시도" 안내가
-    // 붙어 무한 왕복이 된다. 전용 arm 을 잠근다.
+    // 붙어 같은 실패를 되풀이하게 된다. 전용 arm 을 잠근다.
     testWidgets(
       'Failure(AccountExistsWithDifferentCredential) → 결정적 실패 전용 문구 + '
       '재시도 어휘 0 + 순환 안내 0',

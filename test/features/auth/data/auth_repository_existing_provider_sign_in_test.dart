@@ -12,8 +12,8 @@
 //   SP2: AccountProvider.email → ArgumentError (비밀번호 입력이 필요해 시트에서
 //        처리 불가 — 호출처가 이미 /login 분기).
 //   SP3: 위임 대상이 null (사용자 취소) → null 그대로 전파.
-//   SP4: 위임 대상이 Failure (AccountExistsWithDifferentCredential — 익명 caller
-//        재충돌, planner assumption A-16-19-01) → 예외 타입 보존 전파.
+//   SP4: 위임 대상이 Failure (AccountExistsWithDifferentCredential — 고른
+//        계정의 이메일 충돌, 서버 already-exists) → 예외 타입 보존 전파.
 //   SP5: PII sentinel — debugPrint 출력에 fixture email / 토큰 문자열 0.
 
 import 'package:cloud_functions/cloud_functions.dart' hide Result;
@@ -243,7 +243,7 @@ void main() {
     );
   });
 
-  group('SP4 — Failure 예외 타입 보존 (A-16-19-01 익명 caller 재충돌)', () {
+  group('SP4 — Failure 예외 타입 보존 (이메일 충돌 already-exists)', () {
     test(
       'callable already-exists → Failure(AccountExistsWithDifferentCredential) 그대로 전파',
       () async {
@@ -278,8 +278,9 @@ void main() {
 
       when(() => mockCallable.call<Map<String, dynamic>>(any())).thenThrow(
         FirebaseFunctionsException(
-          code: 'failed-precondition',
-          message: 'anonymous_existing_collision',
+          code: 'already-exists',
+          message: 'errorAccountExistsWithDifferentCredential',
+          details: const <String, Object?>{'existingProvider': 'google'},
         ),
       );
 
