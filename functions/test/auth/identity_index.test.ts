@@ -4437,3 +4437,135 @@ describe("resolveIdentity — 익명 호출 = 미인증 호출 (T-36.1 sentinel)
     expect(mockDeleteUser).toHaveBeenCalledWith("new-uid-pre");
   });
 });
+
+describe("resolveIdentity 정식 caller 분기 보강 (T-36.1-V2 ~ V4)", () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    mockCreateUser.mockReset();
+    mockDeleteUser.mockReset();
+    mockUpdateUser.mockReset();
+    mockUpdateUser.mockResolvedValue(undefined);
+    mockGetUserByEmail.mockReset();
+    mockGetUserByEmail.mockRejectedValue(
+      Object.assign(new Error("not found"), {code: "auth/user-not-found"}),
+    );
+    mockGetUser.mockReset();
+    mockGetUser.mockResolvedValue({emailVerified: true, providerData: []});
+    warnMock.mockReset();
+  });
+
+  /**
+   * 정식 caller 의 자기 매핑 문서 (pre · tx 공용).
+   *
+   * @param {string} uid 정식 caller uid.
+   * @param {string} sub 자기 identity sub.
+   * @return {Record<string, unknown>} identity_index 문서 데이터.
+   */
+  const selfDocOf = (uid: string, sub: string): Record<string, unknown> => ({
+    firebaseUid: uid,
+    provider: "naver",
+    providerUserId: sub,
+    linkedAt: "MOCK_TIMESTAMP",
+    lastSeenAt: "MOCK_TIMESTAMP",
+  });
+
+  it(
+    // eslint-disable-next-line max-len
+    "T-36.1-V2: 정식 caller 자기 매핑 + 이메일 주인이 다른 uid 의 Custom Token 계정(kakao) → email_in_use(kakao) · transaction · 쓰기 없음 · PII 미노출",
+    async () => {
+      const selfDoc = selfDocOf("formal-v2", "naver-v2");
+      mockGetUserByEmail.mockResolvedValueOnce({
+        uid: "PII_OWNER_UID_V2",
+        providerData: [],
+      });
+      const {db, whereGet, callOrder, tx} = makeDb({
+        preExists: true,
+        preData: selfDoc,
+        txExists: true,
+        txData: selfDoc,
+        reverseDocs: [{provider: "kakao", providerUserId: "kakao-v2"}],
+      });
+
+      const res = await resolveIdentity(db, {
+        provider: "naver",
+        providerUserId: "naver-v2",
+        callerUid: "formal-v2",
+        callerIsAnonymous: false,
+        userInfo: {email: "PII_V2_EMAIL@example.com"},
+      });
+
+      expect(res).toEqual({
+        uid: "",
+        isNewUser: false,
+        conflictKind: "email_in_use",
+        existingProvider: "kakao",
+      });
+      expect(whereGet).toHaveBeenCalledTimes(1);
+      expect(callOrder).not.toContain("runTransaction");
+      expect(mockCreateUser).not.toHaveBeenCalled();
+      expect(mockUpdateUser).not.toHaveBeenCalled();
+      expect(tx.set).not.toHaveBeenCalled();
+      expect(tx.update).not.toHaveBeenCalled();
+
+      const logged = serializeLogCalls(warnMock.mock.calls);
+      expect(logged).toContain("identity_index_email_collision_custom_token");
+      expect(logged).not.toContain("PII_V2_EMAIL@example.com");
+      expect(logged).not.toContain("PII_OWNER_UID_V2");
+    },
+  );
+
+  it(
+    // eslint-disable-next-line max-len
+    "T-36.1-V3: 정식 caller 재로그인 + IdP 이메일 미인증(emailVerified=false) + 계정도 false → 보상 updateUser 를 부르지 않는다",
+    async () => {
+      const selfDoc = selfDocOf("formal-v3", "naver-v3");
+      mockGetUser.mockResolvedValue({emailVerified: false, providerData: []});
+      const {db} = makeDb({
+        preExists: true,
+        preData: selfDoc,
+        txExists: true,
+        txData: selfDoc,
+      });
+
+      const res = await resolveIdentity(db, {
+        provider: "naver",
+        providerUserId: "naver-v3",
+        callerUid: "formal-v3",
+        callerIsAnonymous: false,
+        userInfo: {email: "v3@example.com", emailVerified: false},
+      });
+
+      expect(res).toMatchObject({uid: "formal-v3", isNewUser: false});
+      // 보상 블록에 실제로 들어왔다 (getUser 가 읽혔다).
+      expect(mockGetUser).toHaveBeenCalledWith("formal-v3");
+      expect(mockUpdateUser).not.toHaveBeenCalled();
+    },
+  );
+
+  it(
+    // eslint-disable-next-line max-len
+    "T-36.1-V4: 정식 caller 재로그인 + IdP 이메일 인증됨 + 계정이 이미 emailVerified=true → getUser 1회 · updateUser 없음 (멱등)",
+    async () => {
+      const selfDoc = selfDocOf("formal-v4", "naver-v4");
+      mockGetUser.mockResolvedValue({emailVerified: true, providerData: []});
+      const {db} = makeDb({
+        preExists: true,
+        preData: selfDoc,
+        txExists: true,
+        txData: selfDoc,
+      });
+
+      const res = await resolveIdentity(db, {
+        provider: "naver",
+        providerUserId: "naver-v4",
+        callerUid: "formal-v4",
+        callerIsAnonymous: false,
+        userInfo: {email: "v4@example.com", emailVerified: true},
+      });
+
+      expect(res).toMatchObject({uid: "formal-v4", isNewUser: false});
+      expect(mockGetUser).toHaveBeenCalledTimes(1);
+      expect(mockUpdateUser).not.toHaveBeenCalled();
+    },
+  );
+});

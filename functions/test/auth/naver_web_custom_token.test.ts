@@ -788,3 +788,52 @@ describe("naverWebCustomToken onCall (T-16.5-NAVER-WEB-CT)", () => {
     });
   });
 });
+
+describe("naverWebCustomToken 정식 호출자 가드 (T-36.1-V1)", () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    fetchMock.mockReset();
+    mockCreateCustomToken.mockResolvedValue("MOCK_NAVER_TOKEN");
+    mockIdxWhere.mockReset();
+    mockIdxWhereGet.mockReset();
+    mockIdxWhereGet.mockResolvedValue({docs: []});
+    mockUserDocSet.mockReset();
+    mockUserDocSet.mockResolvedValue(undefined);
+    mockDocIds.length = 0;
+  });
+
+  it(
+    // eslint-disable-next-line max-len
+    "T-36.1-V1: 정식(비익명) 호출자 + 미등록 identity → permission-denied (caller_identity_mismatch) · 발급 · 가입 · 등록 · 프로필 쓰기 없음",
+    async () => {
+      mockTokenOk();
+      mockProfileOk("naver-web-formal-v1");
+      mockIdxGet.mockResolvedValue({exists: false});
+      mockTxGet.mockResolvedValue({exists: false});
+
+      const call = callWeb({
+        // 정식 로그인 세션 — sign_in_provider 가 anonymous 가 아니다.
+        auth: {
+          uid: "formal-web-v1",
+          token: {firebase: {sign_in_provider: "custom"}},
+        },
+        data: {
+          code: FAKE_CODE,
+          state: FAKE_STATE_22CHARS,
+          termsAcceptanceSnapshot: TERMS_SNAPSHOT,
+        },
+      });
+
+      await expect(call).rejects.toMatchObject({
+        code: "permission-denied",
+        details: {reason: "caller_identity_mismatch"},
+      });
+      expect(mockCreateCustomToken).not.toHaveBeenCalled();
+      expect(mockCreateUser).not.toHaveBeenCalled();
+      expect(mockTxSet).not.toHaveBeenCalled();
+      expect(mockTxUpdate).not.toHaveBeenCalled();
+      expect(mockUpdateUser).not.toHaveBeenCalled();
+      expect(mockUserDocSet).not.toHaveBeenCalled();
+    },
+  );
+});
