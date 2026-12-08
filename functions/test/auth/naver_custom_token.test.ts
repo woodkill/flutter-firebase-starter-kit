@@ -72,6 +72,9 @@ const mockIdxWhere = jest.fn();
 const mockIdxWhereGet = jest.fn().mockResolvedValue({docs: []});
 // Phase 16 D-13/D-14 (Plan 16-03 Task 3.2) — termsAcceptanceSnapshot mirror.
 const mockUserDocSet = jest.fn().mockResolvedValue(undefined);
+// Phase 36.1 (D-01 · D-02) — collection(name).doc(id) 호출 기록. 등록 tx ·
+// 약관 기록이 어느 uid 문서에 썼는지(새 uid · 익명 uid) 단언하는 데 쓴다.
+const mockDocIds: Array<[string, string | undefined]> = [];
 jest.mock("firebase-admin/firestore", () => {
   const idxRef = {
     get: (...args: unknown[]) => mockIdxGet(...args),
@@ -85,7 +88,10 @@ jest.mock("firebase-admin/firestore", () => {
     Firestore: class MockFirestore {},
     getFirestore: jest.fn(() => ({
       collection: (name: string) => ({
-        doc: () => (name === "identity_index" ? idxRef : userRef),
+        doc: (id?: string) => {
+          mockDocIds.push([name, id]);
+          return name === "identity_index" ? idxRef : userRef;
+        },
         where: (...args: unknown[]) => {
           mockIdxWhere(...args);
           return {get: (...a: unknown[]) => mockIdxWhereGet(...a)};
@@ -184,10 +190,12 @@ describe("naverCustomToken onCall (T-13-NAVER-CT)", () => {
     mockIdxWhere.mockReset();
     mockIdxWhereGet.mockReset();
     mockIdxWhereGet.mockResolvedValue({docs: []});
+    mockDocIds.length = 0;
   });
 
   it(
-    "T-13-NAVER-CT-01: 정상 path → identity_index 신규 등록 + Custom Token 발급",
+    // eslint-disable-next-line max-len
+    "T-13-NAVER-CT-01: 정상 path (익명 호출자) → 사전 createUser uid 로 identity_index 신규 등록 + Custom Token 발급",
     async () => {
       mockFetchOk({
         resultcode: "00",
@@ -209,8 +217,10 @@ describe("naverCustomToken onCall (T-13-NAVER-CT)", () => {
       };
 
       expect(result.customToken).toBe("MOCK_NAVER_TOKEN");
-      expect(result.uid).toBe("anon-uid-1");
+      // D-02 — 익명 호출은 미인증 호출과 같다: 사전 createUser uid 로 가입.
+      expect(result.uid).toBe("new-uid-naver");
       expect(result.isNewUser).toBe(true);
+      expect(mockCreateUser).toHaveBeenCalledTimes(1);
       expect(fetchMock).toHaveBeenCalledWith(
         "https://openapi.naver.com/v1/nid/me",
         expect.objectContaining({
@@ -223,7 +233,7 @@ describe("naverCustomToken onCall (T-13-NAVER-CT)", () => {
       );
       // Phase 9.2 Gap B 옵션 C — email 부재 시 두 번째 인자 undefined.
       expect(mockCreateCustomToken).toHaveBeenCalledWith(
-        "anon-uid-1",
+        "new-uid-naver",
         undefined,
       );
       // 16.5 review IN-02 — helper 이벤트는 웹 경로와 공용이라 path 로 구분.
@@ -392,30 +402,52 @@ describe("naverCustomToken onCall (T-13-NAVER-CT)", () => {
   );
 
   it(
-    "T-13-NAVER-CT-07: 익명 호출자 + 미등록 → seed UID = request.auth.uid",
+    // eslint-disable-next-line max-len
+    "T-13-NAVER-CT-07: 익명 호출자 + 미등록 → 사전 createUser uid 로 새 계정 · 등록 · 약관 기록이 새 uid 문서 (익명 uid 미사용)",
     async () => {
       mockFetchOk({
         resultcode: "00",
-        response: {id: "naver-anon-seed"},
+        response: {id: "naver-anon-first"},
       });
       mockIdxGet.mockResolvedValue({exists: false});
       mockTxGet.mockResolvedValue({exists: false});
+      mockUserDocSet.mockClear();
+
+      const snapshot = {
+        version: 1,
+        service: true,
+        privacy: true,
+        marketing: false,
+        acceptedAt: "2026-05-29T15:00:00.000Z",
+      };
 
       const wrapped = testEnv.wrap(myFunctions.naverCustomToken);
       const result = (await wrapped({
-        auth: anonymousCallerAuth("anon-seed-uid"),
+        auth: anonymousCallerAuth("anon-first-uid"),
         app: {appId: "test"},
-        data: {accessToken: "T"},
+        data: {accessToken: "T", termsAcceptanceSnapshot: snapshot},
       } as never)) as {
         customToken: string;
         uid: string;
         isNewUser: boolean;
       };
 
-      expect(result.uid).toBe("anon-seed-uid");
+      // D-02 — 익명 호출은 미인증 호출과 같다: 사전 createUser uid 로 가입.
+      expect(result.uid).toBe("new-uid-naver");
       expect(result.isNewUser).toBe(true);
-      // callerUid 가 있으면 createUser 미호출 (Pitfall 4 회피).
-      expect(mockCreateUser).not.toHaveBeenCalled();
+      expect(mockCreateUser).toHaveBeenCalledTimes(1);
+      expect(mockCreateCustomToken.mock.calls[0][0]).toBe("new-uid-naver");
+      // D-01 — 둘러보기 익명 계정은 지우지도 고치지도 않는다.
+      expect(mockDeleteUser).not.toHaveBeenCalled();
+      expect(mockUpdateUser).not.toHaveBeenCalled();
+      // 약관 기록 1회 — 등록 tx · 약관 기록 모두 새 uid 문서다.
+      expect(mockUserDocSet).toHaveBeenCalledTimes(1);
+      const userDocIds = mockDocIds
+        .filter(([name]) => name === "users")
+        .map(([, id]) => id);
+      expect(userDocIds.length).toBeGreaterThanOrEqual(1);
+      expect(userDocIds.every((id) => id === "new-uid-naver")).toBe(true);
+      expect(userDocIds).not.toContain("anon-first-uid");
     },
   );
 
@@ -578,13 +610,14 @@ describe("naverCustomToken onCall (T-13-NAVER-CT)", () => {
 
   it(
     // eslint-disable-next-line max-len
-    "T-13-NAVER-CT-11: conflictKind 'anonymous_existing_collision' → already-exists",
+    "T-13-NAVER-CT-11: 익명 + 기존 naver identity → 매핑 uid 로그인 (already-exists 아님 · 게스트 데이터 미이전)",
     async () => {
       mockFetchOk({
         resultcode: "00",
         response: {id: "naver-existing"},
       });
-      // 익명 사용자 'anon-A' 가 *기존* naver identity 'existing-B' 로 로그인.
+      // 익명 사용자 'anon-A' 가 *기존* naver identity 'existing-B' 로 로그인 —
+      // 익명 호출은 미인증 호출과 같아 매핑 uid 로 로그인한다(D-03).
       mockIdxGet.mockResolvedValue({exists: true});
       mockTxGet.mockResolvedValue({
         exists: true,
@@ -592,25 +625,34 @@ describe("naverCustomToken onCall (T-13-NAVER-CT)", () => {
       });
 
       const wrapped = testEnv.wrap(myFunctions.naverCustomToken);
-      const promise = wrapped({
+      const result = (await wrapped({
         auth: anonymousCallerAuth("anon-A"),
         app: {appId: "test"},
         data: {accessToken: "T"},
-      } as never);
-      await expect(promise).rejects.toBeInstanceOf(HttpsError);
-      await expect(promise).rejects.toMatchObject({
-        code: "already-exists",
-        message: "errorAccountExistsWithDifferentCredential",
-      });
-      // 16-13: anonymous collision 의 details.existingProvider = 호출 endpoint
-      // provider slug 자체 (doc ID = provider:sub → 호출 provider).
-      await expect(promise).rejects.toMatchObject({
-        details: {existingProvider: "naver"},
-      });
-      expect(warnMock).toHaveBeenCalledWith(
-        expect.any(String),
-        expect.objectContaining({event: "naver_anonymous_conflict"}),
+      } as never)) as {customToken: string; uid: string; isNewUser: boolean};
+
+      expect(result.customToken).toBe("MOCK_NAVER_TOKEN");
+      expect(result.uid).toBe("existing-B");
+      expect(result.isNewUser).toBe(false);
+      expect(mockCreateCustomToken).toHaveBeenCalledTimes(1);
+      expect(mockCreateCustomToken).toHaveBeenCalledWith(
+        "existing-B",
+        undefined,
       );
+      // 새 계정 · 이메일 조회 · 익명 계정 정리 모두 없다.
+      expect(mockCreateUser).not.toHaveBeenCalled();
+      expect(mockGetUserByEmail).not.toHaveBeenCalled();
+      expect(mockDeleteUser).not.toHaveBeenCalled();
+      // 충돌 · 가드 경고 없음 — 재로그인은 정상 경로다.
+      const warnEvents = warnMock.mock.calls.map(
+        (args) => (args[1] as {event?: string} | undefined)?.event,
+      );
+      expect(warnEvents).not.toContain("naver_email_collision");
+      expect(warnEvents).not.toContain("naver_caller_identity_mismatch");
+      const userDocIds = mockDocIds
+        .filter(([name]) => name === "users")
+        .map(([, id]) => id);
+      expect(userDocIds).not.toContain("anon-A");
     },
   );
 
@@ -788,7 +830,7 @@ describe("naverCustomToken onCall (T-13-NAVER-CT)", () => {
   // → switch case 'email_in_use' → 'already-exists' HttpsError throw.
   it(
     // eslint-disable-next-line max-len
-    "T-13-NAVER-CT-COLLISION-A1: 익명승격 + Naver email + Facebook 가입자 detect → already-exists + createCustomToken 미호출",
+    "T-13-NAVER-CT-COLLISION-A1: 익명 첫 가입 + Naver email + Facebook 가입자 → createUser 중복 이메일 → already-exists + createCustomToken 미호출",
     async () => {
       mockFetchOk({
         resultcode: "00",
@@ -798,6 +840,13 @@ describe("naverCustomToken onCall (T-13-NAVER-CT)", () => {
         },
       });
       mockIdxGet.mockResolvedValue({exists: false});
+      // D-02 · D-12 — 익명 첫 가입도 사전 createUser 를 지나고, 같은 이메일
+      // 주인이 있으면 auth/email-already-exists 로 거부된다.
+      mockCreateUser.mockRejectedValueOnce(
+        Object.assign(new Error("email exists"), {
+          code: "auth/email-already-exists",
+        }),
+      );
       // Gap B 핵심 — admin.auth().getUserByEmail 가 Facebook 가입자 반환.
       mockGetUserByEmail.mockReset();
       mockGetUserByEmail.mockResolvedValueOnce({
@@ -809,7 +858,7 @@ describe("naverCustomToken onCall (T-13-NAVER-CT)", () => {
 
       const wrapped = testEnv.wrap(myFunctions.naverCustomToken);
       const promise = wrapped({
-        auth: anonymousCallerAuth("anon-uid-test"), // 익명승격 시나리오.
+        auth: anonymousCallerAuth("anon-uid-test"), // 익명 첫 가입 시나리오.
         app: {appId: "test"},
         data: {accessToken: "naver-token-test"},
       } as never);
@@ -818,8 +867,8 @@ describe("naverCustomToken onCall (T-13-NAVER-CT)", () => {
         code: "already-exists",
         message: "errorAccountExistsWithDifferentCredential",
       });
-      // 16-13: caller path (getUserByEmail providerData facebook) → details.
-      // existingProvider = 'facebook' (mapProviderDataToProviderId 매핑).
+      // 16-13: createUser catch (getUserByEmail providerData facebook) →
+      // details.existingProvider = 'facebook' (mapProviderDataToProviderId).
       await expect(promise).rejects.toMatchObject({
         details: {existingProvider: "facebook"},
       });
@@ -855,7 +904,7 @@ describe("naverCustomToken onCall (T-13-NAVER-CT)", () => {
   // 역조회로 'kakao' slug 가 산출되어 details 로 전달된다.
   it(
     // eslint-disable-next-line max-len
-    "T-16-17-NAVER-CT-EXISTING-01 (A4): Kakao Custom Token 기존 계정 → details.existingProvider='kakao'",
+    "T-16-17-NAVER-CT-EXISTING-01 (A4): 익명 첫 가입 + Kakao Custom Token 기존 계정 이메일 → createUser 중복 이메일 → details.existingProvider='kakao'",
     async () => {
       mockFetchOk({
         resultcode: "00",
@@ -865,6 +914,12 @@ describe("naverCustomToken onCall (T-13-NAVER-CT)", () => {
         },
       });
       mockIdxGet.mockResolvedValue({exists: false});
+      // D-02 · D-12 — 첫 가입 createUser 가 같은 이메일로 거부된다.
+      mockCreateUser.mockRejectedValueOnce(
+        Object.assign(new Error("email exists"), {
+          code: "auth/email-already-exists",
+        }),
+      );
       // Custom Token 계정 — providerData 비어 있음 (라이브 관측 사실).
       mockGetUserByEmail.mockReset();
       mockGetUserByEmail.mockResolvedValueOnce({
@@ -896,6 +951,10 @@ describe("naverCustomToken onCall (T-13-NAVER-CT)", () => {
         "==",
         "PII_KAKAO_UID_EXISTING",
       );
+      expect(warnMock).toHaveBeenCalledWith(
+        expect.any(String),
+        expect.objectContaining({event: "naver_email_collision"}),
+      );
       // early throw invariant — Custom Token 미발급.
       expect(mockCreateCustomToken).not.toHaveBeenCalled();
 
@@ -920,7 +979,7 @@ describe("naverCustomToken onCall (T-13-NAVER-CT)", () => {
   // Plan 16-17 — 매트릭스 보강. Naver caller ↔ LINE 기존 계정.
   it(
     // eslint-disable-next-line max-len
-    "T-16-17-NAVER-CT-EXISTING-02: LINE Custom Token 기존 계정 → details.existingProvider='line'",
+    "T-16-17-NAVER-CT-EXISTING-02: 익명 첫 가입 + LINE Custom Token 기존 계정 이메일 → createUser 중복 이메일 → details.existingProvider='line'",
     async () => {
       mockFetchOk({
         resultcode: "00",
@@ -930,6 +989,12 @@ describe("naverCustomToken onCall (T-13-NAVER-CT)", () => {
         },
       });
       mockIdxGet.mockResolvedValue({exists: false});
+      // D-02 · D-12 — 첫 가입 createUser 가 같은 이메일로 거부된다.
+      mockCreateUser.mockRejectedValueOnce(
+        Object.assign(new Error("email exists"), {
+          code: "auth/email-already-exists",
+        }),
+      );
       mockGetUserByEmail.mockReset();
       mockGetUserByEmail.mockResolvedValueOnce({
         uid: "PII_LINE_UID_EXISTING",
@@ -950,6 +1015,15 @@ describe("naverCustomToken onCall (T-13-NAVER-CT)", () => {
         message: "errorAccountExistsWithDifferentCredential",
         details: {existingProvider: "line"},
       });
+      expect(mockIdxWhere).toHaveBeenCalledWith(
+        "firebaseUid",
+        "==",
+        "PII_LINE_UID_EXISTING",
+      );
+      expect(warnMock).toHaveBeenCalledWith(
+        expect.any(String),
+        expect.objectContaining({event: "naver_email_collision"}),
+      );
       expect(mockCreateCustomToken).not.toHaveBeenCalled();
 
       const allLogCalls = [
@@ -965,7 +1039,7 @@ describe("naverCustomToken onCall (T-13-NAVER-CT)", () => {
 
   it(
     // eslint-disable-next-line max-len
-    "T-13-NAVER-CT-COLLISION-A2: 익명승격 + Naver email 부재 → getUserByEmail 미호출 + 정상 customToken + developerClaims undefined",
+    "T-13-NAVER-CT-COLLISION-A2: 익명 첫 가입 + Naver email 부재 → getUserByEmail 미호출 + 사전 uid 로 정상 customToken + developerClaims undefined",
     async () => {
       // 동의 비활성 — response.email 부재. lookup skip + 정상 customToken 발급.
       mockFetchOk({
@@ -986,8 +1060,9 @@ describe("naverCustomToken onCall (T-13-NAVER-CT)", () => {
       expect(mockGetUserByEmail).not.toHaveBeenCalled();
       expect(result.customToken).toBe("MOCK_NAVER_TOKEN");
       // 옵션 C — email 부재 시 developerClaims undefined.
+      expect(result.uid).toBe("new-uid-naver");
       expect(mockCreateCustomToken).toHaveBeenCalledWith(
-        "anon-uid-test",
+        "new-uid-naver",
         undefined,
       );
 
@@ -1005,7 +1080,7 @@ describe("naverCustomToken onCall (T-13-NAVER-CT)", () => {
 
   it(
     // eslint-disable-next-line max-len
-    "T-13-NAVER-CT-OPTC-N1: 정상 happy-path (충돌 0 + email validated) → createCustomToken developerClaims sentinel",
+    "T-13-NAVER-CT-OPTC-N1: 정상 happy-path (익명 첫 가입 · 충돌 0 + email validated) → 사전 uid createCustomToken developerClaims sentinel",
     async () => {
       // Plan 08 의 Dart-side propagation 단언 부재의 대체 — functions jest
       // sentinel 로 createCustomToken 호출 인자에 developerClaims 포함 검증.
@@ -1035,10 +1110,15 @@ describe("naverCustomToken onCall (T-13-NAVER-CT)", () => {
 
       expect(result.customToken).toBe("MOCK_NAVER_TOKEN");
       // 옵션 C 핵심 — developerClaims propagate (strict object match).
-      expect(mockCreateCustomToken).toHaveBeenCalledWith("anon-uid-optc", {
+      expect(result.uid).toBe("new-uid-naver");
+      expect(mockCreateCustomToken).toHaveBeenCalledWith("new-uid-naver", {
         email: "PII_OPTC_ok@naver.com",
         email_verified: true,
       });
+      // 새 계정도 verified 로 만든다 (사전 createUser 인자).
+      expect(mockCreateUser).toHaveBeenCalledWith(
+        expect.objectContaining({emailVerified: true}),
+      );
 
       // PII regression sentinel — logger 어디에도 email 본문 미노출.
       // (developerClaims 자체는 Firebase Auth idToken claim 으로만 propagate.)
