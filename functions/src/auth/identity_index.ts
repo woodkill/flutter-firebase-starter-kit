@@ -350,12 +350,12 @@ export const CUSTOM_TOKEN_PROVIDER_PRIORITY: readonly ProviderId[] = [
  * **self 판정의 기준은 `providerUserId` 다 (WR-03 / 4차 리뷰)**: `identity_index`
  * 문서 ID 가 `{provider}:{providerUserId}` 이므로 **동일 provider 라도 sub 가
  * 다르면 다른 계정**이다 (IdP 계정 탈퇴 후 동일 이메일로 재가입 → sub 변경).
- * provider slug 일치만으로 self 판정하면 그 조합이 "충돌 아님" 으로 통과해
- * 익명 uid 를 가리키는 `identity_index` 문서가 커밋된 뒤
- * `getAuth().updateUser` 가 `auth/email-already-exists` 로 throw 한다 —
- * 사용자에게는 원인 불명 `internal`, Firestore 에는 영구 잔존하는 잘못된
- * 문서가 남는다. 따라서 sub 가 다르면 정당한 충돌로 보고 후보에 남긴다
- * (T-16-17-12).
+ * provider slug 일치만으로 self 판정하면 그 조합이 자기 계정으로 오인돼
+ * `null` 이 된다. 첫 가입 경로에서는 사전 `createUser` 가 이미
+ * `auth/email-already-exists` 로 거부됐는데 라벨이 `unknown` 으로 떨어져
+ * 사용자가 실제 가입 수단 안내를 받지 못하고, 정식 caller 이메일 블록에서는
+ * 다른 계정이 쥔 이메일이 충돌 없이 지나간다. 따라서 sub 가 다르면 정당한
+ * 충돌로 보고 후보에 남긴다 (T-16-17-12).
  *
  * @param {Firestore} db Firestore Admin 인스턴스.
  * @param {string} firebaseUid 기존 계정의 Firebase UID (역조회 대상).
@@ -601,7 +601,11 @@ async function deletePreCreatedUser(uid: string): Promise<void> {
  *
  * @param {Firestore} db Firestore Admin 인스턴스.
  * @param {{provider: string, providerUserId: string,
- *     callerUid: (string|undefined)}} args lookup 인자.
+ *     callerUid: (string|undefined), callerIsAnonymous: (boolean|undefined),
+ *     userInfo: (Object|undefined),
+ *     issueCustomToken: (function(string): Promise<string>|undefined)}} args
+ *     lookup 인자. `callerIsAnonymous` 가 `true` 면 `callerUid` 를 무시하고
+ *     미인증 호출과 같게 다룬다.
  * @return {Promise<IdentityResolution>} Firebase UID + 신규 등록 여부.
  */
 export async function resolveIdentity(
@@ -624,6 +628,8 @@ export async function resolveIdentity(
      * callable 이 `request.auth.token.firebase.sign_in_provider ===
      * "anonymous"` 로 판정해 넘긴다. `callerUid` 가 있고 본 값이 `true` 가
      * 아니면 (미지정 포함 — fail-closed) 비익명 caller 가드를 적용한다.
+     * `true` 면 `callerUid` 를 무시하고 미인증 호출과 같게 다룬다 (판정 줄
+     * — 가드 · 이메일 블록 · 보상 블록 모두 `callerUid` 없음으로 돈다).
      */
     callerIsAnonymous?: boolean;
     /**
@@ -778,9 +784,10 @@ export async function resolveIdentity(
   // Account Linking actuation 자체는 Plan 16-18/16-19 책임.
   //
   // Step 1 의 비-tx read 를 Step 0.5 앞으로 올린다 (naver-self-email-collision,
-  // 2026-09-17). Step 0.5 의 self 판정이 "이 identity 가 이미 가리키는 계정"
-  // 을 알아야 하기 때문이다. transaction 밖 read 라 Firestore "all reads
-  // before all writes" 제약과 무관하고, 정상 경로의 read 횟수도 그대로다
+  // 2026-09-17). 아래 비익명 caller 가드가 이 스냅샷으로 명백한 불일치를
+  // Step 0.5 의 부작용(email lookup) 전에 거르기 때문이다 (뒤의 사전
+  // createUser 판정도 같은 스냅샷을 쓴다). transaction 밖 read 라 Firestore
+  // "all reads before all writes" 제약과 무관하고, 정상 경로의 read 횟수도 그대로다
   // (충돌 조기 return 경로에서만 1회 늘어난다).
   const idxSnapPre = await idxRef.get();
 
@@ -794,8 +801,11 @@ export async function resolveIdentity(
   // · `linkLineProvider`)의 익명 거부 게이트(T-16-10-01)도 우회한다. 다른 계정에 매핑된
   // identity 는 "다른 계정으로 전환" 을 뜻하므로 역시 거부한다.
   //
-  // 익명 caller 는 판정 줄에서 미인증 caller 와 같아져 가드 대상이 아니다.
-  // `callerIsAnonymous` 미지정은 비익명으로 다룬다 (fail-closed).
+  // 익명 caller 는 가드 대상이 아니다. 판정 줄이 익명 호출의 `callerUid` 를
+  // 비우고, 아래 `callerIsAnonymous !== true` 항은 일부러 둔 두 번째 층이다
+  // — 판정 줄이 바뀌어도 익명 caller 에게 가드가 켜지지 않게 한다
+  // (Phase 36.1 리뷰 IN-01). `callerIsAnonymous` 미지정은 비익명으로 다룬다
+  // (fail-closed).
   //
   // 비-tx 스냅샷으로 명백한 불일치를 부작용(Step 0.5 email lookup 포함)
   // **이전**에 거른다. 스냅샷이 자기 매핑이어도 transaction 이 다시 확인한다
@@ -823,16 +833,9 @@ export async function resolveIdentity(
       // `already-exists` 가 던져졌다 — 사용자는 자기 계정에 대해 "이미 다른
       // 방법으로 가입된 이메일" 이라는 안내를 받았다.
       //
-      // naver-self-email-collision (2026-09-17 — iOS batch UAT G6): self 는
-      // caller uid 만이 아니다. **이 identity 가 이미 매핑된 계정** 도 자기
-      // 계정이다. 로그아웃 뒤 caller 는 새 익명 uid 라 위 비교만으로는
-      // 재로그인이 self 로 인정되지 않았고, 그 계정에 native provider
-      // (apple.com 등) 가 붙어 있으면 자기 계정을 가리키는 email_in_use
-      // (409) 가 던져졌다. 매핑 uid 와 email 소유 uid 가 **같을 때만** self 다
-      // — 다르면 (다른 계정이 그 email 을 소유) 기존 충돌 판정을 유지한다.
-      const isSelf =
-        existingByEmail.uid === callerUid ||
-        existingByEmail.uid === readIndexedFirebaseUid(idxSnapPre);
+      // naver-self-email-collision (G6): 익명 caller 는 판정 줄로
+      // `callerUid` 가 비어 여기 오지 않는다 (Phase 36.1 리뷰 WR-03).
+      const isSelf = existingByEmail.uid === callerUid;
       const conflictingProviders = isSelf ?
         [] :
         (existingByEmail.providerData ?? [])
@@ -876,7 +879,7 @@ export async function resolveIdentity(
       // 실패한 경우에만 진입한다. 본 read 는 db.runTransaction 진입 **이전**의
       // 비-transaction 구간이므로 Firestore "all reads before all writes"
       // 제약과 무관하다 (T-16-17-03).
-      // self (caller 자신 또는 이 identity 의 매핑 계정) 이면 역조회도
+      // self (caller 자신) 이면 역조회도
       // selfMatched 로 null 을 돌리므로 read 를 생략한다.
       if (!isSelf) {
         const ctExistingProvider = await resolveCustomTokenExistingProvider(
@@ -1038,7 +1041,11 @@ export async function resolveIdentity(
     // callerUid 가 없고, 정식 caller 는 guardsCaller 가 먼저 반환한다.
     const newUid = preCreatedUid;
     if (!newUid) {
-      // 본 분기는 Pitfall 4 회피 단계가 빠진 경우만 도달 — 방어 throw.
+      // 비-tx read 시점에는 문서가 있어 사전 createUser 를 건너뛰었는데
+      // transaction 시점에는 문서가 없는 경우 — 비-tx read 뒤 문서가 지워진
+      // 경합(회원탈퇴 · 연결 해제와 겹침) 또는 Pitfall 4 회피 단계 누락.
+      // 방어 throw(callable 은 internal) — 경합이면 재시도로 회복한다
+      // (Phase 36.1 리뷰 IN-02).
       throw new Error(
         "identity_index: createUser pre-step missed " +
           "(Pitfall 4 mitigation broken)",
@@ -1073,7 +1080,7 @@ export async function resolveIdentity(
         // (isNewUser: false) · 비익명 caller 가드는 구조적으로 기록 0 (D-18).
         signUpProviderId: provider,
         // Phase 17 D-26 — CT 경로 email mirror (add-only). 신규 등록 때 Auth
-        // 에 쓰는 이메일(createUser / updateUser profileFields)과 같은 값.
+        // 에 쓰는 이메일(사전 createUser profileFields)과 같은 값.
         email: mirrorEmail,
         emailVerified: mirrorEmailVerified,
       },
