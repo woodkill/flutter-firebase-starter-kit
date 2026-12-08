@@ -309,7 +309,8 @@ describe("kakaoCustomToken onCall", () => {
     mockDocIds.length = 0;
   });
 
-  it("성공: ID Token 검증 + Identity Index 신규 등록 + Custom Token 발급", async () => {
+  // eslint-disable-next-line max-len
+  it("성공: ID Token 검증 + 익명 호출자 사전 createUser uid 로 Identity Index 신규 등록 + Custom Token 발급", async () => {
     mockVerifyKakaoIdToken.mockResolvedValue({
       sub: "kakao-user-456",
       nonce: "client-nonce",
@@ -329,8 +330,10 @@ describe("kakaoCustomToken onCall", () => {
     };
 
     expect(result.customToken).toBe("MOCK_CUSTOM_TOKEN");
-    expect(result.uid).toBe("anon-uid-1");
+    // D-02 — 익명 호출은 미인증 호출과 같다: 사전 createUser uid 로 가입.
+    expect(result.uid).toBe("new-uid-pre");
     expect(result.isNewUser).toBe(true);
+    expect(mockCreateUser).toHaveBeenCalledTimes(1);
     // Phase 14 D-LINE-02 — helper 호출 인자 검증 (caller 가 idToken + raw nonce
     // 만 전달, issuer/aud/alg 은 module-level factory 호출에서 lock).
     expect(mockVerifyKakaoIdToken).toHaveBeenCalledWith(
@@ -338,7 +341,10 @@ describe("kakaoCustomToken onCall", () => {
       "client-nonce",
     );
     // Phase 9.2 Gap B 옵션 C — email 부재 시 두 번째 인자 undefined.
-    expect(mockCreateCustomToken).toHaveBeenCalledWith("anon-uid-1", undefined);
+    expect(mockCreateCustomToken).toHaveBeenCalledWith(
+      "new-uid-pre",
+      undefined,
+    );
     // PII 금지 sentinel — info 호출 payload 에 토큰 본문 미포함.
     const infoCalls = infoMock.mock.calls;
     expect(infoCalls.length).toBeGreaterThanOrEqual(1);
@@ -512,8 +518,8 @@ describe("kakaoCustomToken onCall", () => {
   it(
     "기존 매핑 + 미인증 호출자 → 그 firebaseUid 재사용 (정상 path, R3 conflictKind null)",
     async () => {
-      // R3 (Plan 12.1-06): callerUid 가 없으면 anonymous_existing_collision
-      // 분기 미진입 → conflictKind null → 정상 customToken 발급.
+      // 미인증 호출 + 기존 매핑 → conflictKind null → 정상 customToken 발급
+      // (익명 호출도 같은 결과 — Phase 36.1 D-03).
       // 이 케이스가 "기존 매핑 정상 재사용" 의 진짜 시나리오 (재로그인 등).
       mockVerifyKakaoIdToken.mockResolvedValue({
         sub: "kakao-existing",
@@ -682,15 +688,14 @@ describe("kakaoCustomToken onCall", () => {
 
   it(
     // eslint-disable-next-line max-len
-    "R3: anonymous + existing kakao identity 충돌 → already-exists HttpsError + logger.warn",
+    "R3: anonymous + existing kakao identity → 매핑 uid 로그인 (already-exists 아님 · 게스트 데이터 미이전)",
     async () => {
       mockVerifyKakaoIdToken.mockResolvedValue({
         sub: "kakao-existing",
         nonce: "n",
       });
       // 익명 사용자 'anon-A' 가 *기존* kakao identity 'existing-B' 로 로그인
-      // 시도 — helper 가 conflictKind: 'anonymous_existing_collision' 반환,
-      // caller 가 anonymous Firestore 데이터 보존 + already-exists throw.
+      // 시도 — 익명 호출은 미인증 호출과 같아 매핑 uid 로 로그인한다(D-03).
       mockIdxGet.mockResolvedValue({exists: true});
       mockTxGet.mockResolvedValue({
         exists: true,
@@ -698,32 +703,34 @@ describe("kakaoCustomToken onCall", () => {
       });
 
       const wrapped = testEnv.wrap(myFunctions.kakaoCustomToken);
-      const promise = wrapped({
+      const result = (await wrapped({
         auth: anonymousCallerAuth("anon-A"),
         app: {appId: "test"},
         data: {idToken: "FAKE", nonce: "n"},
-      } as never);
-      await expect(promise).rejects.toBeInstanceOf(HttpsError);
-      await expect(promise).rejects.toMatchObject({
-        code: "already-exists",
-      });
-      // 16-13: anonymous collision details.existingProvider = 호출 endpoint
-      // provider slug ('kakao').
-      await expect(promise).rejects.toMatchObject({
-        details: {existingProvider: "kakao"},
-      });
-      try {
-        await promise;
-      } catch (err: unknown) {
-        expect((err as HttpsError).message).toBe(
-          "errorAccountExistsWithDifferentCredential",
-        );
-      }
+      } as never)) as {customToken: string; uid: string; isNewUser: boolean};
 
-      expect(warnMock).toHaveBeenCalledWith(
-        expect.any(String),
-        expect.objectContaining({event: "kakao_anonymous_conflict"}),
+      expect(result.customToken).toBe("MOCK_CUSTOM_TOKEN");
+      expect(result.uid).toBe("existing-B");
+      expect(result.isNewUser).toBe(false);
+      expect(mockCreateCustomToken).toHaveBeenCalledTimes(1);
+      expect(mockCreateCustomToken).toHaveBeenCalledWith(
+        "existing-B",
+        undefined,
       );
+      // 새 계정 · 이메일 조회 · 익명 계정 정리 모두 없다.
+      expect(mockCreateUser).not.toHaveBeenCalled();
+      expect(mockGetUserByEmail).not.toHaveBeenCalled();
+      expect(mockDeleteUser).not.toHaveBeenCalled();
+      // 충돌 · 가드 경고 없음 — 재로그인은 정상 경로다.
+      const warnEvents = warnMock.mock.calls.map(
+        (args) => (args[1] as {event?: string} | undefined)?.event,
+      );
+      expect(warnEvents).not.toContain("kakao_email_collision");
+      expect(warnEvents).not.toContain("kakao_caller_identity_mismatch");
+      const userDocIds = mockDocIds
+        .filter(([name]) => name === "users")
+        .map(([, id]) => id);
+      expect(userDocIds).not.toContain("anon-A");
     },
   );
 
@@ -789,14 +796,10 @@ describe("kakaoCustomToken onCall", () => {
       expect(result.customToken).toBe("MOCK_CUSTOM_TOKEN");
       expect(result.uid).toBe("new-uid-pre");
       expect(result.isNewUser).toBe(true);
-      // R3 throw 분기에 미진입 — kakao_email_collision /
-      // kakao_anonymous_conflict warn 호출 0회.
+      // R3 throw 분기에 미진입 — kakao_email_collision warn 호출 0회.
       const r3WarnCalls = warnMock.mock.calls.filter((args) => {
         const ev = (args[1] as {event?: string})?.event;
-        return (
-          ev === "kakao_email_collision" ||
-          ev === "kakao_anonymous_conflict"
-        );
+        return ev === "kakao_email_collision";
       });
       expect(r3WarnCalls.length).toBe(0);
     },
@@ -1022,7 +1025,7 @@ describe("kakaoCustomToken onCall", () => {
   // 신규 identity 에서 서명 권한 거부. 실패 문서 0 · 로그 code = err.code.
   it(
     // eslint-disable-next-line max-len
-    "GAP4-KAKAO: 익명 caller 신규 등록 중 발급 실패 → identity_index · users 쓰기 0 · code=err.code",
+    "GAP4-KAKAO: 익명 caller 신규 등록 중 발급 실패 → 사전 uid 정리 (deleteUser) · identity_index · users 쓰기 0 · code=err.code",
     async () => {
       mockVerifyKakaoIdToken.mockResolvedValue({sub: "kakao-gap4", nonce: "n"});
       mockIdxGet.mockResolvedValue({exists: false});
@@ -1042,15 +1045,19 @@ describe("kakaoCustomToken onCall", () => {
         } as never),
       ).rejects.toMatchObject({code: "internal", message: "errorUnknown"});
 
+      // D-02 — 익명 호출도 사전 createUser uid 로 가입을 시도한다.
+      expect(mockCreateUser).toHaveBeenCalledTimes(1);
       expect(mockCreateCustomToken).toHaveBeenCalledWith(
-        "anon-gap4",
+        "new-uid-pre",
         undefined,
       );
       expect(mockTxSet).not.toHaveBeenCalled();
       expect(mockTxUpdate).not.toHaveBeenCalled();
       expect(mockUpdateUser).not.toHaveBeenCalled();
-      // 익명 caller 는 이 호출이 만든 사용자가 아니다 — 지우지 않는다.
-      expect(mockDeleteUser).not.toHaveBeenCalled();
+      // 이 호출이 만든 사전 uid 만 정리한다 — 익명 caller 는 지우지 않는다(D-01).
+      expect(mockDeleteUser).toHaveBeenCalledTimes(1);
+      expect(mockDeleteUser).toHaveBeenCalledWith("new-uid-pre");
+      expect(mockDeleteUser).not.toHaveBeenCalledWith("anon-gap4");
       expect(errorMock).toHaveBeenCalledTimes(1);
       expect(errorMock).toHaveBeenCalledWith(
         expect.any(String),
@@ -1081,7 +1088,7 @@ describe("kakaoCustomToken onCall", () => {
   // Token architecture 동일 (resolveIdentity helper 공유). 회귀 가드 의무.
   it(
     // eslint-disable-next-line max-len
-    "T-12-KAKAO-CT-COLLISION-A1: 익명승격 + Kakao email + Google 가입자 detect → already-exists + createCustomToken 미호출",
+    "T-12-KAKAO-CT-COLLISION-A1: 익명 첫 가입 + Kakao email + Google 가입자 → createUser 중복 이메일 → already-exists + createCustomToken 미호출",
     async () => {
       mockVerifyKakaoIdToken.mockResolvedValue({
         sub: "kakao-user-collision",
@@ -1089,6 +1096,13 @@ describe("kakaoCustomToken onCall", () => {
         email: "PII_COLLISION_email@kakao.com",
       });
       mockIdxGet.mockResolvedValue({exists: false});
+      // D-02 · D-12 — 익명 첫 가입도 사전 createUser 를 지나고, 같은 이메일
+      // 주인이 있으면 auth/email-already-exists 로 거부된다.
+      mockCreateUser.mockRejectedValueOnce(
+        Object.assign(new Error("email exists"), {
+          code: "auth/email-already-exists",
+        }),
+      );
       // Gap B 핵심 — admin.auth().getUserByEmail 가 Google 가입자 반환.
       mockGetUserByEmail.mockReset();
       mockGetUserByEmail.mockResolvedValueOnce({
@@ -1100,7 +1114,7 @@ describe("kakaoCustomToken onCall", () => {
 
       const wrapped = testEnv.wrap(myFunctions.kakaoCustomToken);
       const promise = wrapped({
-        auth: anonymousCallerAuth("anon-uid-test"), // 익명승격 시나리오.
+        auth: anonymousCallerAuth("anon-uid-test"), // 익명 첫 가입 시나리오.
         app: {appId: "test"},
         data: {idToken: "kakao-token-test", nonce: "kakao-nonce-test"},
       } as never);
@@ -1109,8 +1123,8 @@ describe("kakaoCustomToken onCall", () => {
         code: "already-exists",
         message: "errorAccountExistsWithDifferentCredential",
       });
-      // 16-13: caller path (getUserByEmail providerData google) → details.
-      // existingProvider = 'google' (mapProviderDataToProviderId 매핑).
+      // 16-13: createUser catch (getUserByEmail providerData google) →
+      // details.existingProvider = 'google' (mapProviderDataToProviderId 매핑).
       await expect(promise).rejects.toMatchObject({
         details: {existingProvider: "google"},
       });
@@ -1153,7 +1167,7 @@ describe("kakaoCustomToken onCall", () => {
     ["line", "PII_LINE_UID_EXISTING"],
   ])(
     // eslint-disable-next-line max-len
-    "T-16-17-KAKAO-CT-EXISTING (A4 매트릭스): 기존 %s Custom Token 계정 → details.existingProvider 가 그 slug",
+    "T-16-17-KAKAO-CT-EXISTING (A4 매트릭스): 익명 첫 가입 + 기존 %s Custom Token 계정 이메일 → createUser 중복 이메일 → details.existingProvider 가 그 slug",
     async (existingProvider: string, existingUid: string) => {
       mockVerifyKakaoIdToken.mockResolvedValue({
         sub: `kakao-ct-${existingProvider}`,
@@ -1161,6 +1175,12 @@ describe("kakaoCustomToken onCall", () => {
         email: "PII_CT_MATRIX_email@kakao.com",
       });
       mockIdxGet.mockResolvedValue({exists: false});
+      // D-02 · D-12 — 첫 가입 createUser 가 같은 이메일로 거부된다.
+      mockCreateUser.mockRejectedValueOnce(
+        Object.assign(new Error("email exists"), {
+          code: "auth/email-already-exists",
+        }),
+      );
       // Custom Token 계정 — providerData 비어 있음 (라이브 관측 사실).
       mockGetUserByEmail.mockReset();
       mockGetUserByEmail.mockResolvedValueOnce({
@@ -1188,6 +1208,10 @@ describe("kakaoCustomToken onCall", () => {
         "==",
         existingUid,
       );
+      expect(warnMock).toHaveBeenCalledWith(
+        expect.any(String),
+        expect.objectContaining({event: "kakao_email_collision"}),
+      );
       expect(mockCreateCustomToken).not.toHaveBeenCalled();
 
       // PII regression sentinel — email / 기존 uid 본문 미노출.
@@ -1210,7 +1234,7 @@ describe("kakaoCustomToken onCall", () => {
 
   it(
     // eslint-disable-next-line max-len
-    "T-12-KAKAO-CT-COLLISION-A2: 익명승격 + Kakao email 부재 → getUserByEmail 미호출 + 정상 customToken + developerClaims undefined",
+    "T-12-KAKAO-CT-COLLISION-A2: 익명 첫 가입 + Kakao email 부재 → getUserByEmail 미호출 + 사전 uid 로 정상 customToken + developerClaims undefined",
     async () => {
       // 동의 비활성 — payload.email 부재. lookup skip + 정상 customToken 발급.
       mockVerifyKakaoIdToken.mockResolvedValue({
@@ -1231,8 +1255,9 @@ describe("kakaoCustomToken onCall", () => {
       expect(mockGetUserByEmail).not.toHaveBeenCalled();
       expect(result.customToken).toBe("MOCK_CUSTOM_TOKEN");
       // 옵션 C — email 부재 시 developerClaims undefined.
+      expect(result.uid).toBe("new-uid-pre");
       expect(mockCreateCustomToken).toHaveBeenCalledWith(
-        "anon-uid-test",
+        "new-uid-pre",
         undefined,
       );
 
@@ -1253,7 +1278,7 @@ describe("kakaoCustomToken onCall", () => {
 
   it(
     // eslint-disable-next-line max-len
-    "T-12-KAKAO-CT-OPTC-K1: 정상 happy-path (충돌 0 + email validated) → createCustomToken developerClaims sentinel",
+    "T-12-KAKAO-CT-OPTC-K1: 정상 happy-path (익명 첫 가입 · 충돌 0 + email validated) → 사전 uid createCustomToken developerClaims sentinel",
     async () => {
       // Plan 08 의 Dart-side propagation 단언 부재의 대체 — functions jest
       // sentinel 로 createCustomToken 호출 인자에 developerClaims 포함 검증.
@@ -1289,10 +1314,15 @@ describe("kakaoCustomToken onCall", () => {
 
       expect(result.customToken).toBe("MOCK_CUSTOM_TOKEN");
       // 옵션 C 핵심 — developerClaims propagate (strict object match).
-      expect(mockCreateCustomToken).toHaveBeenCalledWith("anon-uid-optc", {
+      expect(result.uid).toBe("new-uid-pre");
+      expect(mockCreateCustomToken).toHaveBeenCalledWith("new-uid-pre", {
         email: "sample@sample.com",
         email_verified: true,
       });
+      // 새 계정도 verified 로 만든다 (사전 createUser 인자).
+      expect(mockCreateUser).toHaveBeenCalledWith(
+        expect.objectContaining({emailVerified: true}),
+      );
 
       // PII regression sentinel — logger 어디에도 email 본문 미노출.
       expect(serializeLogCalls(infoMock.mock.calls)).not.toContain(
@@ -1306,7 +1336,7 @@ describe("kakaoCustomToken onCall", () => {
 
   it(
     // eslint-disable-next-line max-len -- IN-04 testcase 라벨 verbatim
-    "T-12-KAKAO-CT-OPTC-K2 (IN-04): email claim 만 있고 email_verified 부재 → email_verified=false 보수 매핑",
+    "T-12-KAKAO-CT-OPTC-K2 (IN-04): email claim 만 있고 email_verified 부재 → 사전 uid 로 email_verified=false 보수 매핑",
     async () => {
       // ID 토큰에는 이메일 인증 여부 claim 이 없고 accessToken 도 없으면
       // (옛 앱 빌드) userinfo 를 부르지 못해 보수적으로 false 매핑 —
@@ -1334,10 +1364,14 @@ describe("kakaoCustomToken onCall", () => {
       } as never);
 
       // 핵심 회귀 가드 — email_verified=false 보수 매핑.
-      expect(mockCreateCustomToken).toHaveBeenCalledWith("anon-uid-optc-k2", {
+      expect(mockCreateCustomToken).toHaveBeenCalledWith("new-uid-pre", {
         email: "PII_OPTC_unverified@kakao.com",
         email_verified: false,
       });
+      // 새 계정도 unverified 로 만든다 (사전 createUser 인자).
+      expect(mockCreateUser).toHaveBeenCalledWith(
+        expect.objectContaining({emailVerified: false}),
+      );
     },
   );
 
@@ -1347,7 +1381,7 @@ describe("kakaoCustomToken onCall", () => {
   // bug root cause fix 의 Custom Token side.
   it(
     // eslint-disable-next-line max-len
-    "C1: termsAcceptanceSnapshot=undefined → 기존 behavior 보존 (users/{uid} 직접 set 호출 0)",
+    "C1: termsAcceptanceSnapshot=undefined → 익명 첫 가입도 약관 기록 0 (users/{uid} 직접 set 호출 0 · 사전 uid 가입)",
     async () => {
       mockVerifyKakaoIdToken.mockResolvedValue({
         sub: "kakao-C1",
@@ -1366,7 +1400,9 @@ describe("kakaoCustomToken onCall", () => {
       } as never)) as {customToken: string; uid: string; isNewUser: boolean};
 
       expect(result.customToken).toBe("MOCK_CUSTOM_TOKEN");
-      expect(result.uid).toBe("anon-C1");
+      // D-02 — 익명 호출도 사전 createUser uid 로 가입한다.
+      expect(result.uid).toBe("new-uid-pre");
+      expect(result.isNewUser).toBe(true);
       // 핵심 — users/{uid} 직접 set 호출 0 (transaction 내부 tx.set 만).
       expect(mockUserDocSet).not.toHaveBeenCalled();
     },

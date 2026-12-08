@@ -65,6 +65,9 @@ const mockIdxGet = jest.fn();
 const mockIdxWhere = jest.fn();
 const mockIdxWhereGet = jest.fn().mockResolvedValue({docs: []});
 const mockUserDocSet = jest.fn().mockResolvedValue(undefined);
+// Phase 36.1 (D-01 · D-02) — collection(name).doc(id) 호출 기록. 등록 tx ·
+// 약관 기록이 어느 uid 문서에 썼는지(새 uid · 익명 uid) 단언하는 데 쓴다.
+const mockDocIds: Array<[string, string | undefined]> = [];
 jest.mock("firebase-admin/firestore", () => {
   const idxRef = {
     get: (...args: unknown[]) => mockIdxGet(...args),
@@ -78,7 +81,10 @@ jest.mock("firebase-admin/firestore", () => {
     Firestore: class MockFirestore {},
     getFirestore: jest.fn(() => ({
       collection: (name: string) => ({
-        doc: () => (name === "identity_index" ? idxRef : userRef),
+        doc: (id?: string) => {
+          mockDocIds.push([name, id]);
+          return name === "identity_index" ? idxRef : userRef;
+        },
         where: (...args: unknown[]) => {
           mockIdxWhere(...args);
           return {get: (...a: unknown[]) => mockIdxWhereGet(...a)};
@@ -256,11 +262,12 @@ describe("naverWebCustomToken onCall (T-16.5-NAVER-WEB-CT)", () => {
     mockIdxWhereGet.mockResolvedValue({docs: []});
     mockUserDocSet.mockReset();
     mockUserDocSet.mockResolvedValue(undefined);
+    mockDocIds.length = 0;
   });
 
   it(
     // eslint-disable-next-line max-len
-    "T-16.5-NAVER-WEB-CT-01: 교환 성공 · 신규 사용자 → token → /v1/nid/me (NAVER 2회 · 폐기 없음) · isNewUser=true · terms mirror · expiresInSec",
+    "T-16.5-NAVER-WEB-CT-01: 교환 성공 · 익명 호출 신규 사용자 → token → /v1/nid/me (NAVER 2회 · 폐기 없음) · 사전 uid · isNewUser=true · terms mirror(새 uid 문서) · expiresInSec",
     async () => {
       mockTokenOk();
       mockProfileOk("naver-web-01");
@@ -277,11 +284,16 @@ describe("naverWebCustomToken onCall (T-16.5-NAVER-WEB-CT)", () => {
       })) as WebResult;
 
       // 응답은 3 필드뿐 — access/refresh token 은 클라이언트로 가지 않는다.
+      // D-02 — 익명 호출도 사전 createUser uid 로 가입한다.
       expect(result).toEqual({
         customToken: "MOCK_NAVER_TOKEN",
-        uid: "anon-web-01",
+        uid: "new-uid-naver",
         isNewUser: true,
       });
+      expect(mockCreateUser).toHaveBeenCalledTimes(1);
+      // D-01 — 둘러보기 익명 계정은 지우지도 고치지도 않는다.
+      expect(mockDeleteUser).not.toHaveBeenCalled();
+      expect(mockUpdateUser).not.toHaveBeenCalled();
       expect(fetchMock).toHaveBeenCalledTimes(2);
 
       // 1) token 교환 — POST · form-urlencoded · 5 키 (redirect_uri 없음).
@@ -319,13 +331,20 @@ describe("naverWebCustomToken onCall (T-16.5-NAVER-WEB-CT)", () => {
         }),
       );
 
-      // OAuth 첫-로그인 — terms mirror 1회.
+      // OAuth 첫-로그인 — terms mirror 1회 · 등록 tx · 약관 기록 모두 새 uid
+      // 문서다 (익명 uid 문서 0).
       expect(mockUserDocSet).toHaveBeenCalledTimes(1);
+      const userDocIds = mockDocIds
+        .filter(([name]) => name === "users")
+        .map(([, id]) => id);
+      expect(userDocIds.length).toBeGreaterThanOrEqual(1);
+      expect(userDocIds.every((id) => id === "new-uid-naver")).toBe(true);
+      expect(userDocIds).not.toContain("anon-web-01");
       expect(infoMock).toHaveBeenCalledWith(
         expect.any(String),
         expect.objectContaining({
           event: "naver_web_custom_token_issued",
-          uid: "anon-web-01",
+          uid: "new-uid-naver",
           isNewUser: true,
           expiresInSec: 3600,
         }),
@@ -346,7 +365,7 @@ describe("naverWebCustomToken onCall (T-16.5-NAVER-WEB-CT)", () => {
   // 노출하므로 spy 대신 users payload 를 직접 단언한다 (end-to-end 배선).
   it(
     // eslint-disable-next-line max-len
-    "D-21: 웹 신규 등록 → 공용 helper → resolveIdentity 신규 등록 tx 의 users payload signUpProviderId === \"naver\"",
+    "D-21: 웹 익명 첫 가입 → 공용 helper → resolveIdentity 신규 등록 tx 의 users payload signUpProviderId === \"naver\" (사전 uid)",
     async () => {
       mockTokenOk();
       mockProfileOk("naver-web-d21");
@@ -362,7 +381,8 @@ describe("naverWebCustomToken onCall (T-16.5-NAVER-WEB-CT)", () => {
         },
       })) as WebResult;
 
-      expect(result).toMatchObject({uid: "anon-web-d21", isNewUser: true});
+      // D-02 — 익명 호출도 사전 createUser uid 로 가입한다.
+      expect(result).toMatchObject({uid: "new-uid-naver", isNewUser: true});
       // users 문서 set (linkedProviders 를 싣는 호출) 은 정확히 1건.
       const usersSetCalls = mockTxSet.mock.calls.filter(
         (c: unknown[]) =>
