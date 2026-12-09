@@ -12,7 +12,8 @@
  *  - T-37-TRG-03: 첫 단계 실패여도 나머지가 돈다 · throw 없음 · orphan error
  *    로그 payload · 요약 「(partial)」(D-07)
  *  - T-37-TRG-04: Storage(404 아님) 실패 → orphan error · 다음 단계 그대로
- *  - T-37-TRG-05: Storage 404(단일 · 전부) → warn 뒤 partial 아님
+ *  - T-37-TRG-05: Storage 404(단일 · 전부) → warn 뒤 partial 아님 · warn
+ *    payload status 로 bucket_missing · already_gone(failedCount) 을 가른다
  *  - T-37-TRG-06: fcmTokens 실패 → orphan error · uid 축 counter 단계가 돈다
  *  - T-37-TRG-07: uid 축 counter 실패 → orphan error · partial
  *  - T-37-TRG-08: 네 단계 모두 실패 → resolve · error 4 · failedCount 4
@@ -331,12 +332,32 @@ it("T-37-TRG-04: Storage 가 404 아닌 오류로 실패해도 다음 단계가 
 });
 
 // eslint-disable-next-line max-len
-it("T-37-TRG-05: Storage 404(단일 · 전부 404 배열)는 warn 뒤 partial 이 아니다", async () => {
-  const notFoundCases: unknown[] = [
-    codedError(404),
-    [codedError(404), codedError(404)],
+it("T-37-TRG-05: Storage 404(단일 · 전부 404 배열)는 warn 뒤 partial 이 아니고 status 로 둘을 가른다", async () => {
+  // 단일 404 = 기본 버킷 없음(failedCount 없음), 전부 404 배열 = 이미 지워짐
+  // (failedCount = 배열 길이).
+  const notFoundCases: Array<{
+    rejection: unknown;
+    payload: Record<string, unknown>;
+  }> = [
+    {
+      rejection: codedError(404),
+      payload: {
+        event: "cleanup_deleted_account_storage_not_found",
+        uid: "uid-T",
+        status: "bucket_missing",
+      },
+    },
+    {
+      rejection: [codedError(404), codedError(404)],
+      payload: {
+        event: "cleanup_deleted_account_storage_not_found",
+        uid: "uid-T",
+        status: "already_gone",
+        failedCount: 2,
+      },
+    },
   ];
-  for (const rejection of notFoundCases) {
+  for (const {rejection, payload: expected} of notFoundCases) {
     clearRun();
     mockDeleteFiles.mockRejectedValueOnce(rejection);
     await expect(
@@ -344,10 +365,11 @@ it("T-37-TRG-05: Storage 404(단일 · 전부 404 배열)는 warn 뒤 partial �
     ).resolves.toBeUndefined();
     expect(callOrder).toEqual(FULL_ORDER);
     expect(warnMock).toHaveBeenCalledTimes(1);
-    expect(warnMock).toHaveBeenCalledWith(expect.any(String), {
-      event: "cleanup_deleted_account_storage_not_found",
-      uid: "uid-T",
-    });
+    expect(warnMock).toHaveBeenCalledWith(expect.any(String), expected);
+    // 키 집합까지 고정한다 — bucket_missing 에 failedCount 가 붙지 않는다.
+    expect(
+      Object.keys(warnMock.mock.calls[0][1] as Record<string, unknown>).sort(),
+    ).toEqual(Object.keys(expected).sort());
     expect(errorMock).not.toHaveBeenCalled();
     expect(infoMock).toHaveBeenCalledTimes(1);
     expect(infoMock.mock.calls[0][0]).toBe("Deleted account cleaned");

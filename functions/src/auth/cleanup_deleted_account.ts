@@ -79,9 +79,18 @@ export async function cleanupDeletedAccountHandler(
       },
     );
   } else if (storage.status !== "done") {
+    // bucket_missing(기본 버킷 없음 — 설정 문제)과 already_gone(목록 조회 뒤
+    // 이미 지워짐 — 경합)을 로그로 가를 수 있게 status 를 싣는다.
     logger.warn(
       "Deleted account cleanup: Storage nothing to delete",
-      {event: "cleanup_deleted_account_storage_not_found", uid},
+      {
+        event: "cleanup_deleted_account_storage_not_found",
+        uid,
+        status: storage.status,
+        ...(storage.status === "already_gone" ?
+          {failedCount: storage.failedCount} :
+          {}),
+      },
     );
   }
 
