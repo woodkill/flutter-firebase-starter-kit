@@ -132,6 +132,8 @@ export async function cleanupDeletedAccountHandler(
       providerCount: user.providerData?.length ?? 0,
       identityCount,
       failedCount: failedSteps.length,
+      // 실패한 단계 이름(PII 없음) — 요약 한 줄로 어느 단계가 실패했는지 본다.
+      failedSteps,
       createdDaysAgo: daysSince(user.metadata?.creationTime, now),
       lastSignInDaysAgo: daysSince(user.metadata?.lastSignInTime, now),
     },

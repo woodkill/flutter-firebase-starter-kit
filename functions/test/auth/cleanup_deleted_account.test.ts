@@ -16,10 +16,11 @@
  *    payload status 로 bucket_missing · already_gone(failedCount) 을 가른다
  *  - T-37-TRG-06: fcmTokens 실패 → orphan error · uid 축 counter 단계가 돈다
  *  - T-37-TRG-07: uid 축 counter 실패 → orphan error · partial
- *  - T-37-TRG-08: 네 단계 모두 실패 → resolve · error 4 · failedCount 4
+ *  - T-37-TRG-08: 네 단계 모두 실패 → resolve · error 4 · failedCount 4 ·
+ *    failedSteps 에 실패한 단계 이름이 순서대로
  *  - T-37-TRG-09: 판별 값 양방향 — 이메일 있음 · 빈 문자열 · null(D-03)
  *  - T-37-TRG-10: logger 직렬화 글에 이메일 · provider uid · 문서 id · 경로
- *    0번 · 요약 키 여덟(logger PII 규약)
+ *    0번 · 요약 키 아홉(logger PII 규약)
  *  - T-37-TRG-11: 로그 이벤트가 트리거 여섯뿐 · callable 이벤트 0(D-03)
  *  - T-37-TRG-12: metadata 시각을 읽을 수 없으면 나이가 null
  *  - T-37-EP-01: `__endpoint` — 1세대 · 리전 · 삭제 이벤트 · 재시도 없음 ·
@@ -181,6 +182,7 @@ it("T-37-TRG-01: D-08 순서로 다섯 가지를 지우고 요약 로그에 판�
     providerCount: 0,
     identityCount: 1,
     failedCount: 0,
+    failedSteps: [],
     createdDaysAgo: 38,
     lastSignInDaysAgo: 31,
   });
@@ -432,6 +434,12 @@ it("T-37-TRG-08: 네 단계가 모두 실패해도 resolve 하고 error 4 · fai
   expect(infoMock.mock.calls[0][0]).toBe("Deleted account cleaned (partial)");
   const payload = infoMock.mock.calls[0][1] as Record<string, unknown>;
   expect(payload.failedCount).toBe(4);
+  expect(payload.failedSteps).toEqual([
+    "identity_index",
+    "storage",
+    "fcm_tokens",
+    "uid_rate_limit_docs",
+  ]);
   expect(payload.identityCount).toBe(0);
 });
 
@@ -470,7 +478,7 @@ it("T-37-TRG-09: 판별 값 — 이메일 있음 · 수단 2 · idx 2 는 true �
 });
 
 // eslint-disable-next-line max-len
-it("T-37-TRG-10: logger 직렬화 글에 이메일 · provider uid · 문서 id · 경로가 없고 요약 키가 여덟", async () => {
+it("T-37-TRG-10: logger 직렬화 글에 이메일 · provider uid · 문서 id · 경로가 없고 요약 키가 아홉", async () => {
   const user = buildUser({
     email: "pii-sentinel@example.com",
     providerData: [
@@ -510,6 +518,7 @@ it("T-37-TRG-10: logger 직렬화 글에 이메일 · provider uid · 문서 id 
       "createdDaysAgo",
       "event",
       "failedCount",
+      "failedSteps",
       "hasEmail",
       "identityCount",
       "lastSignInDaysAgo",
