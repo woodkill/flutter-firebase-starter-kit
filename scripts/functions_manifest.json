@@ -3,6 +3,7 @@
     "ping",
     "unlinkCustomTokenProvider",
     "deleteUserAccount",
+    "cleanupDeletedAccount",
     "lookupSignInMethods",
     "mirrorAccountEmail",
     "sendTestPush"

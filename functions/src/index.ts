@@ -75,6 +75,8 @@ export {disconnectNaverProvider} from "./auth/disconnect_naver_provider";
 // (stateless channel token · deauthorize · 재로그인 custom token).
 export {disconnectLineProvider} from "./auth/disconnect_line_provider";
 export {deleteUserAccount} from "./auth/delete_user_account";
+// Phase 37 — see ROADMAP.md (D-01 · D-11) — 1세대 Auth 삭제 트리거.
+export {cleanupDeletedAccount} from "./auth/cleanup_deleted_account";
 export {lookupSignInMethods} from "./auth/lookup_sign_in_methods";
 // Phase 17 — see ROADMAP.md (D-26)
 export {mirrorAccountEmail} from "./auth/mirror_account_email";
