@@ -11,6 +11,16 @@
  *    나이 값이 null
  *  - T-37-TRG-03: 첫 단계 실패여도 나머지가 돈다 · throw 없음 · orphan error
  *    로그 payload · 요약 「(partial)」(D-07)
+ *  - T-37-TRG-04: Storage(404 아님) 실패 → orphan error · 다음 단계 그대로
+ *  - T-37-TRG-05: Storage 404(단일 · 전부) → warn 뒤 partial 아님
+ *  - T-37-TRG-06: fcmTokens 실패 → orphan error · uid 축 counter 단계가 돈다
+ *  - T-37-TRG-07: uid 축 counter 실패 → orphan error · partial
+ *  - T-37-TRG-08: 네 단계 모두 실패 → resolve · error 4 · failedCount 4
+ *  - T-37-TRG-09: 판별 값 양방향 — 이메일 있음 · 빈 문자열 · null(D-03)
+ *  - T-37-TRG-10: logger 직렬화 글에 이메일 · provider uid · 문서 id · 경로
+ *    0번 · 요약 키 여덟(logger PII 규약)
+ *  - T-37-TRG-11: 로그 이벤트가 트리거 여섯뿐 · callable 이벤트 0(D-03)
+ *  - T-37-TRG-12: metadata 시각을 읽을 수 없으면 나이가 null
  *  - T-37-EP-01: `__endpoint` — 1세대 · 리전 · 삭제 이벤트 · 재시도 없음 ·
  *    자원 상한 · 실행 계정 지정 없음(D-07 · D-16)
  */
@@ -77,6 +87,8 @@ jest.mock("firebase-admin/storage", () => ({
 }));
 
 // eslint-disable-next-line import/first
+import {inspect} from "node:util";
+// eslint-disable-next-line import/first
 import type {UserRecord} from "firebase-admin/auth";
 // eslint-disable-next-line import/first
 import * as logger from "firebase-functions/logger";
@@ -97,6 +109,7 @@ afterAll(() => testEnv.cleanup());
 
 const infoMock = logger.info as unknown as jest.Mock;
 const errorMock = logger.error as unknown as jest.Mock;
+const warnMock = logger.warn as unknown as jest.Mock;
 
 /** 1세대 함수의 배포 설정을 읽기 위한 최소 endpoint 모양. */
 type V1EndpointCarrier = {
@@ -229,4 +242,287 @@ it("T-37-EP-01: 1세대 · 리전 · 삭제 이벤트 · 재시도 없음 · 자
     JSON.stringify(ep.serviceAccountEmail ?? null),
   );
   expect(serviceAccount).toBeNull();
+});
+
+/** D-08 순서로 다섯 가지를 모두 부른 호출 순서(T-37-TRG-01 과 같다). */
+const FULL_ORDER = [
+  "where:identity_index:get",
+  "runTransaction",
+  "storage.deleteFiles",
+  "recursiveDelete",
+  "batch.commit",
+];
+
+/** 트리거가 남기는 로그 이벤트 여섯(D-03 판별 꼴 · callable 과 다름). */
+const TRIGGER_EVENTS = [
+  "cleanup_deleted_account_done",
+  "cleanup_deleted_account_firestore_orphan",
+  "cleanup_deleted_account_storage_orphan",
+  "cleanup_deleted_account_storage_not_found",
+  "cleanup_deleted_account_fcm_tokens_orphan",
+  "cleanup_deleted_account_rate_limits_orphan",
+];
+
+/**
+ * code 를 가진 오류 하나를 만든다.
+ *
+ * @param {number} code 숫자 code(Storage HTTP 상태 · gRPC status).
+ * @param {string} message 오류 message.
+ * @return {Error} code 를 가진 오류.
+ */
+function codedError(code: number, message = "x"): Error {
+  return Object.assign(new Error(message), {code});
+}
+
+/**
+ * 한 시험 안에서 실행을 나눌 때 mock 기록과 호출 순서를 비운다.
+ * (구현 · 기본 resolve 값은 그대로 남는다.)
+ */
+function clearRun(): void {
+  jest.clearAllMocks();
+  callOrder.length = 0;
+}
+
+/**
+ * 네 단계가 모두 [err] 로 실패하도록 한 번씩 주입한다.
+ *
+ * @param {Error} err 주입할 오류.
+ */
+function failAllSteps(err: Error): void {
+  mockWhereGet.mockRejectedValueOnce(err);
+  mockDeleteFiles.mockRejectedValueOnce(err);
+  mockRecursiveDelete.mockRejectedValueOnce(err);
+  mockBatchCommit.mockRejectedValueOnce(err);
+}
+
+/**
+ * logger 다섯 mock 의 모든 호출에서 payload `event` 를 모은다.
+ *
+ * @return {Array<string>} 이벤트 이름 목록(호출 순서 무관).
+ */
+function collectLoggedEvents(): string[] {
+  const levels = ["info", "warn", "error", "debug", "log"] as const;
+  return levels.flatMap((level) =>
+    (logger[level] as unknown as jest.Mock).mock.calls.map(
+      (c) => (c[1] as {event?: unknown} | undefined)?.event,
+    ),
+  ).filter((e): e is string => typeof e === "string");
+}
+
+// eslint-disable-next-line max-len
+it("T-37-TRG-04: Storage 가 404 아닌 오류로 실패해도 다음 단계가 돌고 orphan error 를 남긴다", async () => {
+  mockDeleteFiles.mockRejectedValueOnce(codedError(503));
+  await expect(
+    cleanupDeletedAccountHandler(buildUser({}), new Date()),
+  ).resolves.toBeUndefined();
+  expect(callOrder).toEqual(FULL_ORDER);
+  expect(errorMock).toHaveBeenCalledTimes(1);
+  expect(errorMock).toHaveBeenCalledWith(expect.any(String), {
+    event: "cleanup_deleted_account_storage_orphan",
+    uid: "uid-T",
+    code: "503",
+    failedCount: 1,
+  });
+  expect(warnMock).not.toHaveBeenCalled();
+  expect(infoMock).toHaveBeenCalledTimes(1);
+  expect(infoMock.mock.calls[0][0]).toBe("Deleted account cleaned (partial)");
+  const payload = infoMock.mock.calls[0][1] as Record<string, unknown>;
+  expect(payload.failedCount).toBe(1);
+});
+
+// eslint-disable-next-line max-len
+it("T-37-TRG-05: Storage 404(단일 · 전부 404 배열)는 warn 뒤 partial 이 아니다", async () => {
+  const notFoundCases: unknown[] = [
+    codedError(404),
+    [codedError(404), codedError(404)],
+  ];
+  for (const rejection of notFoundCases) {
+    clearRun();
+    mockDeleteFiles.mockRejectedValueOnce(rejection);
+    await expect(
+      cleanupDeletedAccountHandler(buildUser({}), new Date()),
+    ).resolves.toBeUndefined();
+    expect(callOrder).toEqual(FULL_ORDER);
+    expect(warnMock).toHaveBeenCalledTimes(1);
+    expect(warnMock).toHaveBeenCalledWith(expect.any(String), {
+      event: "cleanup_deleted_account_storage_not_found",
+      uid: "uid-T",
+    });
+    expect(errorMock).not.toHaveBeenCalled();
+    expect(infoMock).toHaveBeenCalledTimes(1);
+    expect(infoMock.mock.calls[0][0]).toBe("Deleted account cleaned");
+    const payload = infoMock.mock.calls[0][1] as Record<string, unknown>;
+    expect(payload.failedCount).toBe(0);
+  }
+});
+
+// eslint-disable-next-line max-len
+it("T-37-TRG-06: fcmTokens 가 실패해도 uid 축 counter 단계가 그 뒤에 한 번 돈다", async () => {
+  mockRecursiveDelete.mockRejectedValueOnce(codedError(14));
+  await expect(
+    cleanupDeletedAccountHandler(buildUser({}), new Date()),
+  ).resolves.toBeUndefined();
+  expect(callOrder).toEqual(FULL_ORDER);
+  expect(callOrder.filter((c) => c === "batch.commit")).toHaveLength(1);
+  expect(errorMock).toHaveBeenCalledTimes(1);
+  expect(errorMock).toHaveBeenCalledWith(expect.any(String), {
+    event: "cleanup_deleted_account_fcm_tokens_orphan",
+    uid: "uid-T",
+    code: "14",
+  });
+  expect(infoMock.mock.calls[0][0]).toBe("Deleted account cleaned (partial)");
+  const payload = infoMock.mock.calls[0][1] as Record<string, unknown>;
+  expect(payload.failedCount).toBe(1);
+});
+
+// eslint-disable-next-line max-len
+it("T-37-TRG-07: uid 축 counter 삭제가 실패하면 orphan error 를 남기고 (partial)", async () => {
+  mockBatchCommit.mockRejectedValueOnce(codedError(4));
+  await expect(
+    cleanupDeletedAccountHandler(buildUser({}), new Date()),
+  ).resolves.toBeUndefined();
+  expect(callOrder).toEqual(FULL_ORDER);
+  expect(errorMock).toHaveBeenCalledTimes(1);
+  expect(errorMock).toHaveBeenCalledWith(expect.any(String), {
+    event: "cleanup_deleted_account_rate_limits_orphan",
+    uid: "uid-T",
+    code: "4",
+  });
+  expect(infoMock.mock.calls[0][0]).toBe("Deleted account cleaned (partial)");
+  const payload = infoMock.mock.calls[0][1] as Record<string, unknown>;
+  expect(payload.failedCount).toBe(1);
+});
+
+// eslint-disable-next-line max-len
+it("T-37-TRG-08: 네 단계가 모두 실패해도 resolve 하고 error 4 · failedCount 4", async () => {
+  failAllSteps(codedError(13));
+  await expect(
+    cleanupDeletedAccountHandler(buildUser({}), new Date()),
+  ).resolves.toBeUndefined();
+  expect(callOrder).toEqual([
+    "where:identity_index:get",
+    "storage.deleteFiles",
+    "recursiveDelete",
+    "batch.commit",
+  ]);
+  expect(errorMock).toHaveBeenCalledTimes(4);
+  expect(infoMock).toHaveBeenCalledTimes(1);
+  expect(infoMock.mock.calls[0][0]).toBe("Deleted account cleaned (partial)");
+  const payload = infoMock.mock.calls[0][1] as Record<string, unknown>;
+  expect(payload.failedCount).toBe(4);
+  expect(payload.identityCount).toBe(0);
+});
+
+// eslint-disable-next-line max-len
+it("T-37-TRG-09: 판별 값 — 이메일 있음 · 수단 2 · idx 2 는 true · 2 · 2, 빈 문자열 · null 은 false", async () => {
+  mockWhereGet.mockResolvedValueOnce({
+    docs: [{id: "google:one"}, {id: "apple:two"}],
+  });
+  await cleanupDeletedAccountHandler(
+    buildUser({
+      email: "someone@example.com",
+      providerData: [
+        {providerId: "google.com"},
+        {providerId: "apple.com"},
+      ] as unknown as UserRecord["providerData"],
+    }),
+    new Date(),
+  );
+  expect(infoMock).toHaveBeenCalledTimes(1);
+  const withEmail = infoMock.mock.calls[0][1] as Record<string, unknown>;
+  expect(withEmail.hasEmail).toBe(true);
+  expect(withEmail.providerCount).toBe(2);
+  expect(withEmail.identityCount).toBe(2);
+
+  const emptyEmails: unknown[] = ["", null];
+  for (const email of emptyEmails) {
+    clearRun();
+    await cleanupDeletedAccountHandler(
+      buildUser({email: email as string}),
+      new Date(),
+    );
+    expect(infoMock).toHaveBeenCalledTimes(1);
+    const payload = infoMock.mock.calls[0][1] as Record<string, unknown>;
+    expect(payload.hasEmail).toBe(false);
+  }
+});
+
+// eslint-disable-next-line max-len
+it("T-37-TRG-10: logger 직렬화 글에 이메일 · provider uid · 문서 id · 경로가 없고 요약 키가 여덟", async () => {
+  const user = buildUser({
+    email: "pii-sentinel@example.com",
+    providerData: [
+      {
+        uid: "pii-provider-uid",
+        providerId: "google.com",
+        email: "pii-sentinel@example.com",
+      },
+    ] as unknown as UserRecord["providerData"],
+  });
+  mockWhereGet.mockResolvedValueOnce({docs: [{id: "naver:pii-doc-id"}]});
+  await cleanupDeletedAccountHandler(user, new Date());
+
+  const err = codedError(7, "pii-sentinel@example.com");
+  failAllSteps(err);
+  await cleanupDeletedAccountHandler(user, new Date());
+
+  // 오류 message 는 inspect 직렬화에 실린다 — 단언이 공허하지 않음을 보인다.
+  expect(inspect(err, {depth: null})).toContain("pii-sentinel");
+  expect(errorMock).toHaveBeenCalledTimes(4);
+  expect(infoMock).toHaveBeenCalledTimes(2);
+
+  const text = inspect(
+    [infoMock.mock.calls, warnMock.mock.calls, errorMock.mock.calls],
+    {depth: null},
+  );
+  for (const sentinel of [
+    "pii-sentinel",
+    "pii-provider-uid",
+    "pii-doc-id",
+    "users/uid-T/",
+  ]) {
+    expect(text).not.toContain(sentinel);
+  }
+  for (const call of infoMock.mock.calls) {
+    expect(Object.keys(call[1] as Record<string, unknown>).sort()).toEqual([
+      "createdDaysAgo",
+      "event",
+      "failedCount",
+      "hasEmail",
+      "identityCount",
+      "lastSignInDaysAgo",
+      "providerCount",
+      "uid",
+    ]);
+  }
+});
+
+// eslint-disable-next-line max-len
+it("T-37-TRG-11: 성공 · 네 단계 실패 · Storage 404 의 로그 이벤트가 트리거 여섯뿐이다", async () => {
+  await cleanupDeletedAccountHandler(buildUser({}), new Date());
+  failAllSteps(codedError(13));
+  await cleanupDeletedAccountHandler(buildUser({}), new Date());
+  mockDeleteFiles.mockRejectedValueOnce(codedError(404));
+  await cleanupDeletedAccountHandler(buildUser({}), new Date());
+
+  const events = collectLoggedEvents();
+  expect([...new Set(events)].sort()).toEqual([...TRIGGER_EVENTS].sort());
+  expect(events.filter((e) => e.startsWith("delete_user_"))).toEqual([]);
+});
+
+// eslint-disable-next-line max-len
+it("T-37-TRG-12: metadata 시각을 읽을 수 없으면 생성 · 마지막 로그인 나이가 null", async () => {
+  await cleanupDeletedAccountHandler(
+    buildUser({
+      metadata: {
+        creationTime: "not-a-date",
+        lastSignInTime: "",
+      } as unknown as UserRecord["metadata"],
+    }),
+    new Date("2026-12-09T00:00:00Z"),
+  );
+  expect(infoMock).toHaveBeenCalledTimes(1);
+  const payload = infoMock.mock.calls[0][1] as Record<string, unknown>;
+  expect(payload.createdDaysAgo).toBeNull();
+  expect(payload.lastSignInDaysAgo).toBeNull();
 });
