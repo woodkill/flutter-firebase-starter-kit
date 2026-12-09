@@ -19,6 +19,8 @@ import '../../../tool/setup/steps/storage_step.dart';
 import '../../../tool/setup/steps/user_files_step.dart';
 import '../../../tool/setup/terminal.dart';
 import '../../../tool/setup/wizard.dart';
+import '../../helpers/planning_docs.dart';
+import '../../helpers/source_text.dart';
 import 'fake_rest_client.dart';
 import 'fakes.dart';
 
@@ -2324,6 +2326,47 @@ void main() {
     expect(harness.output, contains(appEngineCommand));
     expect(findProjectPolicyCalls(harness.fake), isEmpty);
   });
+
+  test('T-37-FN-03: setup.md 조직 계정 절의 역할 명령이 위저드 명령과 같다', () {
+    const placeholder = '<your-project-id>';
+    final String section = sliceMarkdownSection(
+      readTrackedFile('docs/setup.md'),
+      '### 조직 계정 프로젝트에서 함수 배포가 막히면',
+      maxLevel: 3,
+    );
+    expect(section, isNotEmpty);
+
+    final List<String> lines = section
+        .split('\n')
+        .map((String line) => line.trim())
+        .toList();
+    final loopAt = <int>[
+      for (int i = 0; i < lines.length; i++)
+        if (lines[i].startsWith('for R in ')) i,
+    ];
+    expect(loopAt, hasLength(2));
+    expect(
+      lines[loopAt[0]],
+      'for R in ${FunctionsStep.computeAccountRoles.join(' ')}; do',
+    );
+    expect(
+      lines[loopAt[1]],
+      'for R in ${FunctionsStep.appEngineAccountRoles.join(' ')}; do',
+    );
+
+    // 펜스 세 줄(for … do · gcloud … · done)을 한 줄 명령으로 잇는다.
+    final int at = loopAt[1];
+    expect(at + 2, lessThan(lines.length));
+    final joined = '${lines[at]} ${lines[at + 1]}; ${lines[at + 2]}';
+    expect(
+      joined,
+      FunctionsStep.buildAppEngineAccountGrantCommand(placeholder),
+    );
+    expect(
+      countText(section, '$placeholder@appspot.gserviceaccount.com'),
+      greaterThanOrEqualTo(2),
+    );
+  }, skip: skipUnlessMaintainerTree());
 
   test('T-19-FN-22: 정리 정책 재시도 뒤 둘째 배포가 빌드 계정 역할 없음이면 그 '
       '안내로 멈춘다', () async {

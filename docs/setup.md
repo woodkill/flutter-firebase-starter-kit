@@ -35,7 +35,7 @@
   - Xcode 선택 · 라이선스 · 첫 실행 준비 · iOS 시뮬레이터 런타임은 위저드가 진행한다 — sudo 비밀번호는 그 명령이 직접 묻는다.
 - **Google 계정** — Firebase · Google Cloud 에 로그인할 계정이다.
   - 처음 쓰는 계정이면 위저드 안내대로 약관에 동의한다([위저드 실행](#위저드-실행) 의 「사용자가 하는 일」).
-- **조직(Google Workspace) 계정으로 만든 프로젝트** — 조직 정책 때문에 함수 빌드 계정의 역할과 공개 호출 예외가 더 필요할 수 있다.
+- **조직(Google Workspace) 계정으로 만든 프로젝트** — 조직 정책 때문에 함수 빌드 · 실행 계정의 역할과 공개 호출 예외가 더 필요할 수 있다.
   - 「Cloud Functions 배포」 단계가 막히면 원인과 명령을 보이고, 절차는 [조직 계정 프로젝트에서 함수 배포가 막히면](#조직-계정-프로젝트에서-함수-배포가-막히면) 에 있다.
 - **결제 수단과 Blaze 요금제** — 위저드의 「결제 계정 (Blaze 요금제)」 단계가 열린 결제 계정을 골라 Firebase 프로젝트에 연결한다.
   - 연결하면 프로젝트가 Blaze(종량제) 요금제로 바뀌고, 무료 사용량을 넘는 사용분이 그 결제 계정으로 청구된다 — 쓴 만큼 낸다.
@@ -1225,6 +1225,18 @@ Apple 을 끄고 다른 소셜 로그인만 켜면 App Store Review Guidelines 4
   ```
 
   - 역할이 반영되기까지 몇 분 걸릴 수 있다 — 그 뒤 `./setup.sh` 를 다시 실행하면 빌드가 실패한 함수를 다시 배포한다.
+- **조직 정책이 걸린 프로젝트는 계정 삭제 정리 함수의 실행 계정에 역할 2개를 붙인다.**
+  - 계정 삭제 정리 함수(`cleanupDeletedAccount`)는 1세대 함수라 App Engine 기본 서비스 계정(`<your-project-id>@appspot.gserviceaccount.com`)으로 실행하고, 조직 정책 `iam.automaticIamGrantsForDefaultServiceAccounts` 가 걸린 프로젝트는 이 계정에 역할이 하나도 없다.
+  - 역할이 없어도 배포는 성공하고 위저드도 알아차리지 못한다 — 계정을 지울 때 정리가 실패해 함수 로그에 `cleanup_deleted_account_` 로 시작하고 `_orphan` 으로 끝나는 이벤트만 남는다.
+  - 위저드는 빌드 계정 안내를 보일 때 이 명령도 함께 보인다 — 그 안내 없이 위저드를 끝낸 조직 계정 프로젝트도 프로젝트 IAM 을 바꿀 수 있는 계정으로 아래 명령을 한 번 실행한다.
+
+  ```bash
+  for R in roles/datastore.user roles/storage.objectUser; do
+    gcloud projects add-iam-policy-binding <your-project-id> --member="serviceAccount:<your-project-id>@appspot.gserviceaccount.com" --role="$R" --condition=None --quiet --format=none
+  done
+  ```
+
+  - 개인 Google 계정으로 만든 프로젝트는 이 계정이 편집자(Editor) 역할을 자동으로 받으므로 할 일이 없다.
 - **위저드가 `조직 정책이 함수를 공개 호출(allUsers)할 수 없게 막고 있습니다` 를 보인다(배포 출력에 `Unable to set the invoker for the IAM policy` 가 있거나, 공개 호출을 붙이는 명령이 `FAILED_PRECONDITION` · `permitted customer` 로 실패한다).**
   - 조직 정책 `iam.allowedPolicyMemberDomains` 가 조직 밖 계정(`allUsers` 포함)에 역할을 주지 못하게 막는 것이다.
   - 조직 정책 관리자(`roles/orgpolicy.policyAdmin`)가 아니면 조직 관리자에게 이 프로젝트의 예외를 요청하거나, 조직에 속하지 않은 개인 Google 계정으로 만든 프로젝트를 쓴다.
