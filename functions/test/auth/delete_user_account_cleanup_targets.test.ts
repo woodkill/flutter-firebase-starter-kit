@@ -2,7 +2,8 @@
  * 탈퇴 callable 의 정리 대상 uid · Storage 완료 로그 시험(Phase 37 D-10).
  *
  * 기존 `delete_user_account.test.ts` 는 건드리지 않는 대신 이 파일이
- * Firestore mock 의 `where` 인자 · 삭제 ref label 을 정확히 단언한다.
+ * 삭제 ref label · Storage prefix · 완료 로그를 정확히 단언한다
+ * (`where` 조회 인자는 helper 시험 `T-37-STEP-12` 가 단언한다).
  *
  *  - T-37-DEL-CT-01: identity_index 문서와 users/{callerUid} 를 지운다
  *    (callerUid 가 아닌 uid 로 새지 않는다)
