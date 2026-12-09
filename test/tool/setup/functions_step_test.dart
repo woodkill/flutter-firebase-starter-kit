@@ -1970,6 +1970,50 @@ void main() {
     expect(harness.fake.countMode(RunMode.stream), 0);
   });
 
+  test('T-37-FN-01: 킷 트리거 cleanupDeletedAccount(1세대 이벤트)는 배포 상태만 '
+      '확인하고 IAM 을 읽지도 붙이지도 않는다', () async {
+    const trigger = 'cleanupDeletedAccount';
+    writeModulesMarker();
+    writeManifestWithExtraCommon(trigger);
+    final List<String> appFunctions = listAppFunctions(trigger);
+    final harness = _Harness(root, const <String?>[]);
+    harness.fake
+      ..on(secretsListKey, buildSecretsList(declaredSecrets))
+      ..on(
+        functionsListKey,
+        buildFunctionsListOf(<Map<String, Object?>>[
+          ...appFunctions.map(buildListedFunction),
+          buildListedFunction(
+            trigger,
+            platform: 'gcfv1',
+            triggerKey: 'eventTrigger',
+            trigger: authDeleteTrigger,
+            hasRunService: false,
+            state: 'ACTIVE',
+          ),
+        ]),
+      );
+    registerPublicPolicies(harness.fake, appFunctions);
+
+    final int code = await harness.run();
+
+    expect(code, wizardExitDone, reason: harness.output);
+    expect(harness.output, contains('  ✓ ${FunctionsStep.stepTitle} — '));
+    expect(
+      harness.output,
+      contains('앱이 부르는 함수 ${appFunctions.length}개 · 백그라운드 함수 1개는 배포만 확인'),
+    );
+    expect(
+      harness.fake.calls.where(
+        (FakeCall call) =>
+            call.key.toLowerCase().contains('cleanupdeletedaccount'),
+      ),
+      isEmpty,
+    );
+    expect(countBindings(harness.fake), 0);
+    expect(harness.fake.countMode(RunMode.stream), 0);
+  });
+
   test('T-19-FN-15: 2세대 이벤트 트리거는 Cloud Run 서비스가 있어도 IAM 읽기 0 · '
       '바인딩 0', () async {
     writeModulesMarker();
@@ -2225,6 +2269,60 @@ void main() {
     expect(harness.fake.countCalls(RunMode.stream, deployKey), 1);
     expect(findProjectPolicyCalls(harness.fake), isEmpty);
     expect(output, isNot(contains(FunctionsStep.orgPolicyGuidance)));
+  });
+
+  test('T-37-FN-02: 빌드 계정 역할 없음 안내에 App Engine 기본 계정 역할 명령이 '
+      'compute 명령 다음에 있고 위저드는 실행하지 않는다', () async {
+    // (a) 역할 두 개 · 명령 원문.
+    expect(FunctionsStep.appEngineAccountRoles, <String>[
+      'roles/datastore.user',
+      'roles/storage.objectUser',
+    ]);
+    final String appEngineCommand =
+        FunctionsStep.buildAppEngineAccountGrantCommand(projectId);
+    expect(
+      appEngineCommand,
+      'for R in roles/datastore.user roles/storage.objectUser; do '
+      'gcloud projects add-iam-policy-binding demo-p '
+      '--member="serviceAccount:demo-p@appspot.gserviceaccount.com" '
+      r'--role="$R" --condition=None --quiet --format=none; done',
+    );
+
+    // (b) 요약 순서 — 안내 · compute 명령 · App Engine 명령 · 문서 주소.
+    final String summary = FunctionsStep.buildComputeAccountFailureSummary(
+      projectId,
+    );
+    final int computeAt = summary.indexOf(
+      FunctionsStep.buildComputeAccountGrantCommand(projectId),
+    );
+    final int appEngineAt = summary.indexOf(appEngineCommand);
+    final int docAt = summary.indexOf(FunctionsStep.buildServiceAccountDocUrl);
+    expect(summary.indexOf(FunctionsStep.computeAccountGuidance), 0);
+    expect(computeAt, greaterThan(0));
+    expect(appEngineAt, greaterThan(computeAt));
+    expect(docAt, greaterThan(appEngineAt));
+
+    // (c) 규칙에 맞지 않는 프로젝트 ID 는 명령에 넣지 않는다.
+    const unsafeId = 'bad id; rm -rf ~';
+    final String unsafeCommand =
+        FunctionsStep.buildAppEngineAccountGrantCommand(unsafeId);
+    expect(countText(unsafeCommand, '<your-project-id>'), 2);
+    expect(unsafeCommand, isNot(contains('rm -rf')));
+
+    // (d) 빌드 계정 fixture 흐름 — 화면에 App Engine 명령 · 위저드는 실행 0.
+    writeModulesMarker();
+    final harness = _Harness(root, const <String?>['y', '2']);
+    harness.fake
+      ..on(secretsListKey, buildSecretsList(declaredSecrets))
+      ..on(functionsListKey, buildFunctionsList(const <String>[]))
+      ..on(deployKey, buildFixtureDeployResult(buildAccountFixturePath));
+
+    final int code = await harness.run();
+
+    expect(code, wizardExitStopped);
+    expect(harness.output, contains(summary));
+    expect(harness.output, contains(appEngineCommand));
+    expect(findProjectPolicyCalls(harness.fake), isEmpty);
   });
 
   test('T-19-FN-22: 정리 정책 재시도 뒤 둘째 배포가 빌드 계정 역할 없음이면 그 '

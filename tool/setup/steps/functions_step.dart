@@ -196,6 +196,10 @@ final class FunctionsStep implements Step {
 
   /// 함수 빌드 계정(기본 Compute 서비스 계정)에 붙이는 역할 — 빌드 · 이미지 저장 ·
   /// 로그 · 함수 실행(Firestore · Auth · FCM · 이벤트 수신)에 쓴다.
+  ///
+  /// `roles/cloudbuild.builds.builder` 는 회원탈퇴 함수의 Storage 목록 · 삭제
+  /// 권한(`storage.objects.list` · `storage.objects.delete`)도 담으므로, 목록에서
+  /// 빼면 탈퇴가 Storage 단계에서 멈춘다.
   static const List<String> computeAccountRoles = <String>[
     'roles/cloudbuild.builds.builder',
     'roles/artifactregistry.writer',
@@ -206,6 +210,17 @@ final class FunctionsStep implements Step {
     'roles/eventarc.eventReceiver',
   ];
 
+  /// 1세대 함수(계정 삭제 정리 트리거)의 기본 실행 계정인 App Engine 기본 서비스
+  /// 계정(`<프로젝트 ID>@appspot.gserviceaccount.com`)에 붙이는 역할 — Firestore
+  /// 읽기 · 쓰기와 Storage 목록 · 삭제에 쓴다.
+  ///
+  /// 조직 정책 `iam.automaticIamGrantsForDefaultServiceAccounts` 가 걸린
+  /// 프로젝트에서는 이 계정에 역할이 하나도 없다.
+  static const List<String> appEngineAccountRoles = <String>[
+    'roles/datastore.user',
+    'roles/storage.objectUser',
+  ];
+
   /// 함수 빌드 계정에 역할이 없어 빌드가 실패했을 때의 안내.
   static const String computeAccountGuidance =
       '함수 빌드 계정에 역할이 없어 빌드가 실패했습니다. 2세대 함수는 기본 Compute '
@@ -214,7 +229,11 @@ final class FunctionsStep implements Step {
       'iam.automaticIamGrantsForDefaultServiceAccounts 가 걸린 프로젝트는 이 '
       '계정에 역할이 자동으로 붙지 않습니다. 프로젝트 IAM 을 바꿀 수 있는 계정(예: '
       '프로젝트 소유자)으로 아래 명령을 실행해 이 계정에 역할을 붙이고, 몇 분 뒤 '
-      '같은 명령을 다시 실행하면 빌드가 실패한 함수를 다시 배포합니다.';
+      '같은 명령을 다시 실행하면 빌드가 실패한 함수를 다시 배포합니다. 1세대 '
+      '함수(계정 삭제 정리)는 App Engine 기본 서비스 계정(<프로젝트 '
+      'ID>@appspot.gserviceaccount.com)으로 실행하므로 둘째 명령으로 그 계정에도 '
+      '역할을 붙입니다 — 이 계정은 역할이 없어도 배포가 성공해 위저드가 알아차리지 '
+      '못합니다.';
 
   /// 정리 정책을 만들고 한 번 더 배포하기 전에 보이는 줄.
   static const String cleanupPolicyNotice =
@@ -237,10 +256,25 @@ final class FunctionsStep implements Step {
         r'--role="$R" --condition=None --quiet --format=none; done';
   }
 
-  /// 함수 빌드 계정 역할 없음 실패 요약 — 안내 · 역할을 붙이는 명령 · 문서 주소.
+  /// App Engine 기본 서비스 계정에 [appEngineAccountRoles] 를 붙이는 명령(사용자가
+  /// 칠 한 줄)을 만든다.
+  ///
+  /// 위저드는 이 명령을 실행하지 않는다. [projectId] 가 프로젝트 ID 규칙에 맞지
+  /// 않으면 `<your-project-id>` 를 쓴다.
+  static String buildAppEngineAccountGrantCommand(String projectId) {
+    final String id = _resolveDisplayProjectId(projectId);
+    return 'for R in ${appEngineAccountRoles.join(' ')}; do '
+        'gcloud projects add-iam-policy-binding $id '
+        '--member="serviceAccount:$id@appspot.gserviceaccount.com" '
+        r'--role="$R" --condition=None --quiet --format=none; done';
+  }
+
+  /// 함수 빌드 계정 역할 없음 실패 요약 — 안내 · 역할을 붙이는 명령 둘(함수 빌드
+  /// 계정 · App Engine 기본 서비스 계정) · 문서 주소.
   static String buildComputeAccountFailureSummary(String projectId) => <String>[
     computeAccountGuidance,
     buildComputeAccountGrantCommand(projectId),
+    buildAppEngineAccountGrantCommand(projectId),
     buildServiceAccountDocUrl,
   ].join('\n    ');
 
