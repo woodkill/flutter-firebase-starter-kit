@@ -17,13 +17,17 @@
 //   → Auth (WR-09) → Firestore → `users/{uid}/fcmTokens` 재귀 삭제 (D-02).
 import {getAuth} from "firebase-admin/auth";
 import {getFirestore} from "firebase-admin/firestore";
-import {getStorage} from "firebase-admin/storage";
 import {onCall, HttpsError} from "firebase-functions/https";
 import * as logger from "firebase-functions/logger";
 
 import {reauthenticationRequired} from "../shared/custom_token_errors";
 import {deleteUidRateLimitDocs} from "../shared/rate_limit";
 import {assertFreshAuth} from "../shared/reauth";
+import {
+  deleteFcmTokens,
+  deleteIdentityIndexAndUserDoc,
+  deleteUserStoragePrefix,
+} from "./account_cleanup_steps";
 import {fingerprintError} from "./identity_index";
 
 type DeleteUserAccountRequest = {
@@ -36,14 +40,6 @@ type DeleteUserAccountResponse = {
 };
 
 /**
- * Firestore transaction 1건이 수행할 수 있는 write 상한 (WR-09).
- *
- * Firestore 제약은 500 이며, 본 함수는 identity_index 문서들 + `users/{uid}`
- * 1건을 함께 지우므로 청크 크기는 여기서 1을 뺀 값을 쓴다.
- */
-const MAX_DELETES_PER_TRANSACTION = 500;
-
-/**
  * Storage 정리 실패로 탈퇴를 중단할 때 `HttpsError.details.reason` 값
  * (Phase 17 D-40).
  *
@@ -52,42 +48,6 @@ const MAX_DELETES_PER_TRANSACTION = 500;
  * — Phase 17 plan 11).
  */
 export const STORAGE_CLEANUP_FAILED_REASON = "storage_cleanup_failed";
-
-/**
- * Cloud Storage 오류가 HTTP 404(대상 없음)인지 판정한다 (Phase 17 리뷰 WR-01).
- *
- * `@google-cloud/storage` 7.x 의 `ApiError` 는 `code` 에 HTTP 상태를
- * **숫자** 로 싣는다 (`nodejs-common/util.js` — `statusCode` 또는 응답 본문
- * `error.code`). 문자열 code(`firebase-admin` 류)와 섞이지 않도록 숫자
- * 404 만 인정한다.
- *
- * @param {unknown} err reject 값 하나.
- * @return {boolean} 404 이면 true.
- */
-function isStorageNotFound(err: unknown): boolean {
-  if (!(err instanceof Error)) return false;
-  return (err as Error & {code?: unknown}).code === 404;
-}
-
-/**
- * 문서 ID 배열을 [size] 이하 청크로 나눈다 (WR-09 상한 가드).
- *
- * 입력이 비어 있어도 **빈 청크 1개** 를 돌려준다 — 호출부가 identity_index
- * 문서가 하나도 없을 때에도 `users/{uid}` 삭제를 반드시 수행해야 하기
- * 때문이다.
- *
- * @param {Array<string>} docIds 삭제 대상 문서 ID 목록.
- * @param {number} size 청크 최대 크기 (1 이상).
- * @return {Array<Array<string>>} 최소 1개 이상의 청크.
- */
-function chunkDocIds(docIds: string[], size: number): string[][] {
-  if (docIds.length === 0) return [[]];
-  const chunks: string[][] = [];
-  for (let i = 0; i < docIds.length; i += size) {
-    chunks.push(docIds.slice(i, i + size));
-  }
-  return chunks;
-}
 
 /**
  * 사용자 회원탈퇴 (hard delete) callable (Phase 16 D-06/D-07/D-08).
@@ -146,8 +106,14 @@ function chunkDocIds(docIds: string[], size: number): string[][] {
  * - `rate_limits` 의 uid 축 counter 4종(`lookupSignInMethods:` ·
  *   `sendTestPush:` · `sendVerificationMail:` · `sendPasswordResetMail:` +
  *   uid — Step 5 · `deleteUidRateLimitDocs` · 실패 =
- *   `delete_user_rate_limits_orphan` 로그). 운영자가 uid 로 계정을 지우는
- *   도구는 이 목록을 따르고 `deleteUidRateLimitDocs` 도 부른다.
+ *   `delete_user_rate_limits_orphan` 로그).
+ *
+ * 이 단계들은 `account_cleanup_steps.ts` 의 helper 셋과
+ * `deleteUidRateLimitDocs` 로 나뉘어 있고, Auth 삭제 트리거
+ * `cleanupDeletedAccount`(`cleanup_deleted_account.ts`)가 같은 넷을 부른다.
+ * 콘솔 · Admin 단건 `deleteUser` 로 지운 계정은 트리거가 정리한다. 일괄
+ * `deleteUsers` 는 삭제 이벤트를 내지 않아 트리거가 돌지 않으므로, 일괄로
+ * 지우는 운영자 도구는 단건으로 지우거나 그 넷을 차례로 부른다.
  *
  * 아래는 **삭제되지 않는다.**
  * - 위에 명시하지 않은 `users/{uid}` 의 **서브컬렉션** — Firestore 특성상
@@ -161,7 +127,8 @@ function chunkDocIds(docIds: string[], size: number): string[][] {
  *   프로젝트만)이 지운다.
  *
  * 스타터킷 사용자가 데이터 모델을 확장할 때 이 항목들을 함께 갱신하지 않으면
- * 탈퇴 후에도 개인정보가 남는다.
+ * 탈퇴 후에도 개인정보가 남는다. 단계를 더할 때는 helper 로 더해 callable 과
+ * 트리거가 모두 부르게 한다(어느 길로 지워도 결과가 같게).
  *
  * @param {{data: DeleteUserAccountRequest, auth?: {uid: string}}} request
  *     onCall request — data 의무, auth optional (Step 0 에서 검증).
@@ -220,50 +187,40 @@ export const deleteUserAccount = onCall<DeleteUserAccountRequest>(
     // - `bucket.exists()` 사전 조회는 쓰지 않는다 — 함수 SA 에
     //   `storage.buckets.get` 권한과 호출 1회를 더 요구한다.
     // - PII: 로그에 파일 경로 · prefix 를 싣지 않는다 (uid · 오류 code 만).
-    try {
-      await getStorage().bucket().deleteFiles({
-        prefix: `users/${callerUid}/`,
-        force: true,
-      });
+    const storage = await deleteUserStoragePrefix(callerUid);
+    if (storage.status === "done") {
       logger.info(
         "Storage user prefix deleted",
         {event: "delete_user_storage_done", uid: callerUid},
       );
-    } catch (err: unknown) {
-      const failed = Array.isArray(err) ? err : [err];
-      if (!Array.isArray(err) && isStorageNotFound(err)) {
-        logger.warn(
-          "Storage bucket not found — nothing to delete, continuing",
-          {event: "delete_user_storage_bucket_missing", uid: callerUid},
-        );
-      } else if (failed.length > 0 && failed.every(isStorageNotFound)) {
-        logger.warn(
-          "Storage files already gone — continuing",
-          {
-            event: "delete_user_storage_already_gone",
-            uid: callerUid,
-            failedCount: failed.length,
-          },
-        );
-      } else {
-        // 대표 오류는 404 가 아닌 첫 항목 — 섞인 배열에서 중단 사유(예: 503)를
-        // 로그 code 로 남긴다 (리뷰 IN-02).
-        const representative =
-          failed.find((e) => !isStorageNotFound(e)) ?? failed[0];
-        logger.error(
-          "Storage cleanup failed — withdrawal aborted",
-          {
-            event: "delete_user_storage_failed",
-            uid: callerUid,
-            code: fingerprintError(representative),
-            failedCount: failed.length,
-          },
-        );
-        // 이 시점에 Auth · Firestore 는 아직 온전하다 — 사용자는 재시도 가능.
-        throw new HttpsError("unavailable", "errorServiceUnavailable", {
-          reason: STORAGE_CLEANUP_FAILED_REASON,
-        });
-      }
+    } else if (storage.status === "bucket_missing") {
+      logger.warn(
+        "Storage bucket not found — nothing to delete, continuing",
+        {event: "delete_user_storage_bucket_missing", uid: callerUid},
+      );
+    } else if (storage.status === "already_gone") {
+      logger.warn(
+        "Storage files already gone — continuing",
+        {
+          event: "delete_user_storage_already_gone",
+          uid: callerUid,
+          failedCount: storage.failedCount,
+        },
+      );
+    } else {
+      logger.error(
+        "Storage cleanup failed — withdrawal aborted",
+        {
+          event: "delete_user_storage_failed",
+          uid: callerUid,
+          code: storage.code,
+          failedCount: storage.failedCount,
+        },
+      );
+      // 이 시점에 Auth · Firestore 는 아직 온전하다 — 사용자는 재시도 가능.
+      throw new HttpsError("unavailable", "errorServiceUnavailable", {
+        reason: STORAGE_CLEANUP_FAILED_REASON,
+      });
     }
 
     // Step 2: D-08 — admin.auth().deleteUser (idempotent retry-safe).
@@ -318,33 +275,9 @@ export const deleteUserAccount = onCall<DeleteUserAccountRequest>(
     //   identity_index where query 는 transaction 외부 실행 (collection query
     //   는 transaction 안 금지). transaction body 안은 tx.delete (write) 만.
     const db = getFirestore();
-    const userRef = db.collection("users").doc(callerUid);
     let identityCount = 0;
     try {
-      // (transaction 외부 read — collection query 는 transaction 금지)
-      const idxSnaps = await db
-        .collection("identity_index")
-        .where("firebaseUid", "==", callerUid)
-        .get();
-      const idxDocIds = idxSnaps.docs.map((d) => d.id);
-      identityCount = idxDocIds.length;
-
-      // WR-09: Firestore transaction 은 write 500건 상한이 있다. provider 수가
-      // 유한해 현실적으로 도달하기 어렵지만 상한 가드 자체가 없었으므로,
-      // users 문서 1건을 더한 뒤에도 상한을 넘지 않도록 청크 단위로 나눈다.
-      const chunks = chunkDocIds(idxDocIds, MAX_DELETES_PER_TRANSACTION - 1);
-      for (let i = 0; i < chunks.length; i += 1) {
-        const chunk = chunks[i];
-        const isLastChunk = i === chunks.length - 1;
-        // (transaction 안은 write only — Pitfall 2 invariant 의무)
-        await db.runTransaction(async (tx) => {
-          for (const idxDocId of chunk) {
-            tx.delete(db.collection("identity_index").doc(idxDocId));
-          }
-          // users 문서는 마지막 청크에서 한 번만 지운다.
-          if (isLastChunk) tx.delete(userRef);
-        });
-      }
+      identityCount = await deleteIdentityIndexAndUserDoc(db, callerUid);
       logger.info(
         "Firestore cleaned",
         {
@@ -379,7 +312,7 @@ export const deleteUserAccount = onCall<DeleteUserAccountRequest>(
     // 실패 정책은 Step 3 과 같다: 계정은 이미 삭제됐으므로 orphan 로그 +
     // `ok: true`. 남은 토큰 문서는 TTL(D-33)이 30일 안에 지운다.
     try {
-      await db.recursiveDelete(userRef.collection("fcmTokens"));
+      await deleteFcmTokens(db, callerUid);
     } catch (err: unknown) {
       logger.error(
         "Auth user deleted but FCM token cleanup failed — TTL will expire",
