@@ -2558,4 +2558,12 @@ void main() {
       expect(text, isNot(contains('rm -rf')));
     }
   });
+
+  // T-37-FN-04: 안내문이 App Engine 기본 서비스 계정(1세대 함수 실행 계정)을 짚는다.
+  test('T-37-FN-04: 계정 안내가 1세대 함수의 App Engine 기본 서비스 계정을 알려 준다', () {
+    const String guidance = FunctionsStep.computeAccountGuidance;
+    expect(guidance, contains('@appspot.gserviceaccount.com'));
+    expect(guidance, contains('1세대'));
+    expect(guidance, contains('App Engine 기본 서비스 계정'));
+  });
 }

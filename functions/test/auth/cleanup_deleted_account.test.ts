@@ -557,3 +557,94 @@ it("T-37-TRG-12: metadata 시각을 읽을 수 없으면 생성 · 마지막 로
   expect(payload.createdDaysAgo).toBeNull();
   expect(payload.lastSignInDaysAgo).toBeNull();
 });
+
+/**
+ * 호출된 tx.delete 의 ref label 목록.
+ *
+ * @return {Array<string>} label 목록.
+ */
+function txDeleteLabels(): string[] {
+  return mockTxDelete.mock.calls.map((c) => (c[0] as {label: string}).label);
+}
+
+// eslint-disable-next-line max-len
+it("T-37-TRG-13: 트리거는 이벤트 uid 를 identity · Storage · fcmTokens 단계에 그대로 넘긴다", async () => {
+  await cleanupDeletedAccountHandler(buildUser({}), new Date());
+  // identity 단계: 조회된 문서와 users/{이벤트 uid}.
+  expect(txDeleteLabels()).toEqual(["identity_index/naver:abc", "users/uid-T"]);
+  // Storage 단계: prefix 에 이벤트 uid.
+  expect(mockDeleteFiles).toHaveBeenCalledTimes(1);
+  expect(mockDeleteFiles).toHaveBeenCalledWith({
+    prefix: "users/uid-T/",
+    force: true,
+  });
+  // fcmTokens 단계: users/{이벤트 uid}/fcmTokens.
+  expect(mockRecursiveDelete).toHaveBeenCalledTimes(1);
+  expect(
+    (mockRecursiveDelete.mock.calls[0][0] as {label: string}).label,
+  ).toBe("users/uid-T/fcmTokens");
+});
+
+// eslint-disable-next-line max-len
+it("T-37-TRG-14: 요약 로그 나이는 내림이다 — 38.75 일 → 38 · 30.25 일 → 30 (올림 · 반올림과 구별)", async () => {
+  const now = new Date("2026-12-09T00:00:00Z");
+  const dayMs = 24 * 60 * 60 * 1000;
+  await cleanupDeletedAccountHandler(
+    buildUser({
+      metadata: {
+        creationTime: new Date(now.getTime() - 38.75 * dayMs).toISOString(),
+        lastSignInTime: new Date(now.getTime() - 30.25 * dayMs).toISOString(),
+      } as unknown as UserRecord["metadata"],
+    }),
+    now,
+  );
+  const payload = infoMock.mock.calls[0][1] as Record<string, unknown>;
+  // ceil 은 39 · 31, round 는 39 · 30 이라 두 값이 함께 내림만 통과시킨다.
+  expect(payload.createdDaysAgo).toBe(38);
+  expect(payload.lastSignInDaysAgo).toBe(30);
+});
+
+// eslint-disable-next-line max-len
+it("T-37-TRG-15: wrap 한 트리거는 실제 현재 시각 기준으로 나이를 센다 — 3.5 일 → 3 · 1.25 일 → 1", async () => {
+  const nowMs = Date.now();
+  const dayMs = 24 * 60 * 60 * 1000;
+  const wrapped = testEnv.wrap(cleanupDeletedAccount);
+  await wrapped(buildUser({
+    metadata: {
+      creationTime: new Date(nowMs - 3.5 * dayMs).toISOString(),
+      lastSignInTime: new Date(nowMs - 1.25 * dayMs).toISOString(),
+    } as unknown as UserRecord["metadata"],
+  }));
+  const payload = infoMock.mock.calls[0][1] as Record<string, unknown>;
+  // 기준 시각이 1970 이면 음수가 된다 — 정수 경계에서 0.25 일 이상 떨어져 있다.
+  expect(payload.createdDaysAgo).toBe(3);
+  expect(payload.lastSignInDaysAgo).toBe(1);
+});
+
+// eslint-disable-next-line max-len
+it("T-37-TRG-16: Storage 가 [404, 503] 배열로 실패하면 orphan error 의 failedCount 는 2 · code 는 503", async () => {
+  mockDeleteFiles.mockRejectedValueOnce([codedError(404), codedError(503)]);
+  await cleanupDeletedAccountHandler(buildUser({}), new Date());
+  const storageErrors = errorMock.mock.calls.filter(
+    (c) =>
+      (c[1] as Record<string, unknown>).event ===
+      "cleanup_deleted_account_storage_orphan",
+  );
+  expect(storageErrors).toHaveLength(1);
+  const payload = storageErrors[0][1] as Record<string, unknown>;
+  expect(payload.failedCount).toBe(2);
+  expect(payload.code).toBe("503");
+  expect(payload.uid).toBe("uid-T");
+  // 실패 분기는 not_found warn 을 함께 남기지 않는다.
+  expect(warnMock).not.toHaveBeenCalled();
+});
+
+// eslint-disable-next-line max-len
+it("T-37-TRG-17: Storage 성공 경로에서는 warn 이 한 번도 불리지 않고 storage_not_found 이벤트도 없다", async () => {
+  await cleanupDeletedAccountHandler(buildUser({}), new Date());
+  expect(warnMock).not.toHaveBeenCalled();
+  expect(collectLoggedEvents()).not.toContain(
+    "cleanup_deleted_account_storage_not_found",
+  );
+  expect(errorMock).not.toHaveBeenCalled();
+});

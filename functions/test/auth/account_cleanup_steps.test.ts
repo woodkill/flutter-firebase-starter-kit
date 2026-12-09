@@ -285,3 +285,54 @@ it("T-37-STEP-11: helper 셋은 성공 · 실패 어느 쪽에서도 logger 를 
     expect(logger[level] as unknown as jest.Mock).not.toHaveBeenCalled();
   }
 });
+
+/** G1 가짜 db 의 조회 · 삭제 기록. */
+type QueryRecordingDb = {
+  /** helper 에 넘길 db. */
+  db: Firestore;
+  /** `where(field, op, value)` 호출을 `[컬렉션, field, op, value]` 로 기록. */
+  queries: unknown[][];
+  /** `tx.delete` 로 받은 ref label 전부. */
+  deleted: string[];
+};
+
+/**
+ * `where` 인자를 버리지 않고 기록하는 가짜 Firestore 를 만든다.
+ *
+ * @param {Array<string>} idxDocIds 조회가 돌려줄 identity_index 문서 id.
+ * @return {QueryRecordingDb} db 와 호출 기록.
+ */
+function buildQueryRecordingDb(idxDocIds: string[]): QueryRecordingDb {
+  const queries: unknown[][] = [];
+  const deleted: string[] = [];
+  const db = {
+    collection: (name: string) => ({
+      doc: (id: string) => ({label: `${name}/${id}`}),
+      where: (field: unknown, op: unknown, value: unknown) => {
+        queries.push([name, field, op, value]);
+        return {
+          get: async () => ({docs: idxDocIds.map((id) => ({id}))}),
+        };
+      },
+    }),
+    runTransaction: async (
+      fn: (tx: {delete: (ref: FakeRef) => void}) => Promise<unknown>,
+    ) => fn({delete: (ref) => deleted.push(ref.label)}),
+  };
+  return {db: db as unknown as Firestore, queries, deleted};
+}
+
+// eslint-disable-next-line max-len
+it("T-37-STEP-12: identity_index 조회는 firebaseUid == uid 한 가지뿐이고 지우는 대상은 그 문서들과 users/{uid} 뿐이다", async () => {
+  const ids = ["naver:a", "kakao:b"];
+  const fake = buildQueryRecordingDb(ids);
+  await deleteIdentityIndexAndUserDoc(fake.db, UID);
+  // 조회 인자 전부(컬렉션 · 필드 · 연산자 · 값)가 정확히 같아야 한다.
+  expect(fake.queries).toEqual([["identity_index", "firebaseUid", "==", UID]]);
+  // 삭제 label 은 컬렉션 이름까지 정확해야 한다(users 로 새면 안 된다).
+  expect(fake.deleted).toEqual([
+    "identity_index/naver:a",
+    "identity_index/kakao:b",
+    USER_LABEL,
+  ]);
+});
