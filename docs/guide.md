@@ -5474,7 +5474,7 @@ iOS 변형 golden)은 [테스트 안내](../test/README.md) 에 있다.
   - Kakao · Naver · LINE 으로 가입했거나 그 수단을 연결한 계정은 그 수단으로 로그인하면 지운 계정의 uid 로 Auth 계정만 새로 생기고 남아 있던 데이터가 다시 붙으며, 다른 계정에 그 수단을 연결하면 거부된다.
   - 정리하려면 그 로그인 수단으로 로그인한 뒤 앱의 「회원탈퇴」 를 한다 — 다음 로그인부터는 새 계정으로 가입한다.
   - Google · Apple · Facebook · 이메일만 쓴 계정은 다시 로그인해도 지운 uid 로 돌아가지 않는다 — Google · Apple · Facebook 로그인은 새 uid 의 새 계정이 되고, 이메일 로그인은 실패하고, 다시 가입하면 새 uid 가 된다.
-  - 이때 옛 uid 의 데이터는 남으므로 그 uid 로 손으로 지운다 — 정리 단계 함수 셋과 `deleteUidRateLimitDocs` 를 그 uid 로 부른다.
+  - 이때 옛 uid 의 데이터는 남는다 — 그 uid 를 알면 정리 단계 함수 셋과 `deleteUidRateLimitDocs` 를 그 uid 로 부른다.
 
 - 바꾸려면: 진행 화면 `lib/features/settings/presentation/withdrawal_disconnect_screen.dart` · 확인 단어 ARB `withdrawalConfirmFieldHint` · 경고 문구 ARB `withdrawalDialogBodyLine1` ~ `withdrawalDialogBodyLine3` · 서버의 삭제 범위 `functions/src/auth/delete_user_account.ts` · 정리 단계 `functions/src/auth/account_cleanup_steps.ts` · 계정 삭제 정리 함수 `functions/src/auth/cleanup_deleted_account.ts` — 사용자마다 데이터를 남기는 컬렉션을 더하면 정리 단계에 그 삭제를 더하고 두 함수가 모두 부르게 한다.
   - 운영자 도구는 단건 삭제(`deleteUser`)를 쓰면 정리 함수가 정리하고, 일괄 삭제(`deleteUsers`)를 쓰면 정리 단계 함수 셋과 `deleteUidRateLimitDocs` 를 직접 부른다.
