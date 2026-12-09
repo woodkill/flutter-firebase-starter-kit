@@ -20,6 +20,11 @@ const MAX_DELETES_PER_TRANSACTION = 500;
 /**
  * Cloud Storage 오류가 HTTP 404(대상 없음)인지 판정한다 (Phase 17 리뷰 WR-01).
  *
+ * `@google-cloud/storage` 7.x 의 `ApiError` 는 `code` 에 HTTP 상태를
+ * **숫자** 로 싣는다 (`nodejs-common/util.js` — `statusCode` 또는 응답 본문
+ * `error.code`). 문자열 code(`firebase-admin` 류)와 섞이지 않도록 숫자
+ * 404 만 인정한다.
+ *
  * @param {unknown} err reject 값 하나.
  * @return {boolean} 404 이면 true.
  */
@@ -30,6 +35,10 @@ function isStorageNotFound(err: unknown): boolean {
 
 /**
  * 문서 ID 배열을 [size] 이하 청크로 나눈다 (입력이 비면 빈 청크 1개).
+ *
+ * 입력이 비어 있어도 **빈 청크 1개** 를 돌려준다 — 호출부가 identity_index
+ * 문서가 하나도 없을 때에도 `users/{uid}` 삭제를 반드시 수행해야 하기
+ * 때문이다.
  *
  * @param {Array<string>} docIds 삭제 대상 문서 ID 목록.
  * @param {number} size 청크 최대 크기 (1 이상).
