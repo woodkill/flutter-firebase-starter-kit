@@ -14,6 +14,22 @@
 
 ## [Unreleased]
 
+### 사용자 조치
+
+- 켠 flavor 마다 `bash scripts/deploy_functions.sh <flavor> --apply` 로 함수를 다시 배포해 계정 삭제 정리 함수 `cleanupDeletedAccount` 를 올린다 — 모든 프로젝트에 배포되는 공통 함수이고, 아래 더한 동작은 배포한 뒤에 나타난다.
+- 조직(Google Workspace) 계정으로 만든 프로젝트는 그 배포 전에 App Engine 기본 서비스 계정(`<your-project-id>@appspot.gserviceaccount.com`)에 `roles/datastore.user` · `roles/storage.objectUser` 를 붙인다 — 명령은 `docs/setup.md` 「조직 계정 프로젝트에서 함수 배포가 막히면」 에 있고, 역할이 없어도 배포는 성공하지만 계정을 지울 때 정리가 실패해 함수 로그에만 남는다.
+- 계정 삭제 정리 함수를 배포하기 전에 Firebase 콘솔 · Admin SDK 단건 삭제로 지운 계정은 데이터가 그대로 남아 있다 — 그 로그인 수단으로 로그인하면 지운 계정의 uid 로 Auth 계정만 새로 생기고 남아 있던 데이터가 다시 붙으며, 다른 계정에 그 로그인 수단을 연결하면 거부된다. 정리하려면 그 수단으로 로그인한 뒤 앱의 「회원탈퇴」 를 한다.
+- 개인 Google 계정으로 만든 프로젝트는 둘째 항목을 할 일이 없다.
+
+### Added
+
+- Firebase 콘솔 · Admin SDK 단건 삭제(`deleteUser`)로 계정을 지워도 앱의 회원탈퇴처럼 `users/{uid}` 문서 · 로그인 수단 묶음 기록 · Storage 파일 · 기기 알림 토큰 · uid 로 센 호출 횟수 제한 기록을 지우는 계정 삭제 정리 함수 `cleanupDeletedAccount` 를 더했다 — 일괄 삭제(`deleteUsers`)는 삭제 이벤트가 나지 않아 정리하지 않는다. 지우는 길마다의 정리 · 남는 것은 `docs/guide.md` 「알아 둘 동작」 의 「회원탈퇴」 에 있다. 바뀐 파일은 `functions/src/auth/cleanup_deleted_account.ts`(새 파일) · `functions/src/auth/account_cleanup_steps.ts`(새 파일) · `functions/src/index.ts` · `scripts/functions_manifest.json` · `docs/setup.md`(공통 함수 줄) · `docs/guide.md` · 시험이고, 그 파일들을 고치지 않았다면 merge 로 끝난다.
+
+### Changed
+
+- 회원탈퇴 함수(`deleteUserAccount`)가 Storage 파일 · 묶음 기록과 `users/{uid}` 문서 · 기기 알림 토큰을 지우는 단계를 계정 삭제 정리 함수와 같은 정리 단계 함수(`functions/src/auth/account_cleanup_steps.ts`)로 불러 쓴다 — 동작 · 순서 · 응답 · 로그는 그대로다. 바뀐 파일은 `functions/src/auth/delete_user_account.ts` 다.
+- 위저드의 함수 빌드 계정 안내가 App Engine 기본 서비스 계정에 `roles/datastore.user` · `roles/storage.objectUser` 를 붙이는 명령도 보이고, 같은 명령을 `docs/setup.md` 「조직 계정 프로젝트에서 함수 배포가 막히면」 에 적었다. 바뀐 파일은 `tool/setup/steps/functions_step.dart` · `docs/setup.md` · 시험이다.
+
 ## [1.0.0-rc.21] - 2026-12-08
 
 ### 사용자 조치
