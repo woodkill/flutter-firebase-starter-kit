@@ -286,6 +286,11 @@ it("T-37-STEP-11: helper 셋은 성공 · 실패 어느 쪽에서도 logger 를 
   }
 });
 
+// 머리 목록 뒤에 더한 시험:
+//
+//  - T-37-STEP-12: identity_index 조회는 firebaseUid == uid 한 가지뿐이고
+//    지우는 대상은 그 문서들과 users/{uid} 뿐
+
 /** G1 가짜 db 의 조회 · 삭제 기록. */
 type QueryRecordingDb = {
   /** helper 에 넘길 db. */

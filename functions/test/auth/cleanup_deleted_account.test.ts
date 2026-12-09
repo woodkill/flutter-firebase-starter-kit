@@ -558,6 +558,16 @@ it("T-37-TRG-12: metadata 시각을 읽을 수 없으면 생성 · 마지막 로
   expect(payload.lastSignInDaysAgo).toBeNull();
 });
 
+// 머리 목록 뒤에 더한 시험:
+//
+//  - T-37-TRG-13: 이벤트 uid 를 identity · Storage · fcmTokens 단계에 그대로
+//    넘긴다
+//  - T-37-TRG-14: 요약 로그 나이는 내림 — 38.75 일 → 38 · 30.25 일 → 30
+//  - T-37-TRG-15: wrap 한 트리거는 실제 현재 시각 기준으로 나이를 센다
+//  - T-37-TRG-16: Storage 가 [404, 503] 배열로 실패 → orphan error 의
+//    failedCount 2 · code 503
+//  - T-37-TRG-17: Storage 성공 경로 → warn 0 · storage_not_found 이벤트 없음
+
 /**
  * 호출된 tx.delete 의 ref label 목록.
  *
