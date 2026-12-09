@@ -2999,6 +2999,7 @@ gcloud firestore fields ttls list --collection-group=fcmTokens --project <your-p
   - 올릴 때 넣는 `contentType` 은 자른 결과 형식에 맞춘다.
 - **탈퇴하면:** 서버가 `users/{uid}/` 아래 Storage 파일을 계정 삭제보다 먼저 모두 지운다.
   - 본인 경로 아래 파일이 많을수록 탈퇴가 오래 걸린다.
+  - Firebase 콘솔이나 Admin SDK 단건 삭제(`deleteUser`)로 계정을 지우면 계정 삭제 정리 함수가 삭제 뒤에 같은 파일을 지운다 — 지우는 길마다의 정리는 [알아 둘 동작](#알아-둘-동작) 의 「회원탈퇴」 에 있다.
 
 ### Firestore 저장소 · 보안 규칙
 
@@ -4349,9 +4350,14 @@ adb shell setprop debug.firebase.analytics.app .none.
   - 로그인 수단을 연결해 정식 계정이 된 계정은 지워지지 않는다.
     - Kakao · Naver · LINE 으로 가입하면 익명 계정을 이어 쓰지 않고 서버가 새 계정을 만든다.
     - 공식 문서의 자동 정리 설명은 서버가 만들어 Custom Token 으로 로그인하는 이 계정이 정리 대상인지 따로 말하지 않는다.
-- **Auth 계정이 지워져도 Firestore · Storage 의 데이터는 남는다.**
+- **자동 정리가 계정을 지울 때 데이터도 지워지는지는 확인되지 않았다.**
+  - 계정 삭제 정리 함수(`cleanupDeletedAccount`)는 Auth 계정 삭제 이벤트로 돌고, 자동 정리가 이 계정 삭제 이벤트를 내는지는 공식 문서가 말하지 않는다.
   - 그래서 킷은 익명 사용자에게 데이터를 만들지 않는다 — 기기 알림 토큰과 프로필 사진은 rules(`firestore.rules` · `storage.rules`)가 익명의 쓰기를 막고 앱도 정식 사용자에게만 그 메뉴를 보이며, `users/{uid}` 문서도 익명에게는 만들지 않는다.
     - 호출 횟수 제한 기록은 익명 uid 로도 생기며, [호출 횟수 제한 기록 정리](#호출-횟수-제한-기록-정리) 의 TTL 정책이 지운다.
+- **로그인 수단이 이메일을 주지 않은 Kakao · Naver · LINE 계정은 아래 두 가지가 모두 참이면 데이터까지 지워진다.**
+  - Kakao · Naver · LINE 으로 가입할 때 로그인 수단이 이메일을 주지 않으면 서버가 이메일도 Firebase 로그인 수단도 없는 계정을 만든다.
+  - 자동 정리가 이 계정을 지우는지와, 지울 때 계정 삭제 이벤트를 내는지는 공식 문서가 말하지 않는다.
+  - 둘 다 그렇다면 계정 삭제 정리 함수가 그 계정의 `users/{uid}` 문서 · 로그인 수단 묶음 기록 · Storage 파일 · 기기 알림 토큰까지 지운다.
 - **익명(게스트) 사용자에게는 유지해야 하는 데이터를 남기지 않는다.**
   - 게스트 uid 가 가입한 계정으로 이어지는 것은 Google · Apple · Facebook · 이메일로 처음 가입할 때뿐이고, Kakao · Naver · LINE 가입과 이미 있는 계정으로의 로그인은 다른 uid 로 바뀌며 게스트 데이터를 옮기지 않는다.
   - 익명 사용자에게 데이터를 저장하는 기능을 더하면 그 데이터를 정리하는 수단(예: 예약 실행 함수)도 함께 만든다.
@@ -4367,7 +4373,7 @@ adb shell setprop debug.firebase.analytics.app .none.
 서버 함수가 남기는 호출 횟수 제한 기록(`rate_limits` 컬렉션)을 기한 안에 지우고 싶을 때 쓴다.
 - 기록마다 만료 시각 `expireAt` 이 있다 — 그 함수의 제한 창이 끝나는 시각이고, 창 길이는 각 함수 파일의 `*_WINDOW_SEC` 다.
 - 만료 시각이 지난 기록은 Firestore TTL 정책이 지운다 — 위저드는 이 정책을 켜지 않으므로 아래 단계를 프로젝트마다 한 번 한다.
-- 회원탈퇴는 그 계정 uid 로 센 기록을 바로 지우고, 나머지는 이 정책이 지운다([알아 둘 동작](#알아-둘-동작) 의 「회원탈퇴」).
+- 회원탈퇴와 콘솔 · Admin SDK 단건 삭제는 그 계정 uid 로 센 기록을 바로 지우고, 나머지는 이 정책이 지운다([알아 둘 동작](#알아-둘-동작) 의 「회원탈퇴」).
 
 **켜기:**
 
@@ -5431,19 +5437,44 @@ iOS 변형 golden)은 [테스트 안내](../test/README.md) 에 있다.
 
 - **지워지는 것:** Firebase Auth 계정 · `users/{uid}` 문서 · 기기 알림 토큰(`users/{uid}/fcmTokens`) · Storage 의 `users/{uid}/` 아래 파일 · 앱 계정과 카카오 · 네이버 · 라인 계정의 묶음 기록 · 호출 횟수 제한 기록 가운데 이 계정 uid 로 센 것.
   - 지운 계정은 되살릴 수 없다.
-- **남는 것:** 호출 횟수 제한 기록 가운데 탈퇴 때 지우지 않는 것과 탈퇴 뒤 다시 생긴 것(아래 표의 「그 밖」) · 건너뛴 수단 쪽 앱 연결.
+- **남는 것:** 호출 횟수 제한 기록 가운데 탈퇴 · 단건 삭제 때 지우지 않는 것과 삭제 뒤 다시 생긴 것(아래 표의 「그 밖」) · 건너뛴 수단 쪽 앱 연결.
   - 기록에는 호출 수 · 창 시작 · 만료 시각만 있고, 앱은 읽을 수 없다.
   - 만료 시각은 그 함수의 제한 창이 끝나는 시각이다 — 창 길이는 각 함수 파일의 `*_WINDOW_SEC` 다.
   - TTL 정책을 켜지 않으면 기한 없이 남는다 — 켜는 법은 [호출 횟수 제한 기록 정리](#호출-횟수-제한-기록-정리) 다.
 
-| 기록 | 문서 ID 에 든 것 | 탈퇴 때 | 그 밖 |
+| 기록 | 문서 ID 에 든 것 | 탈퇴 · 단건 삭제 때 | 그 밖 |
 |---|---|---|---|
-| uid 축 (4종) | 계정 uid | 지움 | 만료 뒤 TTL |
+| uid 축 (4종) | 계정 uid | 지움 | 삭제 뒤 다시 생긴 것은 만료 뒤 TTL |
 | IP 축 (2종) | 접속 IP 해시 | - | 만료 뒤 TTL |
 | 이메일 축 (2종) | 이메일 해시 | - | 만료 뒤 TTL |
 
-- 바꾸려면: 진행 화면 `lib/features/settings/presentation/withdrawal_disconnect_screen.dart` · 확인 단어 ARB `withdrawalConfirmFieldHint` · 경고 문구 ARB `withdrawalDialogBodyLine1` ~ `withdrawalDialogBodyLine3` · 서버의 삭제 범위 `functions/src/auth/delete_user_account.ts` — 사용자마다 데이터를 남기는 컬렉션을 더하면 여기에 그 삭제를 더한다.
-  - 운영자가 uid 로 계정을 지우는 도구는 이 삭제 범위를 따르고, uid 축 기록 삭제 함수 `deleteUidRateLimitDocs`(`functions/src/shared/rate_limit.ts`)도 부른다.
+- **지우는 길마다 정리는 아래와 같다.**
+  - 정리는 계정 삭제 정리 함수 `cleanupDeletedAccount` 가 Auth 계정 삭제 이벤트를 받아 위 「지워지는 것」 에서 Auth 계정을 뺀 나머지를 지우는 일이다.
+
+| 지우는 길 | 정리 |
+|---|---|
+| 앱의 「회원탈퇴」 | 서버 탈퇴 함수가 지우고, 계정 삭제 정리 함수가 한 번 더 돌아도 결과는 같다 |
+| Firebase 콘솔 · Admin SDK 단건 삭제(`deleteUser`) | 계정 삭제 정리 함수가 지운다 |
+| Admin SDK 일괄 삭제(`deleteUsers`) | 정리하지 않는다 — 삭제 이벤트가 나지 않는다 |
+| 익명 계정 자동 정리 | 삭제 이벤트를 내는지 공식 문서가 말하지 않는다 — [익명 계정 정리](#익명-계정-정리) |
+
+공식 문서 「Trigger a function on user deletion」(<https://firebase.google.com/docs/functions/1st-gen/auth-events>):
+
+> "Deleting multiple users at once using the Firebase Admin SDK (for example, `admin.auth().deleteUsers([uid1, uid2])` in Node.js) doesn't fire user deletion events, so event handlers set up using `functions.auth.user().onDelete()` *will not be triggered*."
+
+- **계정은 앱의 「회원탈퇴」 나 같은 단계를 도는 도구로 지운다.**
+  - 일괄 삭제를 쓰는 운영자 도구는 계정마다 단건 삭제를 부르거나, 정리 단계 함수 셋(`functions/src/auth/account_cleanup_steps.ts`)과 uid 축 기록 삭제 함수 `deleteUidRateLimitDocs`(`functions/src/shared/rate_limit.ts`)를 차례로 부른다.
+- **콘솔 · 단건 삭제 직후 정리 함수가 돌기까지 몇 초가 걸린다.**
+  - 그 사이 같은 로그인 수단으로 로그인하면 지운 계정의 uid 로 다시 들어가고, 곧 정리 함수가 그 uid 의 데이터를 지운다.
+- **정리 함수는 실패한 단계를 다시 시도하지 않는다.**
+  - 단계가 실패하면 함수 로그에 `cleanup_deleted_account_` 로 시작하고 `_orphan` 으로 끝나는 이벤트가 남고, 남은 데이터는 그 uid 로 손으로 지운다.
+  - 조직(Google Workspace) 계정으로 만든 프로젝트는 정리 함수의 실행 계정에 역할이 있어야 한다 — [조직 계정 프로젝트에서 함수 배포가 막히면](setup.md#조직-계정-프로젝트에서-함수-배포가-막히면).
+- **정리 함수를 배포하기 전에 콘솔 · 단건 삭제로 지운 계정은 데이터가 그대로 남아 있다.**
+  - 그 로그인 수단으로 로그인하면 지운 계정의 uid 로 Auth 계정만 새로 생기고 남아 있던 데이터가 다시 붙으며, 다른 계정에 그 로그인 수단을 연결하면 거부된다.
+  - 정리하려면 그 로그인 수단으로 로그인한 뒤 앱의 「회원탈퇴」 를 한다 — 다음 로그인부터는 새 계정으로 가입한다.
+
+- 바꾸려면: 진행 화면 `lib/features/settings/presentation/withdrawal_disconnect_screen.dart` · 확인 단어 ARB `withdrawalConfirmFieldHint` · 경고 문구 ARB `withdrawalDialogBodyLine1` ~ `withdrawalDialogBodyLine3` · 서버의 삭제 범위 `functions/src/auth/delete_user_account.ts` · 정리 단계 `functions/src/auth/account_cleanup_steps.ts` · 계정 삭제 정리 함수 `functions/src/auth/cleanup_deleted_account.ts` — 사용자마다 데이터를 남기는 컬렉션을 더하면 정리 단계에 그 삭제를 더하고 두 함수가 모두 부르게 한다.
+  - 운영자 도구는 단건 삭제(`deleteUser`)를 쓰면 정리 함수가 정리하고, 일괄 삭제(`deleteUsers`)를 쓰면 정리 단계 함수 셋과 `deleteUidRateLimitDocs` 를 직접 부른다.
   - 경고 문구는 앱이 서비스되는 곳의 법 요구에 맞는지 직접 확인한다.
 
 **로그아웃.**
