@@ -18,7 +18,7 @@
 
 - 켠 flavor 마다 `bash scripts/deploy_functions.sh <flavor> --apply` 로 함수를 다시 배포해 계정 삭제 정리 함수 `cleanupDeletedAccount` 를 올린다 — 모든 프로젝트에 배포되는 공통 함수이고, 아래 더한 동작은 배포한 뒤에 나타난다.
 - 조직(Google Workspace) 계정으로 만든 프로젝트는 그 배포 전에 App Engine 기본 서비스 계정(`<your-project-id>@appspot.gserviceaccount.com`)에 `roles/datastore.user` · `roles/storage.objectUser` 를 붙인다 — 명령은 `docs/setup.md` 「조직 계정 프로젝트에서 함수 배포가 막히면」 에 있고, 역할이 없어도 배포는 성공하지만 계정을 지울 때 정리가 실패해 함수 로그에만 남는다.
-- 계정 삭제 정리 함수를 배포하기 전에 Firebase 콘솔 · Admin SDK 단건 삭제로 지운 계정은 데이터가 그대로 남아 있다 — 그 로그인 수단으로 로그인하면 지운 계정의 uid 로 Auth 계정만 새로 생기고 남아 있던 데이터가 다시 붙으며, 다른 계정에 그 로그인 수단을 연결하면 거부된다. 정리하려면 그 수단으로 로그인한 뒤 앱의 「회원탈퇴」 를 한다.
+- 계정 삭제 정리 함수를 배포하기 전에 Firebase 콘솔 · Admin SDK 단건 삭제로 지운 계정은 데이터가 그대로 남아 있다 — Kakao · Naver · LINE 으로 가입했거나 그 수단을 연결한 계정은 그 수단으로 로그인하면 지운 계정의 uid 로 Auth 계정만 새로 생기고 남아 있던 데이터가 다시 붙으며, 다른 계정에 그 수단을 연결하면 거부된다. 정리하려면 그 수단으로 로그인한 뒤 앱의 「회원탈퇴」 를 한다. Google · Apple · Facebook · 이메일만 쓴 계정은 다시 로그인해도 지운 uid 로 돌아가지 않고(Google · Apple · Facebook 로그인은 새 uid 의 새 계정이 되고, 이메일 로그인은 계정이 없다며 실패해 다시 가입하면 새 uid 가 된다) 옛 uid 의 데이터는 남는다 — 정리하려면 정리 단계 함수 셋(`functions/src/auth/account_cleanup_steps.ts`)과 `deleteUidRateLimitDocs`(`functions/src/shared/rate_limit.ts`)를 그 uid 로 부른다.
 - 개인 Google 계정으로 만든 프로젝트는 둘째 항목을 할 일이 없다.
 
 ### Added
