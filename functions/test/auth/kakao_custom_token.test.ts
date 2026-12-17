@@ -1552,7 +1552,8 @@ describe("kakaoCustomToken onCall", () => {
           idToken: "FAKE",
           nonce: "n",
           termsAcceptanceSnapshot: {
-            version: 999,
+            // 계약 위반 — 정수가 아니다.
+            version: 1.5,
             // 계약 위반 — boolean 이어야 한다.
             service: "yes",
             privacy: true,
@@ -1567,6 +1568,46 @@ describe("kakaoCustomToken onCall", () => {
       expect(result.customToken).toBe("MOCK_CUSTOM_TOKEN");
       // 오염된 값이 users/{uid} 에 착지하지 않는다.
       expect(mockUserDocSet).not.toHaveBeenCalled();
+    },
+  );
+
+  // 앱이 약관 버전을 올린 빌드의 첫 가입 — 서버는 1 이상 정수면 상한 없이
+  // 그 버전으로 동의를 기록한다.
+  it(
+    // eslint-disable-next-line max-len
+    "NUU-SRV-04 약관 버전 2 snapshot → 새 계정 users/{uid}.termsAccepted.version === 2",
+    async () => {
+      mockVerifyKakaoIdToken.mockResolvedValue({
+        sub: "kakao-NUU-04",
+        nonce: "n",
+      });
+      mockIdxGet.mockResolvedValue({exists: false});
+      mockTxGet.mockResolvedValue({exists: false});
+      mockUserDocSet.mockClear();
+
+      const wrapped = testEnv.wrap(myFunctions.kakaoCustomToken);
+      const result = (await wrapped({
+        auth: anonymousCallerAuth("anon-NUU-04"),
+        app: {appId: "test"},
+        data: {
+          idToken: "FAKE",
+          nonce: "n",
+          termsAcceptanceSnapshot: {
+            version: 2,
+            service: true,
+            privacy: true,
+            marketing: false,
+            acceptedAt: "2026-05-29T12:00:00.000Z",
+          },
+        },
+      } as never)) as {customToken: string; uid: string; isNewUser: boolean};
+
+      expect(result.isNewUser).toBe(true);
+      expect(mockUserDocSet).toHaveBeenCalledTimes(1);
+      const [payload] = mockUserDocSet.mock.calls[0] as [
+        {termsAccepted: Record<string, unknown>},
+      ];
+      expect(payload.termsAccepted.version).toBe(2);
     },
   );
 

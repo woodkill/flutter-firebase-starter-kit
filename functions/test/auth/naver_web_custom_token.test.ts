@@ -360,6 +360,35 @@ describe("naverWebCustomToken onCall (T-16.5-NAVER-WEB-CT)", () => {
     },
   );
 
+  // 앱이 약관 버전을 올린 빌드의 웹 경로 첫 가입 — 서버는 1 이상 정수면
+  // 상한 없이 그 버전으로 동의를 기록한다.
+  it(
+    // eslint-disable-next-line max-len
+    "NUU-SRV-06 약관 버전 2 snapshot → 새 계정 users/{uid}.termsAccepted.version === 2",
+    async () => {
+      mockTokenOk();
+      mockProfileOk("naver-web-nuu-06");
+      mockIdxGet.mockResolvedValue({exists: false});
+      mockTxGet.mockResolvedValue({exists: false});
+
+      const result = (await callWeb({
+        auth: anonymousCallerAuth("anon-web-nuu-06"),
+        data: {
+          code: FAKE_CODE,
+          state: FAKE_STATE_22CHARS,
+          termsAcceptanceSnapshot: {...TERMS_SNAPSHOT, version: 2},
+        },
+      })) as WebResult;
+
+      expect(result.isNewUser).toBe(true);
+      expect(mockUserDocSet).toHaveBeenCalledTimes(1);
+      const [payload] = mockUserDocSet.mock.calls[0] as [
+        {termsAccepted: Record<string, unknown>},
+      ];
+      expect(payload.termsAccepted.version).toBe(2);
+    },
+  );
+
   // Phase 16.7 D-21 — 웹 경로도 1-tap 과 같은 공용 helper 를 거쳐 실제
   // resolveIdentity 신규 등록 분기에 도달한다. mock transaction 이 tx.set 을
   // 노출하므로 spy 대신 users payload 를 직접 단언한다 (end-to-end 배선).

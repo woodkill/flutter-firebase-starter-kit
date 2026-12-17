@@ -992,8 +992,6 @@ describe("lineCustomToken onCall — Task 2 (Test 10-14)", () => {
       mockUserDocSet.mockClear();
 
       const snapshot = {
-        // WR-02: version 은 SERVER_TERMS_CURRENT_VERSION 상한으로 clamp 되므로
-        // 정상 client 가 보낼 수 있는 값은 1 뿐이다 (미래 버전 위조 차단).
         // endpoint 별 fixture 구분은 acceptedAt / marketing 이 담당한다.
         version: 1,
         service: true,
@@ -1035,6 +1033,46 @@ describe("lineCustomToken onCall — Task 2 (Test 10-14)", () => {
         return ev === true;
       });
       expect(termsMirrorInfoCalls.length).toBeGreaterThanOrEqual(1);
+    },
+  );
+
+  // 앱이 약관 버전을 올린 빌드의 첫 가입 — 서버는 1 이상 정수면 상한 없이
+  // 그 버전으로 동의를 기록한다.
+  it(
+    // eslint-disable-next-line max-len
+    "NUU-SRV-07 약관 버전 2 snapshot → 새 계정 users/{uid}.termsAccepted.version === 2",
+    async () => {
+      mockVerifyLineIdToken.mockResolvedValue({
+        sub: "line-NUU-07",
+        nonce: "n",
+      });
+      mockIdxGet.mockResolvedValue({exists: false});
+      mockTxGet.mockResolvedValue({exists: false});
+      mockUserDocSet.mockClear();
+
+      const wrapped = testEnv.wrap(myFunctions.lineCustomToken);
+      const result = (await wrapped({
+        auth: anonymousCallerAuth("anon-line-NUU-07"),
+        app: {appId: "test"},
+        data: {
+          idToken: "FAKE",
+          nonce: "n",
+          termsAcceptanceSnapshot: {
+            version: 2,
+            service: true,
+            privacy: true,
+            marketing: false,
+            acceptedAt: "2026-05-29T14:00:00.000Z",
+          },
+        },
+      } as never)) as {customToken: string; uid: string; isNewUser: boolean};
+
+      expect(result.isNewUser).toBe(true);
+      expect(mockUserDocSet).toHaveBeenCalledTimes(1);
+      const [payload] = mockUserDocSet.mock.calls[0] as [
+        {termsAccepted: Record<string, unknown>},
+      ];
+      expect(payload.termsAccepted.version).toBe(2);
     },
   );
 
