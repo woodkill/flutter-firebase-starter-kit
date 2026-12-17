@@ -14,6 +14,20 @@
 
 ## [Unreleased]
 
+### 사용자 조치
+
+- Kakao · Naver · LINE 을 켠 flavor 는 약관 버전(`lib/features/terms/presentation/app_terms_version.dart` 의 `appTermsVersion`)을 올린 앱 빌드를 내기 전에 `bash scripts/deploy_functions.sh <flavor> --apply` 로 함수를 다시 배포한다 — 이 판 전의 함수는 1 보다 큰 약관 버전을 받지 않아, 그 수단으로 처음 가입한 계정에 서버가 동의 기록을 쓰지 않는다. 약관 버전을 올리지 않으면 동작은 그대로다.
+- Kakao · Naver · LINE 을 켠 적이 없는 저장소는 위 항목을 할 일이 없다.
+- `lib/features/terms/presentation/terms_notifier.dart` 의 `TermsNotifier.currentVersion` 값을 직접 고친 저장소는 이 판을 받을 때 그 줄에서 `CONFLICT (content)` 가 난다 — 충돌 블록은 킷 쪽 줄(`static const int currentVersion = appTermsVersion;`)을 받고, 내 값을 `app_terms_version.dart` 의 `appTermsVersion` 으로 옮긴다. 같은 저장소가 `functions/src/shared/terms_acceptance_json.ts` 의 `SERVER_TERMS_CURRENT_VERSION` 도 함께 올렸다면 그 줄에서도 `CONFLICT (content)` 가 난다 — 킷 쪽을 받는다(그 상수는 없어지고 서버는 1 이상의 정수를 받는다). 두 값을 고치지 않았다면 할 일이 없다.
+
+### Added
+
+- 약관을 고친 뒤 이미 동의한 사용자에게 다시 동의를 받는 자리가 생긴다. `lib/features/terms/presentation/app_terms_version.dart` 의 `appTermsVersion`(킷 판은 1)을 올리면, 그보다 낮은 버전으로 동의한 로그인 계정과 게스트 기기가 새 빌드에서 온보딩 화면으로 가 필수 확인 행까지 다시 체크해야 진행하고, 새 버전과 동의 시각이 기록된다. 값을 그대로 두면 화면 · 동작이 그대로다. `TermsNotifier.currentVersion` 은 이 값을 가리키고 이름은 그대로라 이 이름을 쓰는 내 코드 · 시험은 고칠 곳이 없다. 이 파일은 사용자 소유 표면 46행(킷이 고칠 가능성 `없음`)이고, 쓰는 법은 `docs/guide.md` 「약관을 고친 뒤 동의 다시 받기」 에 있다. 킷 시험은 이 값을 따라가거나 시험용 버전을 넣어 보므로 값을 올려도 그대로 통과한다. 바뀐 파일은 `app_terms_version.dart`(새) · `terms_notifier.dart` · `docs/guide.md` · `docs/setup.md` · 시험이고, 그 파일들을 고치지 않았다면 merge 로 끝난다.
+
+### Changed
+
+- Kakao · Naver · LINE 로그인 함수(`kakaoCustomToken` · `naverCustomToken` · `naverWebCustomToken` · `lineCustomToken`)가 첫 가입 때 앱이 보낸 약관 동의를 기록하면서 약관 버전의 상한을 두지 않는다 — 1 이상의 정수면 그 버전으로 `users/{uid}.termsAccepted` 를 쓰고, 1 미만 · 정수가 아닌 값 · JavaScript 가 정확히 나타내지 못하는 큰 정수는 지금처럼 기록하지 않고 로그인은 계속한다. 바뀐 파일은 `functions/src/shared/terms_acceptance_json.ts` · 시험이고, 그 파일을 고치지 않았다면 merge 로 끝난다 — 배포는 위 「사용자 조치」 를 본다.
+
 ## [1.0.0-rc.22] - 2026-12-10
 
 ### 사용자 조치

@@ -3492,11 +3492,12 @@ release 빌드에도 보이는 내 앱 설정(예: 거리 단위 · 기능 켜�
 
 알아 둘 동작:
 - 체크했다는 사실은 동의 기록(`users/{uid}.termsAccepted`)에 따로 남지 않는다 — 행을 첫 사용자를 받기 전에 켰다면, 행을 켠 앱 판에서 `termsAccepted` 가 생긴 계정이 곧 확인을 거친 계정이다.
+  - 행을 켜면서 약관 버전을 올렸다면 `termsAccepted.version` 이 올린 수 이상인 계정이 확인을 거친 계정이다.
 - 확인 전에는 앱을 쓸 수 없지만, 세션이 끊긴 뒤 로그인 화면에서 새로 가입한 계정은 확인 전에도 로그인 계정이 남는다.
-- 행은 첫 사용자를 받기 전에 켠다.
-  - 나중에 켜면 이미 동의한 계정 · 기기(게스트 기기의 로컬 동의 포함)는 행을 보지 않는다 — 동의를 다시 받을지 보는 판정이 약관 버전만 보기 때문이다.
+- 행은 첫 사용자를 받기 전에 켜고, 나중에 켜면 약관 버전도 함께 올린다.
+  - 나중에 켜고 약관 버전을 그대로 두면 이미 동의한 계정 · 기기(게스트 기기의 로컬 동의 포함)는 행을 보지 않는다 — 동의를 다시 받을지 보는 판정이 약관 버전만 보기 때문이다.
   - 그런 계정을 가르려면 `termsAccepted.acceptedAt` 을 행을 켠 날짜와 견준다.
-  - 이미 동의한 사용자에게 행을 다시 받는 기능은 킷에 없다.
+  - 이미 동의한 사용자에게 행을 받으려면 [약관을 고친 뒤 동의 다시 받기](#약관을-고친-뒤-동의-다시-받기) 대로 약관 버전을 올린다.
 - 행 1개(안내 문구 포함)는 360×780 dp · 3버튼 내비게이션 폰의 기본 글자 크기에서 체크하지 않고 「시작하기」 를 누른 뒤에도 약관 화면이 스크롤 없이 한 화면이고 공통 문구와 안내가 보인다.
   - 제목이 링크인 행(`detailUrl` 을 준 행)도 같다.
   - 행이 있을 때만 슬라이드 본문과 약관 묶음 사이 간격이 좁아진다(행이 없으면 그대로).
@@ -3571,6 +3572,50 @@ release 빌드에도 보이는 내 앱 설정(예: 거리 단위 · 기능 켜�
 - 주소는 `http:` · `https:` 만 쓴다 — 스킴이 없거나(예: `example.com/terms`) 다른 스킴이면 열리지 않고 앱 오류로 드러난다.
 
 되돌리기: 함수를 킷 판 `=> const AppTermsDocuments();` 로 되돌리고 더한 import 를 지운다 — 두 약관 모두 앱 안 화면으로 돌아간다.
+
+### 약관을 고친 뒤 동의 다시 받기
+
+약관을 고친 뒤 이미 동의한 사용자에게 다시 동의를 받을 때 보는 절이다.
+- 약관 버전은 `lib/features/terms/presentation/app_terms_version.dart` 의 `appTermsVersion` 이고, 이 파일은 내 파일이다(킷 판은 1).
+- 앱은 저장된 동의의 버전이 이 수보다 낮으면 동의를 다시 받는다 — 로그인한 계정은 `users/{uid}.termsAccepted.version` 을, 게스트는 기기에 둔 동의의 버전을 견준다.
+- 다시 받는 화면은 첫 동의와 같은 온보딩 화면이고, [약관 동의에 필수 확인 행 더하기](#약관-동의에-필수-확인-행-더하기) 로 더한 행도 다시 체크해야 진행한다.
+- 약관 문서의 주소나 본문만 바꾸면 다시 묻지 않는다 — 다시 받을지는 이 수 하나로 정한다.
+- 설정 위저드는 이 자리를 다루지 않는다 — 바꾸는 곳은 이 파일 하나다.
+
+Kakao · Naver · LINE 을 켠 flavor 는 버전을 올린 앱 빌드를 내기 전에 저장소의 함수를 배포해 둔다.
+- 배포해 둔 함수가 1 보다 큰 약관 버전을 받지 않으면, 버전을 올린 앱에서 그 수단으로 처음 가입한 계정에 서버가 동의 기록을 쓰지 않는다.
+- 저장소의 함수를 한 번 배포해 두면 그 뒤로는 약관 버전을 올릴 때 다시 배포하지 않아도 된다.
+- 옵션 없이 실행한 출력을 본 뒤 `--apply` 를 붙여 다시 실행하고, 켠 flavor 마다 `dev` 자리에 그 flavor 를 넣는다.
+
+```bash
+bash scripts/deploy_functions.sh dev
+bash scripts/deploy_functions.sh dev --apply
+```
+
+1. **`app_terms_version.dart` 의 `appTermsVersion` 을 지금 값보다 1 큰 수로 바꾼다.**
+   - 예는 킷 판 `1` 을 `2` 로 바꾼 줄이다.
+   - 수는 1 이상이어야 한다 — 1 미만이면 킷 시험 `test/features/terms/app_terms_version_test.dart` 가 실패한다.
+
+   ```dart
+   const int appTermsVersion = 2;
+   ```
+
+2. **분석 · 시험을 돌린다.**
+   - 킷 시험은 이 수를 따라가거나 시험용 버전을 넣어 보므로, 수를 바꿔도 그대로 통과한다.
+
+   ```bash
+   fvm dart analyze
+   fvm flutter test
+   ```
+
+3. **앞 빌드에서 동의한 기기에 새 빌드를 설치해 확인한다.**
+   - 앱을 열면 온보딩 첫 화면이 뜨고, 마지막 화면에서 약관에 다시 체크하고 「시작하기」 를 누르면 홈으로 간다.
+   - 로그인한 계정이면 Firebase Console → Firestore Database 의 `users` 컬렉션에서 그 계정 문서를 열어 `termsAccepted.version` 이 새 수이고 `acceptedAt` 이 다시 동의한 시각인지 본다.
+
+알아 둘 동작:
+- 다시 받는 화면의 체크는 모두 꺼진 채로 시작한다 — 마케팅 정보 수신도 이 화면에서 고른 값으로 다시 기록된다.
+
+되돌리기: `appTermsVersion` 을 앞 수로 되돌린다 — 아직 다시 동의하지 않은 사용자에게 더 묻지 않고, 이미 다시 받은 동의 기록은 올린 수 그대로 남는다.
 
 ### 로그인 시트 · 화면 이벤트 받기
 
@@ -3680,6 +3725,7 @@ release 빌드에도 보이는 내 앱 설정(예: 거리 단위 · 기능 켜�
 | 설정에 앱 고유 묶음 · 행 더하기 | `lib/features/settings/presentation/app_settings_sections.dart` 의 `buildAppSettingsSections` 목록에 `AppSettingsSection`(제목 · 행 목록)을 더한다(행 위젯 파일은 `lib/features/<내 feature>/` 에 두고, 묶음 제목은 내 ARB 키로 만든 뒤 `fvm flutter gen-l10n`). 묶음은 알림 섹션 뒤(게스트는 「일반」 뒤) · 「개발자」 묶음 앞에 뜨고 release 빌드에서도 보이며, 게스트에게 숨길 묶음 · 행은 앞에 `if (!isAnonymous)` 를 붙인다. 단계와 킷 행 모양 예시는 위 「설정 화면에 앱 고유 묶음 · 행 더하기」 |
 | 약관 동의에 필수 확인 행 더하기(예: 나이 확인) | `lib/features/onboarding/presentation/app_terms_confirmations.dart` 의 `buildAppTermsConfirmations` 목록에 `AppTermsConfirmation`(행 문구 · 안내 문구)을 더한다(문구는 내 ARB 키로 만든 뒤 `fvm flutter gen-l10n`). 행은 개인정보처리방침 아래에 [필수] 배지로 뜨고 체크해야 진행한다 — 단계는 위 [약관 동의에 필수 확인 행 더하기](#약관-동의에-필수-확인-행-더하기) |
 | 약관 「상세 보기」 가 웹 문서를 열게 하기 | `lib/features/terms/presentation/app_terms_documents.dart` 의 `buildAppTermsDocuments` 가 두 약관의 주소를 돌려준다(킷 판은 두 약관 모두 앱 안 화면) — 단계는 위 [약관 문서를 웹 주소로 열기](#약관-문서를-웹-주소로-열기) |
+| 약관을 고친 뒤 이미 동의한 사용자에게 다시 동의 받기 | `lib/features/terms/presentation/app_terms_version.dart` 의 `appTermsVersion` 을 1 올린다(킷 판은 1). Kakao · Naver · LINE 을 켠 flavor 는 올린 빌드를 내기 전에 저장소의 함수를 배포해 둔다 — 단계는 위 [약관을 고친 뒤 동의 다시 받기](#약관을-고친-뒤-동의-다시-받기) |
 | 로그인 시트 · 화면 이벤트 받기(예: 어느 수단을 눌렀는지 기록) | `lib/features/auth/presentation/app_login_events.dart` 의 `handleAppLoginEvent` 를 기록 코드로 바꾼다(킷 판은 빈 함수). 킷은 열림 · 누른 수단 · 끝난 방식 · 로그인 없이 닫힘을 고정 문자열 값으로 넘기고 기록은 하지 않는다 — 단계는 위 [로그인 시트 · 화면 이벤트 받기](#로그인-시트--화면-이벤트-받기) |
 | Storage 경로 · 크기 · 형식 | `storage.rules` 의 그 줄(예: 5MB = `5 * 1024 * 1024`) + rules 시험 경계 경우 → `pnpm test:rules`. 크기를 바꾸면 `kProfilePhotoMaxBytes` 도, 경로를 바꾸면 `profilePhotoPath` 도 고친다 |
 | 올리는 사진 크기 | `profile_photo_repository.dart` 의 `pickImage` 인자(`maxWidth` · `imageQuality`) |
@@ -4654,6 +4700,7 @@ merge 뒤 사용자가 손봐야 하는 판은 MAJOR 다 — 사용자 소유 �
 | 43 | `lib/features/auth/presentation/app_login_events.dart` | 로그인 시트 · 화면 이벤트를 받는 함수(`handleAppLoginEvent`) | 없음 | 충돌 없음(킷 판은 빈 함수) |
 | 44 | `lib/features/terms/presentation/app_terms_documents.dart` | 약관 「상세 보기」 가 여는 문서(`buildAppTermsDocuments` — 이용약관 · 개인정보처리방침 주소) | 없음 | 충돌 없음(킷 판은 두 약관 모두 앱 안 화면) |
 | 45 | `android/app/src/main/res/xml/backup_rules.xml` · `android/app/src/main/res/xml/data_extraction_rules.xml` | 백업 · 기기 간 이동에서 뺄 내 앱 파일(각 절의 `<exclude>` 줄) | 중간 (킷이 뺄 경로를 더한다) | 같은 이름의 내 파일이 있어 merge 가 `CONFLICT (add/add)` 를 출력하면 파일마다 `git checkout --ours -- <파일>` 로 내 파일을 남기고, 세 절(`<full-backup-content>` · `<cloud-backup>` · `<device-transfer>`)마다 그 절의 마지막 `<exclude` 줄 다음에 같은 들여쓰기로 `<exclude domain="sharedpref" path="." />` 를 한 줄씩 더한 뒤 `git add <파일>` 한다 · `AndroidManifest.xml` 이 다른 이름의 내 규칙 파일을 가리켜 그 두 속성 줄이 충돌하면 내 두 줄만 남기고 내 규칙 파일 두 개의 세 절에 같은 줄을 더한 뒤 `git add android/app/src/main/AndroidManifest.xml <내 규칙 파일 두 개>` 한다(킷이 더한 두 파일은 쓰이지 않고 남는다) |
+| 46 | `lib/features/terms/presentation/app_terms_version.dart` | 약관 버전(`appTermsVersion` — 올리면 이미 동의한 사용자에게 다시 동의를 받는다) | 없음 | 충돌 없음(킷 판은 1) |
 
 ### 확인 방법
 
