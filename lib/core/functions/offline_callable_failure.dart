@@ -11,6 +11,9 @@ import 'package:cloud_functions/cloud_functions.dart'
 ///   모양. cloud_functions 6.5.0 의 iOS 플러그인(`FirebaseFunctionsPlugin.swift`
 ///   의 `createFlutterError`)은 `com.firebase.functions` 도메인 밖 오류(연결
 ///   없음 · ID 토큰 갱신 실패 등)를 code `'unknown'` · details 없음으로 넘긴다.
+///   cloud_functions 6.5.0 의 Android 플러그인(`FlutterFirebaseFunctionsPlugin.kt`
+///   의 `getExceptionDetails`)도 원인이 Functions 오류가 아닌 실패를 code
+///   `'unknown'` · details 없음으로 넘긴다.
 ///
 /// 이 모양에는 드물게 오프라인이 아닌 실패(TLS · 응답 직렬화 오류)도 섞이고,
 /// 함수가 `HttpsError` 를 code `unknown` 으로 details 없이 던져도 참이다 — 그래도

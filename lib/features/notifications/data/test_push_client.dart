@@ -80,7 +80,8 @@ class TestPushClient {
   /// 테스트 알림을 요청하고 결과를 돌려준다. 예외를 던지지 않는다.
   ///
   /// - 응답 `sentCount` ≥ 1 → [TestPushSent], 0 → [TestPushNoDevice].
-  /// - callable 거부 → [_mapRejection] (운영 거부 · App Check · code 순).
+  /// - callable 거부 → [_mapRejection] (운영 거부 · App Check · 오프라인 판정 ·
+  ///   code 순).
   /// - 예상 밖 오류(응답 형식 등) → Crashlytics 1회 + [UnknownException].
   Future<TestPushOutcome> send() async {
     final functions = _functions;

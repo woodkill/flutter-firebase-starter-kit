@@ -71,7 +71,8 @@ class SettingsRepository {
   ///    null/빈 문자열이면 [ReauthenticationRequiredException] (WR-20).
   /// 3. `deleteUserAccount` callable 호출 ({'idToken': idToken} payload).
   /// 4. FirebaseFunctionsException 매핑 — [_mapDeleteError] 참조
-  ///    (재인증 reason · App Check 차단 · 사진 삭제 실패 · code switch 순).
+  ///    (재인증 reason · App Check 차단 · 사진 삭제 실패 · 오프라인 판정 ·
+  ///    code switch 순).
   ///
   /// **PII invariant (S5 sentinel / T-16-NEW-07):** idToken 본문 / email 본문
   /// 모두 logger payload 에 절대 전파되지 않는다. catch path 의 debugPrint 는
