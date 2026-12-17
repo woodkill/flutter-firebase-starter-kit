@@ -19,10 +19,7 @@ import {readFileSync} from "fs";
 import {resolve} from "path";
 
 import type {TermsAcceptanceJson} from "../../src/shared/terms_acceptance_json";
-import {
-  SERVER_TERMS_CURRENT_VERSION,
-  parseTermsAcceptanceJson,
-} from "../../src/shared/terms_acceptance_json";
+import {parseTermsAcceptanceJson} from "../../src/shared/terms_acceptance_json";
 
 /** 서버 계약 키 배열 — client `_serverContractKeys` 와 동일 집합. */
 const CONTRACT_KEYS = [
@@ -55,14 +52,14 @@ const noExtraContractKey: IsNever<
 > = true;
 
 /**
- * client 짝 상수의 소스 경로 (IN-08, 4차 리뷰).
+ * 앱이 약관 버전을 정하는 사용자 파일의 경로.
  *
  * `functions/test/shared/` → repo root 는 3단계 위다. 경로가 바뀌면 아래
  * readFileSync 가 즉시 throw 하므로 stale 참조가 조용히 남지 않는다.
  */
-const CLIENT_TERMS_NOTIFIER_PATH = resolve(
+const APP_TERMS_VERSION_PATH = resolve(
   __dirname,
-  "../../../lib/features/terms/presentation/terms_notifier.dart",
+  "../../../lib/features/terms/presentation/app_terms_version.dart",
 );
 
 describe("TermsAcceptanceJson 5-key 계약", () => {
@@ -88,8 +85,8 @@ describe("TermsAcceptanceJson 5-key 계약", () => {
  *
  * `TermsAcceptanceJson` 은 컴파일타임 타입일 뿐이고 callable arg 는 임의
  * JSON 이므로, mirror 직전 검증이 없으면 (a) 임의 값이 Firestore
- * `users/{uid}.termsAccepted` 에 착지하고 (b) `version` 위조로 client 의
- * 재동의 강제 로직이 무력화되며 (c) 파싱 불가 `acceptedAt` 하나로
+ * `users/{uid}.termsAccepted` 에 착지하고 (b) 정수가 아니거나 1 미만인
+ * `version` 이 동의 기록으로 남으며 (c) 파싱 불가 `acceptedAt` 하나로
  * `HttpsError('internal')` → 로그인 전체가 실패한다.
  */
 describe("parseTermsAcceptanceJson (WR-02)", () => {
@@ -130,12 +127,6 @@ describe("parseTermsAcceptanceJson (WR-02)", () => {
     ["acceptedAt 숫자", {...valid, acceptedAt: 1757236800000}],
     ["acceptedAt 파싱 불가", {...valid, acceptedAt: "not-a-date"}],
     ["필드 누락", {version: 1, service: true}],
-    // WR-02 (2차 리뷰) — docstring 이 약속한 방어가 코드에 없던 구멍.
-    ["version 미래 위조 (999)", {...valid, version: 999}],
-    [
-      "version 상한 +1",
-      {...valid, version: SERVER_TERMS_CURRENT_VERSION + 1},
-    ],
     ["version 0", {...valid, version: 0}],
     ["version 음수", {...valid, version: -1}],
     ["service=false (필수 동의 미충족)", {...valid, service: false}],
@@ -151,26 +142,46 @@ describe("parseTermsAcceptanceJson (WR-02)", () => {
     });
   });
 
-  it("version 상한 = client TermsNotifier.currentVersion mirror", () => {
-    // IN-08 (4차 리뷰): 이전 sentinel 은 `toBe(1)` 로 **서버 상수를 서버
-    // 테스트가 다시 단언**할 뿐이라 self-referential 이었다. 서버 단독 bump 는
-    // 잡지만 **client 단독 bump 는 잡지 못했고**, 그 방향이 실제 위험 방향이다
-    // — 약관 개정 시 앱이 먼저 배포되면 모든 신규 가입의
-    // termsAcceptanceSnapshot 이 상한에 걸려 null 로 폐기되고
-    // (fail-open, 로그 0 이라 관측도 안 된다) users/{uid}.termsAccepted 미러가
-    // 통째로 유실된다.
-    //
-    // 따라서 client 소스에서 실제 값을 읽어 비교한다. 본 저장소에서
-    // cross-language 상수 mirror 를 강제하는 유일한 실효 수단이다.
-    const clientSource = readFileSync(CLIENT_TERMS_NOTIFIER_PATH, "utf8");
-    const match = /static const int currentVersion = (\d+);/.exec(clientSource);
-    expect(match).not.toBeNull();
-    const clientVersion = Number(match?.[1]);
+  // eslint-disable-next-line max-len
+  it("NUU-SRV-01 사용자 파일의 약관 버전과 그보다 1 큰 값이 파서를 통과한다", () => {
+    // 앱이 값을 올린 트리에서도 뜻이 남도록 고정값이 아니라 사용자 파일의
+    // 선언 줄을 읽는다. `//` 로 시작하는 주석 줄은 뺀다.
+    const source = readFileSync(APP_TERMS_VERSION_PATH, "utf8");
+    const code = source
+      .split("\n")
+      .filter((line) => !/^\s*\/\//.test(line))
+      .join("\n");
+    const matches = [
+      ...code.matchAll(/\bconst\s+int\s+appTermsVersion\s*=\s*(\d+)\s*;/g),
+    ];
+    expect(matches).toHaveLength(1);
+    const appVersion = Number(matches[0][1]);
+    expect(appVersion).toBeGreaterThanOrEqual(1);
 
-    expect(SERVER_TERMS_CURRENT_VERSION).toBe(clientVersion);
-    expect(parseTermsAcceptanceJson({
-      ...valid,
-      version: SERVER_TERMS_CURRENT_VERSION,
-    })).not.toBeNull();
+    expect(parseTermsAcceptanceJson({...valid, version: appVersion}))
+      .toEqual({...valid, version: appVersion});
+    expect(parseTermsAcceptanceJson({...valid, version: appVersion + 1}))
+      .toEqual({...valid, version: appVersion + 1});
+  });
+
+  it.each([
+    ["2", 2],
+    ["Number.MAX_SAFE_INTEGER", Number.MAX_SAFE_INTEGER],
+  ])("NUU-SRV-02 version %s → 상한 없이 그대로 통과한다", (_label, version) => {
+    expect(parseTermsAcceptanceJson({...valid, version}))
+      .toEqual({...valid, version});
+  });
+
+  it.each([
+    ["0", 0],
+    ["-1", -1],
+    ["1.5", 1.5],
+    ["문자열 \"2\"", "2"],
+    ["Number.MAX_SAFE_INTEGER + 1", Number.MAX_SAFE_INTEGER + 1],
+    ["1e300", 1e300],
+    ["Infinity", Infinity],
+    ["NaN", NaN],
+  ])("NUU-SRV-03 version %s → null (필드 무시, 로그인은 계속)", (_label, version) => {
+    expect(parseTermsAcceptanceJson({...valid, version})).toBeNull();
   });
 });

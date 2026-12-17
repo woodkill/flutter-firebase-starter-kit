@@ -11,8 +11,16 @@ import '../../../core/error/result.dart';
 import '../../../core/providers/firebase_providers.dart';
 import '../domain/terms_acceptance.dart';
 import '../domain/terms_state.dart';
+import 'app_terms_version.dart';
 
 part 'terms_notifier.g.dart';
+
+/// [TermsNotifier] 가 동의 복원 판정과 새 동의 기록에 읽는 약관 버전이다.
+///
+/// 값은 사용자 파일 `app_terms_version.dart` 의 [appTermsVersion] 이다. 킷
+/// 시험은 `overrideWithValue` 로 버전을 올린 앱을 만든다.
+@Riverpod(keepAlive: true)
+int termsVersion(Ref ref) => TermsNotifier.currentVersion;
 
 /// 약관 동의 상태를 관리하는 Notifier (Phase 10 D-15, D-16, D-17).
 ///
@@ -43,8 +51,12 @@ class TermsNotifier extends _$TermsNotifier {
   /// [reset] 호출 시 함께 제거한다.
   static const String _legacyVersionKey = 'terms.accepted_version';
 
-  /// 현재 약관 버전. 약관 개정 후 bump 하면 기존 동의 데이터가 무효화된다.
-  static const int currentVersion = 1;
+  /// 현재 약관 버전 — 사용자 파일 `app_terms_version.dart` 의
+  /// [appTermsVersion] 이다.
+  ///
+  /// 복원 판정 · 새 동의 기록은 [termsVersionProvider] 로 읽는다. 받은 앱의
+  /// 코드 · 시험이 이 이름을 쓸 수 있어 남긴다.
+  static const int currentVersion = appTermsVersion;
 
   /// 내부 캐시. [mirrorToFirestore] 호출 시 [state] 대신 이 필드를 참조한다.
   TermsAcceptance? _acceptance;
@@ -108,7 +120,7 @@ class TermsNotifier extends _$TermsNotifier {
         final map = jsonDecode(savedJson) as Map<String, dynamic>;
         final restored = TermsAcceptance.fromJson(map);
         if (!ref.mounted) return;
-        if (restored.version >= currentVersion) {
+        if (restored.version >= ref.read(termsVersionProvider)) {
           _acceptance = restored;
           _publishState();
         }
@@ -117,7 +129,9 @@ class TermsNotifier extends _$TermsNotifier {
 
       // Legacy migration: 구 int 버전 키만 있으면 최소 정보로 복원.
       final legacyVersion = prefs.getInt(_legacyVersionKey);
-      if (legacyVersion != null && legacyVersion >= currentVersion) {
+      if (!ref.mounted) return;
+      if (legacyVersion != null &&
+          legacyVersion >= ref.read(termsVersionProvider)) {
         final legacyRestored = TermsAcceptance(
           version: legacyVersion,
           service: true,
@@ -125,7 +139,6 @@ class TermsNotifier extends _$TermsNotifier {
           marketing: false,
           acceptedAt: DateTime.fromMillisecondsSinceEpoch(0),
         );
-        if (!ref.mounted) return;
         _acceptance = legacyRestored;
         _publishState();
       }
@@ -177,8 +190,9 @@ class TermsNotifier extends _$TermsNotifier {
       // WR-13: 서비스 장애가 아니라 입력/계약 위반이다.
       return const Result.failure(InvalidInput());
     }
+    final int currentTermsVersion = ref.read(termsVersionProvider);
     final acceptance = TermsAcceptance(
-      version: currentVersion,
+      version: currentTermsVersion,
       service: service,
       privacy: privacy,
       marketing: marketing,
@@ -193,7 +207,7 @@ class TermsNotifier extends _$TermsNotifier {
       // WARNING #16: 전체 JSON 문자열 저장.
       await prefs.setString(_key, jsonEncode(acceptance.toJson()));
       // 구 키는 호환성을 위해 유지 (legacy 코드가 있는 경우 대비).
-      await prefs.setInt(_legacyVersionKey, currentVersion);
+      await prefs.setInt(_legacyVersionKey, currentTermsVersion);
       return const Result.success(null);
     } on Object catch (e, st) {
       // 10-REVIEW CR-03: 예외 타입 지정자를 넓혔다 (영속 계층 일관성).
@@ -221,8 +235,9 @@ class TermsNotifier extends _$TermsNotifier {
   /// 동의를 사용한다. 라우팅은 [reloadForUser] 가 담당한다.
   ///
   /// **에러 처리:**
-  /// - Firestore 에서 문서/필드가 없거나 currentVersion 미달이면 state=null 로
-  ///   초기화한다 (재동의 강제, resolveAuthRedirect 분기 (5) 발동).
+  /// - Firestore 에서 문서/필드가 없거나 약관 버전([termsVersionProvider])
+  ///   미달이면 state=null 로 초기화한다 (재동의 강제, resolveAuthRedirect
+  ///   분기 (5) 발동).
   /// - [FirebaseException] (네트워크/권한) 발생 시 SharedPreferences 로
   ///   fallback 한 후 Crashlytics 에 reason='terms_load_firestore' 로
   ///   기록한다.
@@ -256,11 +271,11 @@ class TermsNotifier extends _$TermsNotifier {
             DateTime.fromMillisecondsSinceEpoch(0),
       );
       if (!ref.mounted) return;
-      if (restored.version >= currentVersion) {
+      if (restored.version >= ref.read(termsVersionProvider)) {
         _acceptance = restored;
         _publishState();
       } else {
-        // currentVersion 미달 — 재동의 강제 (분기 (5) 발동).
+        // 약관 버전([termsVersionProvider]) 미달 — 재동의 강제 (분기 (5) 발동).
         _acceptance = null;
         _publishState();
       }
@@ -354,8 +369,9 @@ class TermsNotifier extends _$TermsNotifier {
   /// skip 사유는 Crashlytics setCustomKey('mirror_skip_reason', ...) 로 추적.
   ///
   /// **revision W-1 scope note:** "문서 존재 + termsAccepted 필드 존재 +
-  /// version < currentVersion" 케이스 (버전 bump 후 재동의 유도) 는 본 Plan
-  /// 의 mirror 경로가 아닌 accept() flow 에서 처리한다. mirror 는 익명→정식
+  /// version < 약관 버전([termsVersionProvider])" 케이스 (버전 bump 후 재동의
+  /// 유도) 는 본 Plan 의 mirror 경로가 아닌 accept() flow 에서 처리한다.
+  /// mirror 는 익명→정식
   /// 전이 시점에만 authUserObserver 가 호출하며, version bump 는 앱 업데이트
   /// 후 사용자가 명시적으로 재동의할 때 accept → mirror 경로로 새 Timestamp
   /// 가 기록된다. 이 경우 문서는 존재하지만 "기존 사용자" 의 Firestore 상태

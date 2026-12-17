@@ -19,7 +19,9 @@
  * Incompatibility #1 의 정정 채택 schema.
  *
  * **5 필드:**
- * - `version`: 약관 버전 (TermsNotifier.currentVersion 매칭) — int.
+ * - `version`: 앱이 정하는 약관 버전 — 1 이상 정수 (사용자 파일
+ *   `lib/features/terms/presentation/app_terms_version.dart` 의
+ *   `appTermsVersion`).
  * - `service`: 이용약관 동의 (필수) — bool.
  * - `privacy`: 개인정보처리방침 동의 (필수) — bool.
  * - `marketing`: 마케팅 정보 수신 동의 (선택) — bool.
@@ -30,31 +32,8 @@
  * identifier 아님, Firestore 에 이미 mirror 되는 동일 데이터). 단 logger
  * payload 에는 version 만 노출 가능, 본체 미노출.
  */
-/**
- * 서버가 신뢰하는 약관 최신 버전 (client `TermsNotifier.currentVersion` mirror).
- *
- * **동시 갱신 의무 (schema invariant)**: 약관 개정 시
- * `lib/features/terms/presentation/terms_notifier.dart` 의
- * `TermsNotifier.currentVersion` 과 **반드시 같은 커밋에서** bump 한다.
- *
- * 현재 값 1 = `TermsNotifier.currentVersion` (terms_notifier.dart:45) 과 일치.
- *
- * **성격: 형식 정규화이지 보안 통제가 아니다 (WR-12, Phase 15 리뷰).**
- * client 는 `TermsNotifier.mirrorToFirestore` (terms_notifier.dart) 로
- * `users/{uid}.termsAccepted` 를 Firestore SDK 로 직접 쓴다. `firestore.rules`
- * 는 이 키를 client write 화이트리스트에 두고 `termsShape` · `termsOk` 로
- * 5 필드 정확 · 타입 · 필수 동의 true · `acceptedAt` 미래 금지 · version
- * 비감소를 검사하지만 version 상한은 두지 않는다. 그래서
- * `{version: 999}` 같은 미래 버전은 client 직접 쓰기로 그대로 들어올 수 있다.
- * 본 상한은 서버 경유 경로(4 Custom Token endpoint 의 새 계정 첫 기록)에
- * 들어오는 snapshot 의 형식만 정규화한다 — **정직한 client 의 실수와 서버
- * 경유 경로의 스키마 오염만** 막고 위조는 막지 못한다.
- * **후속 phase 가 이 상수를 위조 방어라고 믿고 설계하지 말 것.**
- */
-export const SERVER_TERMS_CURRENT_VERSION = 1;
-
 export type TermsAcceptanceJson = {
-  /** 약관 버전 (TermsNotifier.currentVersion 매칭). */
+  /** 앱이 정하는 약관 버전 — 1 이상 안전 정수 (상한 없음). */
   version: number;
   /** 이용약관 동의 (필수). */
   service: boolean;
@@ -73,12 +52,18 @@ export type TermsAcceptanceJson = {
  * JSON 이다. 16-14 로 이 경로가 실제 트래픽을 받기 시작했으므로 mirror 직전에
  * 런타임 검증이 필요하다. 미검증 시 다음이 가능했다.
  *
- * - `service: "yes"` / `version: 999` 같은 임의 값이 그대로
+ * - `service: "yes"` / `version: 1.5` 같은 임의 값이 그대로
  *   `users/{uid}.termsAccepted` 에 착지 (Firestore schema 오염).
- * - `version` 이 서버가 아는 최신 버전을 넘는 값으로 들어오는 것을
- *   `SERVER_TERMS_CURRENT_VERSION` 상한으로 차단 (형식 정규화). **단, 이것은
- *   위조 방어가 아니다** — client 는 Firestore SDK 로 같은 필드를 직접 쓸 수
- *   있다 (WR-12, 해당 상수 docstring 참조).
+ * - `version` 은 앱이 정하는 약관 버전(사용자 파일
+ *   `lib/features/terms/presentation/app_terms_version.dart`)이다. 서버는
+ *   1 이상 안전 정수만 받고 상한은 두지 않는다 — 앱이 버전을 올려도 서버
+ *   쪽에 고칠 값이 없다. 안전 정수 밖 값(`1e300` 등)은 Firestore 쓰기에서
+ *   throw 해 로그인 전체를 실패시키므로 버린다 (아래 fail-open 정책).
+ * - **위조 방어가 아니다** — client 는 `TermsNotifier.mirrorToFirestore` 로
+ *   같은 필드를 Firestore SDK 로 직접 쓰고, `firestore.rules` 는
+ *   `termsShape` · `termsOk` 로 형식과 version 비감소만 본다 (WR-12). 이
+ *   검사는 서버 경유 경로(4 Custom Token endpoint 의 새 계정 첫 기록)의
+ *   형식만 정규화한다.
  * - 필수 동의 `service` / `privacy` 가 `false` 인 채로 `termsAccepted` 가
  *   mirror 되어 동의 기록 무결성이 깨짐 — `!== true` 로 차단.
  * - `acceptedAt` 이 파싱 불가 문자열이면 `Timestamp.fromDate(Invalid Date)`
@@ -101,12 +86,12 @@ export function parseTermsAcceptanceJson(
   if (typeof value !== "object" || value === null) return null;
   const o = value as Record<string, unknown>;
   const {version, service, privacy, marketing, acceptedAt} = o;
-  if (typeof version !== "number" || !Number.isInteger(version)) return null;
-  // 서버가 아는 최신 버전을 넘는 값은 신뢰하지 않는다 (WR-02 형식 정규화).
-  // WR-12: 이 검사는 서버 경유 경로의 스키마 오염만 막는다. client 가
-  // Firestore SDK 로 같은 필드를 직접 쓰는 경로는 firestore.rules 책임이다
-  // (SERVER_TERMS_CURRENT_VERSION docstring 참조).
-  if (version < 1 || version > SERVER_TERMS_CURRENT_VERSION) return null;
+  if (typeof version !== "number") return null;
+  // 1 이상 안전 정수만 받는다 — 상한은 두지 않는다 (앱이 약관 버전을 정한다).
+  // 안전 정수 밖 값은 Firestore 쓰기에서 throw 해 로그인 전체를 실패시키므로
+  // 버린다. WR-12: 이 검사는 서버 경유 경로의 형식만 정규화한다 — client 가
+  // Firestore SDK 로 같은 필드를 직접 쓰는 경로는 firestore.rules 책임이다.
+  if (!Number.isSafeInteger(version) || version < 1) return null;
   if (typeof service !== "boolean") return null;
   if (typeof privacy !== "boolean") return null;
   if (typeof marketing !== "boolean") return null;

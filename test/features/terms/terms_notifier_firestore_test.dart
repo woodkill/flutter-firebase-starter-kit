@@ -92,7 +92,7 @@ void main() {
       when(() => mockSnapshot.exists).thenReturn(true);
       when(() => mockSnapshot.data()).thenReturn(<String, dynamic>{
         'termsAccepted': <String, dynamic>{
-          'version': 1,
+          'version': TermsNotifier.currentVersion,
           'service': true,
           'privacy': true,
           'marketing': true,
@@ -107,7 +107,7 @@ void main() {
 
       final state = container.read(termsProvider).acceptance;
       expect(state, isNotNull);
-      expect(state!.version, 1);
+      expect(state!.version, TermsNotifier.currentVersion);
       expect(state.service, isTrue);
       expect(state.privacy, isTrue);
       expect(state.marketing, isTrue);
@@ -247,8 +247,8 @@ void main() {
         when(() => mockSnapshot.exists).thenReturn(true);
         when(() => mockSnapshot.data()).thenReturn(<String, dynamic>{
           'termsAccepted': <String, dynamic>{
-            // currentVersion=1 보다 낮은 버전.
-            'version': 0,
+            // 지금 약관 버전보다 1 낮은 버전.
+            'version': TermsNotifier.currentVersion - 1,
             'service': true,
             'privacy': true,
             'marketing': true,
