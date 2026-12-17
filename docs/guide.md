@@ -3151,7 +3151,7 @@ bash scripts/deploy_functions.sh dev
 bash scripts/deploy_functions.sh dev --apply
 ```
 
-앱에서 부를 때 거부 처리는 위 「오류 처리」 의 App Check 차단 안내를 따른다.
+앱에서 부를 때 거부 처리는 위 「오류 처리」 의 App Check 차단 안내와 callable 오프라인 판정을 따른다.
 
 ### 공개 프로필 · 이름 편집 넓히기
 
