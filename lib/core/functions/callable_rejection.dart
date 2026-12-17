@@ -47,9 +47,11 @@ bool isSdkLayerUnauthenticated(FirebaseFunctionsException e) =>
 /// callable 거부 [e] 가 App Check 차단([isSdkLayerUnauthenticated])이면
 /// [AppCheckFailedException] 을, 아니면 `null` 을 돌려준다 (Phase 17 D-43).
 ///
-/// 매퍼는 「서버 `details.reason` 분기 → 이 helper → 기존 code switch」 순서로
-/// 호출한다. reason 이 있는 거부는 details 가 null 이 아니라 여기서 판정되지
-/// 않지만, 의미 순서를 코드로도 드러내기 위해 reason 분기를 먼저 둔다.
+/// 매퍼는 「서버 `details.reason` 분기 → 이 helper → 오프라인 판정
+/// (`offline_callable_failure.dart` 의 `isOfflineCallableFailure`) → 나머지
+/// code 분기」 순서로 호출한다. reason 이 있는 거부는 details 가 null 이 아니라
+/// 여기서 판정되지 않지만, 의미 순서를 코드로도 드러내기 위해 reason 분기를
+/// 먼저 둔다.
 ///
 /// 판정이면 [crashlytics] 에 non-fatal 을 정확히 1회 기록한다 (D-44).
 /// reason 은 `app_check_rejected_<callable>` 이고 [callable] 은 호출부가 넘기는

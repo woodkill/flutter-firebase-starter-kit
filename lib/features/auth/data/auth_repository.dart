@@ -19,6 +19,7 @@ import '../../../core/crashlytics/crashlytics_service.dart';
 import '../../../core/error/app_exception.dart';
 import '../../../core/error/result.dart';
 import '../../../core/functions/callable_rejection.dart';
+import '../../../core/functions/offline_callable_failure.dart';
 import '../../../core/providers/firebase_providers.dart';
 // Phase 17.5 D-15: authRepository factory provider 의 로케일 콜백 주입 전용
 // import. AuthRepository 클래스 본체는 본 provider 를 참조하지 않는다 (D-A2).
@@ -1836,8 +1837,10 @@ class AuthRepository implements AnonymousSignIn {
   ///    D-43), 남는 reason 없는 `unauthenticated`(서버 taxonomy)는 로그인
   ///    경로와 같은 [ServiceUnavailable] (하류
   ///    `SettingsNotifier._mapLinkFailure` → transientFailure 「잠시 후 다시
-  ///    시도」), `unavailable` → [NoInternetConnection], `failed-precondition`
-  ///    (익명 caller) · `invalid-argument` → [ServiceUnavailable].
+  ///    시도」), 오프라인 모양([isOfflineCallableFailure] — `unavailable` ·
+  ///    `deadline-exceeded` · details 없는 `unknown`) → [NoInternetConnection],
+  ///    `failed-precondition`(익명 caller) · `invalid-argument` →
+  ///    [ServiceUnavailable].
   ///
   /// 서버 message 는 읽지 않는다 — `code` + `details.reason` 만 분기한다.
   /// 예외는 SDK 상수 message 1건뿐이고 `callable_rejection.dart` 가 소유한다.
@@ -1938,7 +1941,8 @@ class AuthRepository implements AnonymousSignIn {
   ///   ClientErrorCause.cancelled] — wrapper 가 null 로 흡수.
   /// - [FirebaseFunctionsException] → [_mapFunctionsException] (12-02 표준
   ///   코드 매핑 — invalid-argument/unauthenticated → ServiceUnavailable,
-  ///   unavailable/deadline-exceeded → NoInternetConnection)
+  ///   오프라인 모양(unavailable/deadline-exceeded · details 없는 unknown)
+  ///   → NoInternetConnection)
   /// - [fb.FirebaseAuthException] → [_mapAuthException] (기존 helper 재사용)
   /// - [ServiceUnavailable] (idToken null — Pitfall 1 OIDC 미활성화) → 그대로
   ///   Failure 재패키징
@@ -2855,9 +2859,10 @@ class AuthRepository implements AnonymousSignIn {
   ///    은 `failed-precondition` 을 [ServiceUnavailable] 로 뭉개므로 반드시 앞에서.
   /// 2. `not-found` → [ProviderNotLinked] (대상 CT 신원 없음).
   /// 3. `resource-exhausted` → [TooManyRequests].
-  /// 4. 나머지 → [_mapFunctionsException] (`unavailable` · `deadline-exceeded`
-  ///    는 거기서 [NoInternetConnection], `unauthenticated` ·
-  ///    `permission-denied` 는 [ServiceUnavailable] → 「잠시 후 다시 시도」).
+  /// 4. 나머지 → [_mapFunctionsException] (오프라인 모양 — `unavailable` ·
+  ///    `deadline-exceeded` · details 없는 `unknown` — 은 거기서
+  ///    [NoInternetConnection], `unauthenticated` · `permission-denied` 는
+  ///    [ServiceUnavailable] → 「잠시 후 다시 시도」).
   ///
   /// `unauthenticated` · `permission-denied` 를 [ReauthenticationRequiredException]
   /// 으로 바꾸지 않는 이유 (16.8 review IN-06): App Check 차단(INVALID ·
@@ -3782,10 +3787,15 @@ class AuthRepository implements AnonymousSignIn {
   /// 순서: `caller_identity_mismatch` reason 분기 → App Check 판정
   /// (`classifyAppCheckRejection` — SDK 계층 거부면 [AppCheckFailedException]
   /// + Crashlytics non-fatal 1회, reason `app_check_rejected_<callable>`,
-  /// Phase 17 D-43 · D-44) → 아래 code switch. [callable] 은 그 reason 에
-  /// 남길 export 이름이다.
+  /// Phase 17 D-43 · D-44) → 오프라인 판정([isOfflineCallableFailure] — 참이면
+  /// [NoInternetConnection] · 기록 없음) → 아래 code switch. [callable] 은 그
+  /// reason 에 남길 export 이름이다.
   ///
-  /// Cloud Function 의 [HttpsError] 표준 코드 → [AppException] 분류:
+  /// 오프라인 판정이 참인 모양은 `unavailable` / `deadline-exceeded`(Cloud
+  /// Function 일시 장애 / 네트워크 지연 · Android 의 전송 실패)와 details 없는
+  /// `unknown`(iOS 플러그인이 오프라인 전송 실패를 넘기는 모양)이다.
+  ///
+  /// 나머지 Cloud Function [HttpsError] 표준 코드 → [AppException] 분류:
   /// - `unauthenticated` / `invalid-argument` / `failed-precondition` /
   ///   `permission-denied`
   ///   → [ServiceUnavailable] (`unauthenticated` = 서버 taxonomy — auth
@@ -3795,14 +3805,12 @@ class AuthRepository implements AnonymousSignIn {
   ///    연결 callable 의 idToken uid 불일치는 [_mapLinkCallableException] 이
   ///    선분기한다 · 16.8 review IN-06 · iteration 2 IN-02 · 16.9 review
   ///    iteration 2 IN-03 정정)
-  /// - `unavailable` / `deadline-exceeded` → [NoInternetConnection]
-  ///   (Cloud Function 일시 장애 / 네트워크 지연)
   /// - `already-exists` → [AccountExistsWithDifferentCredential]
   ///   (R3 — Phase 12.1 BL-04 hotfix. Cloud Function 의 already-exists 응답을
   ///    사용자 recovery 가능한 도메인 예외로 매핑. email field 는 Cloud Function
   ///    이 PII 이유로 응답에 미포함 → null 유지. LoginScreen 의 자동 채움은
   ///    `email != null` 분기에서만 트리거)
-  /// - 그 외 → [ServiceUnavailable(cause: e)]
+  /// - 그 외(details 있는 `unknown` 포함) → [ServiceUnavailable(cause: e)]
   AppException _mapFunctionsException(
     FirebaseFunctionsException e, {
     required String callable,
@@ -3821,6 +3829,9 @@ class AuthRepository implements AnonymousSignIn {
       crashlytics: _crashlytics,
     );
     if (appCheck != null) return appCheck;
+    // App Check 판정 뒤 · code switch 앞 — 오프라인 모양(iOS 는 details 없는
+    // `unknown`)은 연결 오류로 보내고 기록하지 않는다.
+    if (isOfflineCallableFailure(e)) return const NoInternetConnection();
     return switch (e.code) {
       // IN-02: permission-denied 명시 분기 — `caller_identity_mismatch`(위
       // 선분기) 외 미분류 permission-denied 의 방어 분기다. 서버의 다른
@@ -3839,7 +3850,6 @@ class AuthRepository implements AnonymousSignIn {
       'invalid-argument' ||
       'failed-precondition' ||
       'permission-denied' => const ServiceUnavailable(),
-      'unavailable' || 'deadline-exceeded' => const NoInternetConnection(),
       // R3 (D-34) — Cloud Function 의 already-exists → 사용자 recovery 가능한
       // AccountExistsWithDifferentCredential 매핑. 신규 클래스/ARB 0건
       // (Phase 8/9 패턴 재사용 — errorAccountExistsWithDifferentCredential).

@@ -6,6 +6,7 @@ import 'package:riverpod_annotation/riverpod_annotation.dart';
 import '../../../core/crashlytics/crashlytics_service.dart';
 import '../../../core/error/app_exception.dart';
 import '../../../core/functions/callable_rejection.dart';
+import '../../../core/functions/offline_callable_failure.dart';
 import '../../../core/providers/firebase_providers.dart';
 
 part 'test_push_client.g.dart';
@@ -112,9 +113,12 @@ class TestPushClient {
   /// 2. `classifyAppCheckRejection` — SDK 계층 거부(App Check 차단 · 무효 ID
   ///    token)면 [AppCheckFailedException] + Crashlytics non-fatal 1회
   ///    (reason `app_check_rejected_sendTestPush` · D-44).
-  /// 3. code switch: `resource-exhausted` → [TooManyRequests] (서버 rate
-  ///    limit 10회/60초) · `unavailable` / `deadline-exceeded` →
-  ///    [NoInternetConnection] · 그 밖 → [ServiceUnavailable].
+  /// 3. 오프라인 판정 [isOfflineCallableFailure] — `unavailable` /
+  ///    `deadline-exceeded` / details 없는 `unknown`(iOS 오프라인) →
+  ///    [NoInternetConnection] (기록 없음).
+  /// 4. code switch: `resource-exhausted` → [TooManyRequests] (서버 rate
+  ///    limit 10회/60초) · 그 밖(details 있는 `unknown` 포함) →
+  ///    [ServiceUnavailable].
   ///
   /// 서버 message 는 읽지 않는다 — 판별은 `code` + `details.reason` 만 본다
   /// (IN-04 · SDK 상수 판정은 helper 안).
@@ -137,9 +141,12 @@ class TestPushClient {
         crashlytics: _crashlytics);
     // dart format on
     if (appCheck != null) return TestPushFailed(appCheck);
+    // 3. 오프라인 모양(iOS 는 details 없는 `unknown`)은 연결 오류다.
+    if (isOfflineCallableFailure(e)) {
+      return TestPushFailed(NoInternetConnection(cause: e));
+    }
     return TestPushFailed(switch (e.code) {
       'resource-exhausted' => TooManyRequests(cause: e),
-      'unavailable' || 'deadline-exceeded' => NoInternetConnection(cause: e),
       _ => ServiceUnavailable(cause: e),
     });
   }

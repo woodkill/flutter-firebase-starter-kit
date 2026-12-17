@@ -31,6 +31,7 @@ import '../../../../core/auth/provider_id.dart';
 import '../../../../core/crashlytics/crashlytics_service.dart';
 import '../../../../core/error/app_exception.dart';
 import '../../../../core/functions/callable_rejection.dart';
+import '../../../../core/functions/offline_callable_failure.dart';
 import '../../../auth/data/auth_repository.dart';
 
 /// provider 측 연결 끊기 1행의 결과 (Phase 16.10 · UI-SPEC §행 상태).
@@ -217,7 +218,8 @@ abstract class DisconnectStep {
 ///
 /// 서버 `message` 는 쓰지 않고 `code` + `details.reason` 만 본다 (SDK 계층
 /// 거부 판정은 helper 가 SDK 상수 message 를 본다 — 서버 message 아님).
-/// 판정 순서 = 서버 reason 분기 → App Check helper → code 분기 (D-43).
+/// 판정 순서 = 서버 reason 분기 → App Check helper → 오프라인 판정 → code 분기
+/// (D-43).
 /// - `permission-denied` + reason `caller_identity_mismatch` →
 ///   [DisconnectIdentityMismatch].
 /// - `failed-precondition` + reason `provider_config`(서버
@@ -228,11 +230,12 @@ abstract class DisconnectStep {
 ///   [AppCheckFailedException] (Phase 17 D-43). [crashlytics] 에 non-fatal
 ///   1회 · reason `app_check_rejected_<callable>` (D-44). [callable] 은 호출부
 ///   step 의 export 이름이다.
-/// - `unavailable` · `deadline-exceeded` → [NoInternetConnection].
+/// - 오프라인 판정 [isOfflineCallableFailure] 참(`unavailable` ·
+///   `deadline-exceeded` · details 없는 `unknown`) → [NoInternetConnection].
 /// - `resource-exhausted` → [TooManyRequests].
 /// - 그 밖(`failed-precondition` + `anonymous_caller` · reason 없는
-///   `failed-precondition` · 서버 taxonomy `unauthenticated` · `internal` 등)
-///   → [ServiceUnavailable].
+///   `failed-precondition` · 서버 taxonomy `unauthenticated` · `internal` ·
+///   details 있는 `unknown` 등) → [ServiceUnavailable].
 DisconnectOutcome disconnectOutcomeFromFunctionsException(
   FirebaseFunctionsException e, {
   required String callable,
@@ -256,7 +259,7 @@ DisconnectOutcome disconnectOutcomeFromFunctionsException(
     classifyAppCheckRejection(e, callable: callable, crashlytics: crashlytics);
   // dart format on
   if (appCheck != null) return DisconnectFailed(appCheck);
-  if (e.code == 'unavailable' || e.code == 'deadline-exceeded') {
+  if (isOfflineCallableFailure(e)) {
     return DisconnectFailed(NoInternetConnection(cause: e));
   }
   if (e.code == 'resource-exhausted') {

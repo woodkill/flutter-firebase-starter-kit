@@ -8,6 +8,7 @@
 //   (reason reauthentication_required → ReauthenticationRequiredException,
 //   SDK 계층 거부 → AppCheckFailedException (Phase 17 D-43),
 //   unavailable{storage_cleanup_failed} → ServiceUnavailable (Phase 17 D-40),
+//   오프라인 모양(isOfflineCallableFailure) → NoInternetConnection,
 //   그 밖은 code switch).
 // - PII invariant — idToken 본문 / email 본문 logger 비전파 (S5 sentinel).
 import 'package:cloud_functions/cloud_functions.dart';
@@ -18,6 +19,7 @@ import 'package:riverpod_annotation/riverpod_annotation.dart';
 import '../../../core/crashlytics/crashlytics_service.dart';
 import '../../../core/error/app_exception.dart';
 import '../../../core/functions/callable_rejection.dart';
+import '../../../core/functions/offline_callable_failure.dart';
 import '../../../core/providers/firebase_providers.dart';
 import '../domain/delete_user_request.dart';
 
@@ -133,23 +135,26 @@ class SettingsRepository {
   /// 3. `unavailable` + `details.reason == 'storage_cleanup_failed'` →
   ///    [ServiceUnavailable] (plan 17-05 서버가 Storage 선삭제 실패 시 계정을
   ///    지우지 않고 돌려주는 거부 — 재시도로 해소된다).
-  /// 4. 기존 code switch:
+  /// 4. 오프라인 판정 [isOfflineCallableFailure] — `unavailable` /
+  ///    `deadline-exceeded` / details 없는 `unknown`(iOS 오프라인) →
+  ///    [NoInternetConnection]. 이 판정은 `unavailable` 이면 details 와 무관하게
+  ///    참이라 3 보다 뒤에 둔다.
+  /// 5. 나머지 code switch:
   ///    - `unauthenticated` (reason 없음 · 서버 `errorUnauthenticated`) /
   ///      `permission-denied` (idToken uid 불일치) →
   ///      [ReauthenticationRequiredException]
-  ///    - `unavailable` / `deadline-exceeded` → [NoInternetConnection]
   ///    - `resource-exhausted` → [TooManyRequests]
-  ///    - 그 외 (`internal`, `unknown` 등) → [UnknownException]
+  ///    - 그 외 (`internal`, details 있는 `unknown` 등) → [UnknownException]
   ///
   /// 서버 코드는 바꾸지 않는다 — 판별은 `code` + `details.reason` 만 본다
   /// (서버 taxonomy message 로 분기하지 않는다 · IN-04).
   ///
   /// **taxonomy 정렬 (Phase 16 G-16-A6-2 / IN-02 정정):**
-  /// `unavailable` / `deadline-exceeded` → [NoInternetConnection] 은
-  /// `AuthRepository._mapFunctionsException` 과 동일하나,
-  /// `resource-exhausted` → [TooManyRequests] arm 은 **본 매퍼에만 있다**
-  /// (auth 쪽은 default `ServiceUnavailable` 로 흡수). 3 코드 중 2 코드만
-  /// 일치하므로 "완전 동일" 이 아니다.
+  /// 오프라인 판정은 `AuthRepository._mapFunctionsException` 과 같은 함수
+  /// [isOfflineCallableFailure] 를 쓰나, `resource-exhausted` →
+  /// [TooManyRequests] arm 은 **본 매퍼에만 있고**(auth 쪽은 default
+  /// `ServiceUnavailable` 로 흡수) 기본 갈래도 다르다(여기는
+  /// [UnknownException]) — 두 매퍼는 "완전 동일" 이 아니다.
   ///
   /// **하류 계약 (WR-03 · Phase 17 UI-SPEC (A) · (W)):**
   /// `WithdrawalConfirmationDialog` · 탈퇴 진행 화면이 본 매퍼의 서브타입을
@@ -181,12 +186,11 @@ class SettingsRepository {
         details['reason'] == 'storage_cleanup_failed') {
       return ServiceUnavailable(cause: e);
     }
+    // 4. 오프라인 모양(iOS 는 details 없는 `unknown`) — 3 의 서버 거부 뒤에 둔다.
+    if (isOfflineCallableFailure(e)) return NoInternetConnection(cause: e);
     return switch (e.code) {
       'unauthenticated' ||
       'permission-denied' => ReauthenticationRequiredException(cause: e),
-      // auth_repository._mapFunctionsException 과 동일 taxonomy — 서비스 도달
-      // 실패는 일시 오류로 안내해 재시도를 유도한다.
-      'unavailable' || 'deadline-exceeded' => NoInternetConnection(cause: e),
       // 2026-09-07 실측: dev Cloud Run 할당량 차단(resource-exhausted)이
       // "회원탈퇴에 실패했습니다"(UnknownException) 로 표시되어 원인 오인을
       // 유발했다 — 재시도 가능한 rate-limit 으로 분리한다.

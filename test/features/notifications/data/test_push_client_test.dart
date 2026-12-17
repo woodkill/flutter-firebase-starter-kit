@@ -161,6 +161,28 @@ void main() {
       expectNoRecord();
     });
 
+    test('OFFLINE-PUSH-01: unknown(details 없음 · iOS 오프라인) → '
+        'NoInternetConnection · 기록 0', () async {
+      stubRejection(
+        'unknown',
+        message: 'The Internet connection appears to be offline.',
+      );
+
+      expectFailedWith<NoInternetConnection>(await client.send());
+      expectNoRecord();
+    });
+
+    test('OFFLINE-PUSH-02: unknown(details 있음) → ServiceUnavailable(기본 갈래) '
+        '· 기록 0', () async {
+      stubRejection(
+        'unknown',
+        details: const <String, Object?>{'source': 'server'},
+      );
+
+      expectFailedWith<ServiceUnavailable>(await client.send());
+      expectNoRecord();
+    });
+
     test('T-17-SEND-09 그 밖의 code(internal) → ServiceUnavailable', () async {
       stubRejection('internal', message: 'errorUnknown');
 

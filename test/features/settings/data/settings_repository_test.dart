@@ -449,5 +449,35 @@ void main() {
         expectNoRecord();
       },
     );
+
+    test('OFFLINE-DELETE-01: unknown(details 없음 · iOS 오프라인) → '
+        'NoInternetConnection · 기록 0', () async {
+      stubRejection(
+        'unknown',
+        message: 'The Internet connection appears to be offline.',
+      );
+
+      await expectLater(
+        appCheckRepository.requestAccountDeletion(),
+        throwsA(isA<NoInternetConnection>()),
+      );
+      expectNoRecord();
+    });
+
+    test(
+      'OFFLINE-DELETE-02: unknown(details 있음) → UnknownException(기본 갈래) · 기록 0',
+      () async {
+        stubRejection(
+          'unknown',
+          details: const <String, Object?>{'source': 'server'},
+        );
+
+        await expectLater(
+          appCheckRepository.requestAccountDeletion(),
+          throwsA(isA<UnknownException>()),
+        );
+        expectNoRecord();
+      },
+    );
   });
 }

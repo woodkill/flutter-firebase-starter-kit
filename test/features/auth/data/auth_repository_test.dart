@@ -2076,6 +2076,37 @@ void main() {
       expect((result! as Failure).exception, isA<NoInternetConnection>());
     });
 
+    test('OFFLINE-AUTH-01: unknown(details 없음 · iOS 오프라인) → '
+        'NoInternetConnection Failure', () async {
+      when(() => mockCallable.call<Map<String, dynamic>>(any())).thenThrow(
+        FirebaseFunctionsException(
+          code: 'unknown',
+          message: 'The Internet connection appears to be offline.',
+        ),
+      );
+
+      final result = await repository.signInWithKakao();
+
+      expect(result, isA<Failure<dynamic>>());
+      expect((result! as Failure).exception, isA<NoInternetConnection>());
+    });
+
+    test('OFFLINE-AUTH-02: unknown(details 있음) → ServiceUnavailable '
+        'Failure (기본 갈래)', () async {
+      when(() => mockCallable.call<Map<String, dynamic>>(any())).thenThrow(
+        FirebaseFunctionsException(
+          code: 'unknown',
+          message: 'x',
+          details: const <String, Object?>{'source': 'server'},
+        ),
+      );
+
+      final result = await repository.signInWithKakao();
+
+      expect(result, isA<Failure<dynamic>>());
+      expect((result! as Failure).exception, isA<ServiceUnavailable>());
+    });
+
     test('Test K6: FirebaseAuthException(signInWithCustomToken) → '
         '_mapAuthException 매핑', () async {
       when(

@@ -6,6 +6,8 @@
 //   S3: permission-denied + caller_identity_mismatch → IdentityMismatch
 //   S4: unavailable · deadline-exceeded → Failed(NoInternetConnection)
 //   S5: resource-exhausted → Failed(TooManyRequests)
+//   OFFLINE-DISCONNECT-01 · 02: details 없는 unknown(iOS 오프라인) →
+//        Failed(NoInternetConnection) · details 있는 unknown → Failed(ServiceUnavailable)
 //   S6: failed-precondition + provider_config → Failed(ProviderMisconfigured)
 //       (review IN-04 iteration 3) · anonymous_caller · reason 없음 → ServiceUnavailable
 //   S6m: (review IN-04 iteration 3) disconnectOutcomeFromFunctionsException 직접 —
@@ -185,6 +187,37 @@ void main() {
 
       expect(failureOf(outcome), isA<TooManyRequests>());
     });
+
+    test('OFFLINE-DISCONNECT-01: unknown(details 없음 · iOS 오프라인) → '
+        'Failed(NoInternetConnection)', () async {
+      stubCallableThrows(
+        FirebaseFunctionsException(
+          message: 'The Internet connection appears to be offline.',
+          code: 'unknown',
+        ),
+      );
+
+      final outcome = await runKakao();
+
+      expect(failureOf(outcome), isA<NoInternetConnection>());
+    });
+
+    test(
+      'OFFLINE-DISCONNECT-02: unknown(details 있음) → Failed(ServiceUnavailable)',
+      () async {
+        stubCallableThrows(
+          FirebaseFunctionsException(
+            message: 'x',
+            code: 'unknown',
+            details: const <String, dynamic>{'source': 'server'},
+          ),
+        );
+
+        final outcome = await runKakao();
+
+        expect(failureOf(outcome), isA<ServiceUnavailable>());
+      },
+    );
 
     test(
       'S6: failed-precondition + provider_config → Failed(ProviderMisconfigured) (review IN-04 iter3)',
