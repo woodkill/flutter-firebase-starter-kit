@@ -172,10 +172,12 @@
 
 ### ④ 알림 탭으로 열 화면 — 허용 목록
 
-- 알림 payload `data.route` 로 열 수 있는 화면은 `kNotificationRoutableRoutes` (`lib/features/notifications/application/notification_route.dart`) **5개**다 — `/`(홈) · `/settings`(설정) · `/settings/account`(계정 정보) · `/terms/service` · `/terms/privacy`.
+- 알림 payload `data.route` 로 열 수 있는 화면은 `kNotificationRoutableRoutes` (`lib/features/notifications/application/notification_route.dart`)이고, 이 목록은 킷 기본 **5개**와 앱이 더한 경로를 합친 것이다.
+  - 킷 기본 5개는 `/`(홈) · `/settings`(설정) · `/settings/account`(계정 정보) · `/terms/service` · `/terms/privacy` 이고, 앱이 뺄 수 없다.
+  - 앱이 더하는 경로는 내 파일 `lib/features/notifications/application/app_notification_routes.dart` 의 `appNotificationRoutes` 에 적는다(킷 판은 빈 목록 · 더하는 법은 아래 3단계).
   - 문자열이 정확히 같을 때만 그 화면으로 가고, 목록 밖 · 없음 · 외부 URL 은 홈이다([FCM 알림](#fcm-알림) 의 「탭 이동」).
   - `/terms/service` · `/terms/privacy` 는 그 약관에 웹 문서 주소를 정했으면 홈으로 간 뒤 인앱 브라우저로 연다 — [약관 문서를 웹 주소로 열기](#약관-문서를-웹-주소로-열기).
-- **새 화면을 더하는 법:** 아래 6단계를 차례로 따른다(예시 이름 = 공지 화면 `notices`).
+- **새 화면을 더하는 법:** 아래 5단계를 차례로 따른다(예시 이름 = 공지 화면 `notices`).
   - 알림으로 연 화면에 「뒤로」 가 있고 홈 리스너가 트리에 남으려면 새 화면이 홈 하위 route 여야 한다([FCM 알림](#fcm-알림) 의 「결과 스택」).
   1. `AppRoutes`(`lib/core/router/app_routes.dart`)에 조각 · 전체 경로 · name 상수
      3개를 더한다 — 예: `noticesSegment = 'notices'` · `notices = '/$noticesSegment'`
@@ -187,7 +189,7 @@
      ```
   2. 새 화면(예: `lib/features/notices/presentation/notices_screen.dart` 의 `NoticesScreen`)을 만들고, `lib/core/router/app_router.dart` 에서 그 파일을 import 한 뒤 **홈 GoRoute(`AppRoutes.home`)의 `routes:` 안에**(앱 안 부모 화면이 있으면 그 GoRoute 의 `routes:` 안에) 등록한다.
      - 하위 route 의 `path` 는 `/` 없는 조각 상수다.
-     - `name` 은 필수다 — Analytics 의 화면 이름(GA4 screen name)으로 쓰이고, 5단계의 `test/core/router/app_router_observers_test.dart` Test 3 이 모든 route 에 `name` 이 있는지와 그 개수를 본다.
+     - `name` 은 필수다 — Analytics 의 화면 이름(GA4 screen name)으로 쓰이고, 4단계의 `test/core/router/app_router_observers_test.dart` Test 3 이 모든 route 에 `name` 이 있는지와 그 개수를 본다.
      ```dart
      GoRoute(
        path: AppRoutes.noticesSegment,
@@ -195,13 +197,18 @@
        builder: (context, state) => const NoticesScreen(),
      ),
      ```
-  3. `kNotificationRoutableRoutes` 에 `AppRoutes.notices` 1줄을 더한다.
-  4. `test/features/notifications/application/notification_route_test.dart` 의
-     허용 목록 기대 Set 에 `AppRoutes.notices` 1줄을 더한다.
-  5. `test/core/router/app_router_observers_test.dart` Test 2 · 3 의 재귀 개수 (Test 2 의 `collectGoRoutes(…).length` · Test 3 의 `names.length` 기대값) `14` 를 `15` 로 고친다.
+  3. `lib/features/notifications/application/app_notification_routes.dart` 의 `appNotificationRoutes` 에 `AppRoutes.notices` 를 더하고, 파일 머리 주석 줄 아래에 `AppRoutes` 를 import 한다.
+     - 이 파일은 내 파일이라 킷이 고치지 않는다 — 킷 기본 5개는 이 목록에 적지 않아도 열린다.
+     - 경로 상수를 다른 파일에 두었으면 그 파일을 import 하고, 경로가 여럿이면 쉼표로 잇는다.
+     ```dart
+     import '../../../core/router/app_routes.dart';
+
+     const Set<String> appNotificationRoutes = <String>{AppRoutes.notices};
+     ```
+  4. `test/core/router/app_router_observers_test.dart` Test 2 · 3 의 재귀 개수 (Test 2 의 `collectGoRoutes(…).length` · Test 3 의 `names.length` 기대값) `14` 를 `15` 로 고친다.
      - Test 2 이름의 「14개」 도 「15개」 로 고친다.
      - 최상위 `8` 은 그대로다(데모를 지웠다면 `13` → `14` — 지금 값에 1 을 더한다).
-  6. `fvm dart analyze` 가 0 건인지, 전체 `fvm flutter test` 가 통과하는지 본다.
+  5. `fvm dart analyze` 가 0 건인지, 전체 `fvm flutter test` 가 통과하는지 본다.
 
   **최상위에 두면 실패한다.** 알림으로 열었을 때 「뒤로」 가 없고 홈 리스너가
   트리에서 빠지므로 `test/core/router/app_router_nesting_test.dart` 의 구조 시험이
@@ -210,9 +217,7 @@
   알림 허용 목록 경로 /notices 가 홈 하위 route 가 아니다 (첫 match = /notices). lib/core/router/app_router.dart 의 홈 GoRoute routes 안으로 옮긴다 — docs/guide.md 「홈 화면 바꾸기」 ④
   ```
   query · 경로 변수는 쓸 수 없다.
-- **넣지 않는 화면:** 앞 단계 상태 없이 열리면 안 되는 흐름 화면(스플래시 · 온보딩 ·
-  로그인 · 가입 · 이메일 로그인 · 비밀번호 찾기 · 이메일 인증 · 탈퇴 진행)과 release
-  에 없는 데모 경로 `/settings/developer`.
+- **넣지 않는 화면:** `appNotificationRoutes` 에는 앞 단계 상태 없이 열리면 안 되는 흐름 화면(스플래시 · 온보딩 · 로그인 · 가입 · 이메일 로그인 · 비밀번호 찾기 · 이메일 인증 · 탈퇴 진행)과 release 에 없는 데모 경로 `/settings/developer` 를 넣지 않는다.
 - **정식 사용자 전용 화면은 guard 로 막는다.**
   - 계정 정보 화면이 선례다 — 게스트가 알림 탭 · 딥링크 · 앱 안 이동으로 `/settings/account` 에 오면 `lib/core/router/auth_guard.dart` 분기 (3) 이 `/settings` 로 돌린다.
   - 새 정식 전용 화면도 같은 분기에 조건 1개를 더한다.
@@ -2903,10 +2908,10 @@ bash scripts/deploy_email.sh dev hosting --apply
 
 - **포그라운드 표시:** Android 는 앱이 떠 있을 때 받은 알림을 로컬 알림(`flutter_local_notifications`)으로 띄우고, iOS 는 OS 기본 모양으로 띄운다.
   - Android 알림 채널은 `general` 하나다.
-- **탭 이동:** `data.route` 문자열이 허용 목록 `kNotificationRoutableRoutes`(`lib/features/notifications/application/notification_route.dart`)의 경로와 정확히 같을 때만 그 화면으로 가고, 목록 밖 · 없음 · 외부 URL 은 홈이다.
+- **탭 이동:** `data.route` 문자열이 허용 목록 `kNotificationRoutableRoutes`(킷 기본 5개와 앱이 `lib/features/notifications/application/app_notification_routes.dart` 에 더한 경로)의 경로와 정확히 같을 때만 그 화면으로 가고, 목록 밖 · 없음 · 외부 URL 은 홈이다.
   - 이동은 홈 화면이 그려진 뒤에 일어난다 — 앱이 종료된 상태에서 탭해도 스플래시 → 홈 → 대상 순서다.
   - 목록과 새 화면을 더하는 법은 [④ 알림 탭으로 열 화면](#-알림-탭으로-열-화면--허용-목록) 에 있다.
-- **결과 스택:** 허용 목록 가운데 홈이 아닌 경로(설정 · 계정 정보 · 약관 둘)는 홈 하위 route 라, 알림으로 열면 홈 → (설정) → 대상 스택이 만들어진다 — 계정 정보 화면은 홈 · 설정 · 계정 정보 3장, 설정 · 약관은 2장이고, 앱바 ← · Android 뒤로 · iOS 스와이프 뒤로로 홈까지 돌아온다.
+- **결과 스택:** 허용 목록 가운데 홈이 아닌 경로(킷 기본의 설정 · 계정 정보 · 약관 둘과 앱이 더한 경로)는 홈 하위 route 라, 알림으로 열면 홈 → (설정) → 대상 스택이 만들어진다 — 계정 정보 화면은 홈 · 설정 · 계정 정보 3장, 설정 · 약관은 2장이고, 앱바 ← · Android 뒤로 · iOS 스와이프 뒤로로 홈까지 돌아온다.
   - 홈이 맨 아래에 남으므로 계정 정보 화면 위에서도 다음 알림을 받아 이동한다.
   - 중간 화면(설정)도 보이지 않는 아래 장으로 그려지므로, 부모 화면에 처음 그려질 때 도는 작업을 넣으면 이 알림 경로에서도 돈다.
 - **로그아웃 · 탈퇴:** 로그아웃 직전에 이 기기의 토큰 문서를 지우고 알림 받기를 꺼짐으로 돌린다 — 같은 기기에 다른 계정으로 로그인하면 알림은 꺼짐으로 시작한다.
@@ -3718,7 +3723,7 @@ bash scripts/deploy_functions.sh dev --apply
 | 알림 색 | config 의 `brandColor` 하나 — 앱 안 알림과, 앱이 뒤에 있거나 꺼져 있을 때 Android 가 그리는 알림이 모두 이 색이다(빌드가 리소스 `notification_color` 를 만든다). 바꾸는 법은 [디자인 토큰 바꾸기](#디자인-토큰-바꾸기) 의 1번이고, 바꾼 뒤 다시 빌드한다 |
 | 앱 색 역할(버튼 · 스위치 등 Material 위젯과 킷 화면의 `primary` · `primaryContainer` 등) | `lib/core/theme/app_color_scheme.dart` 의 `buildAppColorScheme` 하나 — 기본 · 고대비 테마와 스플래시가 함께 바뀐다. 견본은 [디자인 토큰 바꾸기](#디자인-토큰-바꾸기) 의 [색 역할 직접 정하기](#색-역할-직접-정하기) |
 | 알림 문구 언어 추가 | 서버 `functions/src/messaging/test_push_copy.ts` 의 `TestPushLocale` · `TEST_PUSH_COPY` + 앱 `normalizeFcmLocale` 이 받는 언어 + `firestore.rules` fcmTokens 의 `locale` 허용 목록. ARB 와 별개다 |
-| 알림 탭으로 열 화면 | 새 화면은 홈 GoRoute 의 `routes` 안에 두고, 경로를 `kNotificationRoutableRoutes` 에 더한다 — 단계 · 넣지 않는 화면 · 정식 사용자 전용 화면은 [④ 알림 탭으로 열 화면](#-알림-탭으로-열-화면--허용-목록). 경로는 문자열이 정확히 같아야 하므로 query · 경로 변수는 쓸 수 없다 |
+| 알림 탭으로 열 화면 | 새 화면은 홈 GoRoute 의 `routes` 안에 두고, 경로를 `lib/features/notifications/application/app_notification_routes.dart` 의 `appNotificationRoutes` 에 더한다(킷 기본 5개는 이 목록과 상관없이 열린다) — 단계 · 넣지 않는 화면 · 정식 사용자 전용 화면은 [④ 알림 탭으로 열 화면](#-알림-탭으로-열-화면--허용-목록). 경로는 문자열이 정확히 같아야 하므로 query · 경로 변수는 쓸 수 없다 |
 | 앱 링크(딥링크)로 여는 화면 | Android 앱은 알림 data 의 `route` 를 앱 시작 경로로 받지 않도록 `lib/core/router/app_router.dart` 의 `overridePlatformDefaultLocation: true` 로 늘 스플래시에서 시작한다. MainActivity 에 App Links 를 붙이면 이 설정을 함께 다시 본다 |
 | 기기 토큰 만료 기간 | `kFcmTokenTtl`(`lib/features/notifications/domain/fcm_token.dart`) 하나. TTL 정책은 `expireAt` 필드 기준이라 다시 켜지 않아도 된다. 60일 넘게 늘리면 rules 의 `duration.value(60, 'd')` 도 고친다 |
 | 알림 섹션 위치 | `lib/features/settings/presentation/settings_screen.dart` 의 `const NotificationsSection()` 한 줄 |
@@ -4702,6 +4707,7 @@ merge 뒤 사용자가 손봐야 하는 판은 MAJOR 다 — 사용자 소유 �
 | 44 | `lib/features/terms/presentation/app_terms_documents.dart` | 약관 「상세 보기」 가 여는 문서(`buildAppTermsDocuments` — 이용약관 · 개인정보처리방침 주소) | 없음 | 충돌 없음(킷 판은 두 약관 모두 앱 안 화면) |
 | 45 | `android/app/src/main/res/xml/backup_rules.xml` · `android/app/src/main/res/xml/data_extraction_rules.xml` | 백업 · 기기 간 이동에서 뺄 내 앱 파일(각 절의 `<exclude>` 줄) | 중간 (킷이 뺄 경로를 더한다) | 같은 이름의 내 파일이 있어 merge 가 `CONFLICT (add/add)` 를 출력하면 파일마다 `git checkout --ours -- <파일>` 로 내 파일을 남기고, 세 절(`<full-backup-content>` · `<cloud-backup>` · `<device-transfer>`)마다 그 절의 마지막 `<exclude` 줄 다음에 같은 들여쓰기로 `<exclude domain="sharedpref" path="." />` 를 한 줄씩 더한 뒤 `git add <파일>` 한다 · `AndroidManifest.xml` 이 다른 이름의 내 규칙 파일을 가리켜 그 두 속성 줄이 충돌하면 내 두 줄만 남기고 내 규칙 파일 두 개의 세 절에 같은 줄을 더한 뒤 `git add android/app/src/main/AndroidManifest.xml <내 규칙 파일 두 개>` 한다(킷이 더한 두 파일은 쓰이지 않고 남는다) |
 | 46 | `lib/features/terms/presentation/app_terms_version.dart` | 약관 버전(`appTermsVersion` — 올리면 이미 동의한 사용자에게 다시 동의를 받는다) | 없음 | 충돌 없음(킷 판은 1) |
+| 47 | `lib/features/notifications/application/app_notification_routes.dart` | 알림 탭으로 열 화면에 더하는 경로 목록(`appNotificationRoutes` — 킷 기본 다섯 경로는 이 목록과 상관없이 열린다) | 없음 | 충돌 없음(킷 판은 빈 목록) |
 
 ### 확인 방법
 

@@ -32,10 +32,13 @@
 | 알림으로 계정 정보 화면을 열면 홈 · 설정 · 계정 정보 3장이 쌓이고 뒤로 2번이면 홈이다 | `test/core/router/app_router_nesting_test.dart` | T-172-STACK-01 |
 | 알림으로 연 계정 정보 화면 위에서 새 알림을 받아도 이동한다(홈 리스너가 스택 맨 아래에 남는다) | `test/core/router/app_router_nesting_test.dart` | T-172-LISTENER-01 |
 | 알림으로 계정 정보 화면을 열면 `screen_view` 가 `settings` · `account` 순서로 2건이다 | `test/core/router/app_router_nesting_test.dart` | T-172-ANALYTICS-01 |
-| 알림 탭으로 열 수 있는 화면은 허용 목록 `kNotificationRoutableRoutes` 5개이고, 문자열이 정확히 같을 때만 그 화면으로 간다 | `test/features/notifications/application/notification_route_test.dart` | T-17-PUSH-01 |
+| 알림 탭으로 열 수 있는 화면은 허용 목록 `kNotificationRoutableRoutes`(킷 기본 `kKitNotificationRoutes` 5개 + 앱이 `appNotificationRoutes` 에 더한 경로)이고, 문자열이 정확히 같을 때만 그 화면으로 간다 | `test/features/notifications/application/notification_route_test.dart` | T-17-PUSH-01 |
 
-- 허용 목록에 화면을 더하면 T-17-PUSH-01 의 기대 Set 에 1줄을 더하고,
+- 킷 기본 목록 `kKitNotificationRoutes` 에 화면을 더하면 T-17-PUSH-01 의 킷 기본 기대 Set 에 1줄을 더하고,
   `test/core/router/app_router_observers_test.dart` Test 2 · 3 의 재귀 개수에 1 을 더한다.
+- 앱이 `appNotificationRoutes`(`lib/features/notifications/application/app_notification_routes.dart`)에
+  더한 경로는 T-17-PUSH-01 의 합친 목록 시험과 T-172-ROUTER-01 이 따라 돌므로 허용 목록 시험은 고치지 않는다 —
+  새 화면의 route 를 등록했다면 재귀 개수는 위와 같이 1 을 더한다.
 
 ## Android 빌드 도구
 
