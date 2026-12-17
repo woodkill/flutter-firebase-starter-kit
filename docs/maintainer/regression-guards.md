@@ -101,8 +101,8 @@
 - 네 매퍼의 순서는 서버 거부(`details.reason`) → `classifyAppCheckRejection` → `isOfflineCallableFailure` → 나머지 code 분기다.
   판정을 앞 단계(서버 거부 · `classifyAppCheckRejection`) 앞으로 옮겼을 때 결과가 달라지는 곳은 회원탈퇴의 `unavailable` + `storage_cleanup_failed` 거부(T-17-WD-03) 하나이고,
   다른 서버 거부 · App Check 모양은 판정이 거짓인 code 라 판정을 그 앞으로 옮겨도 결과가 같다.
-  판정을 나머지 code 분기 뒤로 옮기면 각 매퍼의 기본 갈래가 details 없는 `unknown` 을 먼저 받아 네 매퍼의 `OFFLINE-AUTH-01` · `OFFLINE-DELETE-01` · `OFFLINE-DISCONNECT-01` · `OFFLINE-PUSH-01` 이 실패한다.
-- 오프라인 모양에서 Crashlytics 기록이 0 인지는 회원탈퇴 · 테스트 알림 · 제공자 측 연결 끊기 시험(`OFFLINE-DELETE-*` · `OFFLINE-PUSH-*` · `OFFLINE-DISCONNECT-*`)만 단언한다.
+  각 매퍼의 기본 갈래가 판정보다 먼저 details 없는 `unknown` 을 받게 되면 그 매퍼의 `OFFLINE-AUTH-01` · `OFFLINE-DELETE-01` · `OFFLINE-DISCONNECT-01` · `OFFLINE-PUSH-01` 이 실패한다.
+- 오프라인 모양에서 Crashlytics 기록이 0 인지는 회원탈퇴 · 테스트 알림 · 제공자 측 연결 끊기 매퍼의 시험만 단언한다(`OFFLINE-DELETE-*` · `OFFLINE-PUSH-*` · `OFFLINE-DISCONNECT-*` 와 code `unavailable` 을 쓰는 T-17-WD-03 · T-17-SEND-09).
   `OFFLINE-AUTH-01` · `OFFLINE-AUTH-02` 는 기록을 남기지 않는 Crashlytics 로 만든 저장소에서 결과 타입만 본다.
 - 시험은 Dart 쪽 예외 모양만 만든다 — `cloud_functions` 를 올릴 때는 iOS 플러그인의 `createFlutterError` 가
   오프라인 오류를 여전히 code `unknown` · details 없음으로 넘기는지 플러그인 원문으로 본다.
