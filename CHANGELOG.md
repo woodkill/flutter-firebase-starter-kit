@@ -14,6 +14,8 @@
 
 ## [Unreleased]
 
+## [1.0.0-rc.23] - 2026-12-18
+
 ### 사용자 조치
 
 - Kakao · Naver · LINE 을 켠 flavor 는 약관 버전(`lib/features/terms/presentation/app_terms_version.dart` 의 `appTermsVersion`)을 올린 앱 빌드를 내기 전에 `bash scripts/deploy_functions.sh <flavor> --apply` 로 함수를 다시 배포한다 — 이 판 전의 함수는 1 보다 큰 약관 버전을 받지 않아, 그 수단으로 처음 가입한 계정에 서버가 동의 기록을 쓰지 않는다. 약관 버전을 올리지 않으면 동작은 그대로다.
@@ -418,7 +420,8 @@
 - 앱 ID 변경 도구(`bin/rename.dart`)가 Android 앱 ID · iOS 번들 ID · 앱 이름 · Firebase 프로젝트 ID 접두어를 새 값으로 바꾼다(미리 보기가 기본).
 - 정적 분석: woody_lints · riverpod_lint 규칙으로 코드를 검사한다.
 
-[Unreleased]: https://github.com/woodkill/flutter-firebase-starter-kit/compare/v1.0.0-rc.22...HEAD
+[Unreleased]: https://github.com/woodkill/flutter-firebase-starter-kit/compare/v1.0.0-rc.23...HEAD
+[1.0.0-rc.23]: https://github.com/woodkill/flutter-firebase-starter-kit/releases/tag/v1.0.0-rc.23
 [1.0.0-rc.22]: https://github.com/woodkill/flutter-firebase-starter-kit/releases/tag/v1.0.0-rc.22
 [1.0.0-rc.21]: https://github.com/woodkill/flutter-firebase-starter-kit/releases/tag/v1.0.0-rc.21
 [1.0.0-rc.20]: https://github.com/woodkill/flutter-firebase-starter-kit/releases/tag/v1.0.0-rc.20
