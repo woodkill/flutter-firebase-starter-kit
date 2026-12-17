@@ -8,6 +8,7 @@
 //   S5: resource-exhausted → Failed(TooManyRequests)
 //   OFFLINE-DISCONNECT-01 · 02: details 없는 unknown(iOS 오프라인) →
 //        Failed(NoInternetConnection) · details 있는 unknown → Failed(ServiceUnavailable)
+//        · 둘 다 Crashlytics 기록 0
 //   S6: failed-precondition + provider_config → Failed(ProviderMisconfigured)
 //       (review IN-04 iteration 3) · anonymous_caller · reason 없음 → ServiceUnavailable
 //   S6m: (review IN-04 iteration 3) disconnectOutcomeFromFunctionsException 직접 —
@@ -112,6 +113,47 @@ void main() {
   }
 
   group('ServerDisconnectStep', () {
+    /// `recordError` 를 빈 응답으로 stub 한 Crashlytics mock 을 만든다.
+    _MockCrashlyticsService createRecordingCrashlytics() {
+      final crashlytics = _MockCrashlyticsService();
+      when(
+        () => crashlytics.recordError(
+          any(),
+          any(),
+          reason: any(named: 'reason'),
+          fatal: any(named: 'fatal'),
+        ),
+      ).thenAnswer((_) async {});
+      return crashlytics;
+    }
+
+    /// [crashlytics] 를 단 deps 로 Kakao 행을 돌린다.
+    Future<DisconnectOutcome> runKakaoRecordingTo(
+      CrashlyticsService crashlytics,
+    ) => _kakaoStep.run(
+      DisconnectDeps(
+        auth: mockAuth,
+        functions: mockFunctions,
+        googleSignIn: _MockGoogleSignIn(),
+        platform: TargetPlatform.android,
+        read: ProviderContainer.test().read,
+        crashlytics: crashlytics,
+      ),
+      reloginForFreshness: true,
+    );
+
+    /// [crashlytics] 에 기록이 한 번도 없었음을 단언한다.
+    void expectNoRecordIn(_MockCrashlyticsService crashlytics) {
+      verifyNever(
+        () => crashlytics.recordError(
+          any(),
+          any(),
+          reason: any(named: 'reason'),
+          fatal: any(named: 'fatal'),
+        ),
+      );
+    }
+
     test(
       'S1: Kakao — callable 이름 · 입력 {} · timeout alias · {ok: true} → Done',
       () async {
@@ -189,21 +231,23 @@ void main() {
     });
 
     test('OFFLINE-DISCONNECT-01: unknown(details 없음 · iOS 오프라인) → '
-        'Failed(NoInternetConnection)', () async {
+        'Failed(NoInternetConnection) · 기록 0', () async {
       stubCallableThrows(
         FirebaseFunctionsException(
           message: 'The Internet connection appears to be offline.',
           code: 'unknown',
         ),
       );
+      final crashlytics = createRecordingCrashlytics();
 
-      final outcome = await runKakao();
+      final outcome = await runKakaoRecordingTo(crashlytics);
 
       expect(failureOf(outcome), isA<NoInternetConnection>());
+      expectNoRecordIn(crashlytics);
     });
 
     test(
-      'OFFLINE-DISCONNECT-02: unknown(details 있음) → Failed(ServiceUnavailable)',
+      'OFFLINE-DISCONNECT-02: unknown(details 있음) → Failed(ServiceUnavailable) · 기록 0',
       () async {
         stubCallableThrows(
           FirebaseFunctionsException(
@@ -212,10 +256,12 @@ void main() {
             details: const <String, dynamic>{'source': 'server'},
           ),
         );
+        final crashlytics = createRecordingCrashlytics();
 
-        final outcome = await runKakao();
+        final outcome = await runKakaoRecordingTo(crashlytics);
 
         expect(failureOf(outcome), isA<ServiceUnavailable>());
+        expectNoRecordIn(crashlytics);
       },
     );
 
