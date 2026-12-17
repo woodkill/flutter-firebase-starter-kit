@@ -3069,6 +3069,9 @@ firebase deploy --only storage --project <your-project-id>
 - **App Check 차단 안내:** callable 함수가 App Check 로 거부되면 앱은 「요청을 확인하지 못했습니다. 잠시 후 다시 시도해 주세요. 계속되면 앱을 최신 버전으로 업데이트해 주세요.」(ARB `errorAppCheckFailed`)를 보이고 다시 로그인하라고 보내지 않는다.
   - 판정은 `classifyAppCheckRejection`(`lib/core/functions/callable_rejection.dart`) 하나가 하고 non-fatal `app_check_rejected_<함수 이름>` 을 남긴다 — 내 callable 을 부르는 코드도 `FirebaseFunctionsException` 을 이 함수에 먼저 넘긴다.
   - App Check 등록은 [App Check 등록 확인](setup.md#app-check-등록-확인) 이다.
+- **callable 오프라인 판정:** 기기가 오프라인이라 callable 함수가 실패하면 앱은 그 실패를 인터넷 연결 오류(`NoInternetConnection`)로 분류한다.
+  - 판정은 `isOfflineCallableFailure`(`lib/core/functions/offline_callable_failure.dart`) 하나가 하고 code `unavailable` · `deadline-exceeded` 와 details 없는 `unknown`(iPhone 이 오프라인 실패를 넘기는 모양)을 오프라인으로 본다 — 내 callable 을 부르는 코드도 서버 거부(`details.reason`)와 `classifyAppCheckRejection` 을 본 뒤 이 함수로 오프라인을 가른다.
+  - 내 함수가 `HttpsError` 를 code `unknown` 으로 details 없이 던지면 앱은 그 거부도 오프라인으로 안내한다 — 함수 안에서 잡지 못한 예외는 `internal` 로 가므로 여기에 들지 않는다.
 - **오프라인 배너는 없다:** 요청이 실패하면 인터넷 연결 오류 문구가 위 표면으로 나간다.
   - 늘 보이는 오프라인 배너가 필요하면 연결 감지 패키지를 더하고 그 상태를 앱 화면 틀에 그린다.
 

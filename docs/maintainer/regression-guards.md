@@ -88,6 +88,22 @@
 
 - 이 표의 시험은 `fvm flutter test test/features/auth/` 로 한 번에 돈다.
 
+## callable 오류 분류
+
+| 동작 | 가드 시험 파일 | 시험 ID |
+|---|---|---|
+| callable 실패의 오프라인 판정 `isOfflineCallableFailure` 는 code `unavailable` · `deadline-exceeded` 와 details 없는 `unknown` 에서만 참이고 message 는 보지 않는다 | `test/core/functions/offline_callable_failure_test.dart` | 없음 — 시험 `OFFLINE-PRED-01:` · `OFFLINE-PRED-02:` · `OFFLINE-PRED-03:` |
+| 인증 callable(로그인 · 재인증 · 계정 연결 · 연결 해제 · 인증 메일)의 오류 매퍼 `_mapFunctionsException` 은 details 없는 `unknown` 을 `NoInternetConnection` 으로, details 있는 `unknown` 을 `ServiceUnavailable` 로 바꾼다 | `test/features/auth/data/auth_repository_test.dart` | 없음 — 시험 `OFFLINE-AUTH-01:` · `OFFLINE-AUTH-02:` |
+| 회원탈퇴 callable 의 오류 매퍼 `_mapDeleteError` 는 details 없는 `unknown` 을 `NoInternetConnection` 으로, details 있는 `unknown` 을 `UnknownException` 으로 바꾸고, `unavailable` + `storage_cleanup_failed` 거부는 오프라인 판정보다 먼저 `ServiceUnavailable` 이 된다 | `test/features/settings/data/settings_repository_test.dart` | T-17-WD-03 · 시험 `OFFLINE-DELETE-01:` · `OFFLINE-DELETE-02:` |
+| 제공자 측 연결 끊기 callable 의 오류 매퍼 `disconnectOutcomeFromFunctionsException` 은 details 없는 `unknown` 을 `DisconnectFailed(NoInternetConnection)` 으로, details 있는 `unknown` 을 `DisconnectFailed(ServiceUnavailable)` 로 바꾼다 | `test/features/settings/data/disconnect/server_disconnect_step_test.dart` | 없음 — 시험 `OFFLINE-DISCONNECT-01:` · `OFFLINE-DISCONNECT-02:` |
+| 테스트 알림 callable 의 오류 매퍼 `TestPushClient._mapRejection` 은 details 없는 `unknown` 을 `TestPushFailed(NoInternetConnection)` 으로, details 있는 `unknown` 을 `TestPushFailed(ServiceUnavailable)` 로 바꾼다 | `test/features/notifications/data/test_push_client_test.dart` | 없음 — 시험 `OFFLINE-PUSH-01:` · `OFFLINE-PUSH-02:` |
+
+- 네 매퍼의 순서는 서버 거부(`details.reason`) → `classifyAppCheckRejection` → `isOfflineCallableFailure` → 나머지 code 분기다.
+  순서를 바꾸면 결과가 달라지는 곳은 회원탈퇴의 `unavailable` + `storage_cleanup_failed` 거부(T-17-WD-03) 하나이고,
+  다른 서버 거부 · App Check 모양은 판정이 거짓인 code 라 순서를 바꿔도 결과가 같다.
+- 시험은 Dart 쪽 예외 모양만 만든다 — `cloud_functions` 를 올릴 때는 iOS 플러그인의 `createFlutterError` 가
+  오프라인 오류를 여전히 code `unknown` · details 없음으로 넘기는지 플러그인 원문으로 본다.
+
 ## 로그인 화면
 
 | 동작 | 가드 시험 파일 | 시험 ID |
