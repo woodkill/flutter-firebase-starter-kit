@@ -3845,11 +3845,13 @@ bash scripts/deploy_functions.sh dev --apply
 
 3. **화면 파일 lib/features/app_update/presentation/update_required_screen.dart 를 만든다.**
    - 아이콘 · 제목 · 설명 · 버튼을 킷 디자인 토큰으로 그린다 — 문구와 모양은 내 앱에 맞게 바꿔도 된다.
+   - 스토어를 열지 못하면 버튼이 하단 알림 한 줄로 알린다.
 
    ```dart
    import 'dart:async';
 
    import 'package:flutter/material.dart';
+   import 'package:flutter/services.dart';
    import 'package:flutter_riverpod/flutter_riverpod.dart';
    import 'package:gap/gap.dart';
    import 'package:url_launcher/url_launcher.dart';
@@ -3910,9 +3912,7 @@ bash scripts/deploy_functions.sh dev --apply
                    if (storeUri != null) ...<Widget>[
                      Gap(spacing.xl),
                      FilledButton(
-                       onPressed: () => unawaited(
-                         launchUrl(storeUri, mode: LaunchMode.externalApplication),
-                       ),
+                       onPressed: () => unawaited(_openStore(context, storeUri)),
                        child: Text(l10n.updateRequiredAction),
                      ),
                    ],
@@ -3923,6 +3923,22 @@ bash scripts/deploy_functions.sh dev --apply
          ),
        );
      }
+   }
+
+   /// 스토어의 앱 페이지를 연다 — 열지 못하면 하단 알림 한 줄을 띄운다.
+   Future<void> _openStore(BuildContext context, Uri storeUri) async {
+     final messenger = ScaffoldMessenger.of(context);
+     final message = context.l10n.updateRequiredOpenFailed;
+     try {
+       if (await launchUrl(storeUri, mode: LaunchMode.externalApplication)) {
+         return;
+       }
+     } on PlatformException {
+       // 열 앱이 없다 — 아래에서 알린다.
+     }
+     messenger
+       ..hideCurrentSnackBar()
+       ..showSnackBar(SnackBar(content: KeepHangulWordsText(message)));
    }
    ```
 
@@ -3942,19 +3958,25 @@ bash scripts/deploy_functions.sh dev --apply
      "updateRequiredAction": "Update",
      "@updateRequiredAction": {
        "description": "Button on the minimum supported version block screen that opens the store page."
+     },
+     "updateRequiredOpenFailed": "Couldn't open the store. Please try again in a moment.",
+     "@updateRequiredOpenFailed": {
+       "description": "SnackBar shown on the minimum supported version block screen when the store page could not be opened."
      }
    ```
 
    ```json
      "updateRequiredTitle": "업데이트가 필요합니다",
      "updateRequiredBody": "지금 버전은 더 이상 쓸 수 없습니다. 스토어에서 최신 버전을 받아 주세요.",
-     "updateRequiredAction": "업데이트"
+     "updateRequiredAction": "업데이트",
+     "updateRequiredOpenFailed": "스토어를 열 수 없습니다. 잠시 뒤 다시 시도해 주세요."
    ```
 
    ```json
      "updateRequiredTitle": "アップデートが必要です",
      "updateRequiredBody": "このバージョンはご利用いただけません。ストアから最新バージョンをインストールしてください。",
-     "updateRequiredAction": "アップデート"
+     "updateRequiredAction": "アップデート",
+     "updateRequiredOpenFailed": "ストアを開けませんでした。しばらくしてからもう一度お試しください。"
    ```
 
    - 넣은 뒤 문구 코드를 다시 만든다.
