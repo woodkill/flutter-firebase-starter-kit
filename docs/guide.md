@@ -3714,6 +3714,295 @@ bash scripts/deploy_functions.sh dev --apply
 
 되돌리기: 함수를 킷 판 줄 `void handleAppLoginEvent(AppLoginEventInput input) {}` 로 되돌리고 더한 import 를 지운다 — 기록이 멈춘다.
 
+### 막는 화면 끼우기
+
+옛 버전 앱을 더 쓰지 못하게 하는 일처럼, 앱의 모든 화면 위에 닫을 수 없는 화면을 덮을 때 보는 절이다.
+- 킷은 `lib/features/app_block/presentation/app_block_screen.dart` 의 `buildAppBlockScreen` 이 돌려준 화면을 모든 화면 위에 덮고, 이 파일은 내 파일이다(킷 판은 막지 않는다).
+- 함수는 막을 때 화면을, 막지 않을 때 null 을 돌려주고, 함수 안에서 `input.watch(<내 provider>)` 로 지켜본 값이 바뀌면 킷이 그 순간 함수를 다시 부른다.
+- 로그인 전 화면(스플래시 · 온보딩 · 로그인 화면 등)도 덮이고, 로그인 상태와 상관없이 같다.
+- 화면을 가리는 자리이고, 옛 버전 앱의 서버 접근을 막는 장치가 아니다 — 서버에서 막으려면 서버 쪽에서 앱 버전을 본다.
+- 점검 안내처럼 다른 막는 화면도 같은 함수에서 돌려준다.
+
+알아 둘 동작:
+- 킷은 앱을 켤 때와 백그라운드에서 돌아올 때도 함수를 다시 부르므로, 함수는 화면만 돌려주고 다른 일을 하지 않는다.
+- 막는 화면은 화면 이동(Navigator) 밖에서 그려진다 — 막는 화면 안에서 대화상자 · 시트 · 다른 화면을 열 수 없고(`showDialog` · `Navigator.of` · `context.go` 가 오류를 던진다), `PopScope` 는 듣지 않는다.
+- 막는 화면 안에서는 버튼 · 스낵바 · 툴팁 · 글자 입력 · 링크 열기를 쓸 수 있다.
+- 막힌 동안 아래 앱에는 터치 · 키보드 · 화면 읽기 기능이 닿지 않고, 열려 있던 키보드는 내려간다.
+- 막힌 동안 Android 뒤로 가기는 앱을 화면에서 내린다(첫 화면에서 뒤로 간 것과 같다) — 다시 들어오면 막는 화면이 그대로 보인다.
+- 막힌 동안 iPhone 에서 화면 가장자리를 쓸어도 아래 화면은 뒤로 넘어가지 않는다.
+- 막힌 동안에도 아래 앱은 돈다 — 켜자마자 막혀도 아래에서 첫 화면 이동이 이어지고, 알림을 눌러 연 화면도 아래에서 열린다.
+- 풀리면 아래에서 보던 화면이 그대로 돌아온다 — 떠 있던 대화상자 · 시트 · 입력 글자가 남는다.
+- 미루려면(예: 기록 중에는 막지 않기) 함수 안에서 그 사정을 지켜보고 그동안 null 을 돌려준다 — 사정이 끝나 값이 바뀌면 그 순간 막힌다.
+- 함수가 오류를 던지면 킷은 막지 않고 오류 보고(Crashlytics)에 한 번 남긴다 — 보고에는 오류 타입만 남는다.
+
+**최소 지원 버전 안내 예시**
+- 설치된 앱의 빌드 번호가 Remote Config 에 게시한 최소 지원 빌드 번호보다 작으면 「업데이트가 필요합니다」 화면으로 막고, 그 화면의 버튼이 스토어의 앱 페이지를 연다.
+- 빌드 번호는 `pubspec.yaml` 의 `version:` 에서 `+` 뒤 숫자다(예: `1.2.0+12` 의 `12`).
+- 키가 없거나 값이 0 이하 · 정수가 아니면 막지 않는다(콘솔 값 오타가 모든 사용자를 막지 않는다).
+- 예시가 고치는 곳은 내 feature 폴더 lib/features/app_update/(새로 만든다) · `app_block_screen.dart` · `pubspec.yaml` 의 의존성 · ARB 세 파일이다.
+
+1. **앱 버전을 읽는 패키지를 더한다.**
+
+   ```bash
+   fvm flutter pub add package_info_plus
+   ```
+
+   - `pubspec.lock` 에서는 Windows 전용 전이 의존인 `win32` · `flutter_secure_storage_windows` 의 판도 함께 바뀐다.
+
+2. **판정 파일 lib/features/app_update/application/app_update_providers.dart 를 만든다.**
+   - 키 `minimum_build_number` 의 값보다 설치된 빌드 번호가 작으면 막아야 한다고 판정하고, 콘솔에 새 값을 게시하면 그 값을 따라간다.
+   - iPhone 의 스토어 버튼은 `appStoreId` 에 App Store 의 내 앱 ID(숫자)를 채울 때만 보인다 — Android 는 패키지 이름으로 Play 스토어의 앱 페이지를 연다.
+
+   ```dart
+   import 'dart:async';
+
+   import 'package:firebase_remote_config/firebase_remote_config.dart';
+   import 'package:flutter/foundation.dart';
+   import 'package:package_info_plus/package_info_plus.dart';
+   import 'package:riverpod_annotation/riverpod_annotation.dart';
+
+   import '../../../core/providers/firebase_providers.dart';
+
+   part 'app_update_providers.g.dart';
+
+   /// 최소 지원 빌드 번호의 Remote Config 키(데이터 유형 「숫자」)다.
+   ///
+   /// 키가 없거나 값이 0 이하 · 정수가 아니면 막지 않는다.
+   const String minimumBuildNumberKey = 'minimum_build_number';
+
+   /// App Store 의 내 앱 ID(숫자)다 — 비어 있으면 iPhone 에 스토어 버튼이 없다.
+   const String appStoreId = '';
+
+   /// 설치된 앱의 패키지 정보다.
+   @Riverpod(keepAlive: true)
+   Future<PackageInfo> appPackageInfo(Ref ref) => PackageInfo.fromPlatform();
+
+   /// Remote Config 의 최소 지원 빌드 번호다 — 콘솔 값이 바뀌면 바로 따라간다.
+   @Riverpod(keepAlive: true)
+   class MinimumBuildNumber extends _$MinimumBuildNumber {
+     @override
+     int build() {
+       if (!ref.watch(isFirebaseInitializedProvider)) return 0;
+       final rc = ref.watch(firebaseRemoteConfigProvider);
+       try {
+         final sub = rc.onConfigUpdated.listen(
+           (update) => unawaited(_applyUpdate(rc, update)),
+           onError: (Object _) {},
+         );
+         ref.onDispose(sub.cancel);
+       } on Object {
+         // 실시간 반영 없이 가져온 값으로 동작한다.
+       }
+       return rc.getInt(minimumBuildNumberKey);
+     }
+
+     Future<void> _applyUpdate(
+       FirebaseRemoteConfig rc,
+       RemoteConfigUpdate update,
+     ) async {
+       if (!update.updatedKeys.contains(minimumBuildNumberKey)) return;
+       try {
+         await rc.activate();
+       } on Object {
+         return;
+       }
+       if (!ref.mounted) return;
+       state = rc.getInt(minimumBuildNumberKey);
+     }
+   }
+
+   /// 지금 업데이트를 받아야 하는지 — 읽지 못하면 false(막지 않음)다.
+   @riverpod
+   bool isUpdateRequired(Ref ref) {
+     final minimum = ref.watch(minimumBuildNumberProvider);
+     if (minimum <= 0) return false;
+     return ref
+         .watch(appPackageInfoProvider)
+         .when(
+           data: (info) {
+             final installed = int.tryParse(info.buildNumber);
+             return installed != null && installed > 0 && installed < minimum;
+           },
+           loading: () => false,
+           error: (_, _) => false,
+         );
+   }
+
+   /// 이 앱의 스토어 주소를 돌려준다 — 열 주소가 없으면 null 이다.
+   Uri? resolveStoreUri(PackageInfo info) => switch (defaultTargetPlatform) {
+     TargetPlatform.android => Uri.https(
+       'play.google.com',
+       '/store/apps/details',
+       <String, String>{'id': info.packageName},
+     ),
+     TargetPlatform.iOS when appStoreId.isNotEmpty => Uri.https(
+       'apps.apple.com',
+       '/app/id$appStoreId',
+     ),
+     _ => null,
+   };
+   ```
+
+3. **화면 파일 lib/features/app_update/presentation/update_required_screen.dart 를 만든다.**
+   - 아이콘 · 제목 · 설명 · 버튼을 킷 디자인 토큰으로 그린다 — 문구와 모양은 내 앱에 맞게 바꿔도 된다.
+
+   ```dart
+   import 'dart:async';
+
+   import 'package:flutter/material.dart';
+   import 'package:flutter_riverpod/flutter_riverpod.dart';
+   import 'package:gap/gap.dart';
+   import 'package:url_launcher/url_launcher.dart';
+
+   import '../../../core/l10n/l10n_extensions.dart';
+   import '../../../core/theme/theme_extensions.dart';
+   import '../../../shared/widgets/keep_hangul_words_text.dart';
+   import '../application/app_update_providers.dart';
+
+   /// 새 버전을 받아야 앱을 쓸 수 있다고 알리는 막는 화면이다.
+   class UpdateRequiredScreen extends ConsumerWidget {
+     /// [UpdateRequiredScreen] 을 생성한다.
+     const UpdateRequiredScreen({super.key});
+
+     @override
+     Widget build(BuildContext context, WidgetRef ref) {
+       final l10n = context.l10n;
+       final spacing = context.appSpacing;
+       final typography = context.appTypography;
+       final colorScheme = context.colorScheme;
+       final storeUri = ref
+           .watch(appPackageInfoProvider)
+           .when(
+             data: resolveStoreUri,
+             loading: () => null,
+             error: (_, _) => null,
+           );
+
+       return Scaffold(
+         body: SafeArea(
+           child: Center(
+             child: Padding(
+               padding: EdgeInsets.all(spacing.lg),
+               child: Column(
+                 mainAxisSize: MainAxisSize.min,
+                 children: <Widget>[
+                   Icon(
+                     Icons.system_update,
+                     size: context.appIconSizes.xxl,
+                     color: colorScheme.primary,
+                   ),
+                   Gap(spacing.lg),
+                   KeepHangulWordsText(
+                     l10n.updateRequiredTitle,
+                     style: typography.titleLarge.copyWith(
+                       color: colorScheme.onSurface,
+                     ),
+                     textAlign: TextAlign.center,
+                   ),
+                   Gap(spacing.sm),
+                   KeepHangulWordsText(
+                     l10n.updateRequiredBody,
+                     style: typography.bodyMedium.copyWith(
+                       color: colorScheme.onSurfaceVariant,
+                     ),
+                     textAlign: TextAlign.center,
+                   ),
+                   if (storeUri != null) ...<Widget>[
+                     Gap(spacing.xl),
+                     FilledButton(
+                       onPressed: () => unawaited(
+                         launchUrl(storeUri, mode: LaunchMode.externalApplication),
+                       ),
+                       child: Text(l10n.updateRequiredAction),
+                     ),
+                   ],
+                 ],
+               ),
+             ),
+           ),
+         ),
+       );
+     }
+   }
+   ```
+
+4. **ARB 세 파일에 문구를 더한다.**
+   - `lib/l10n/app_en.arb` · `app_ko.arb` · `app_ja.arb` 마다 마지막 항목 뒤에 쉼표를 붙이고 닫는 `}` 앞에 아래 줄을 차례로 넣는다.
+   - 첫 블록은 `app_en.arb`, 둘째 블록은 `app_ko.arb`, 셋째 블록은 `app_ja.arb` 에 넣는다.
+
+   ```json
+     "updateRequiredTitle": "Update required",
+     "@updateRequiredTitle": {
+       "description": "Title of the block screen shown when the installed build is older than the minimum supported build."
+     },
+     "updateRequiredBody": "This version can no longer be used. Install the latest version from the store.",
+     "@updateRequiredBody": {
+       "description": "Body of the minimum supported version block screen."
+     },
+     "updateRequiredAction": "Update",
+     "@updateRequiredAction": {
+       "description": "Button on the minimum supported version block screen that opens the store page."
+     }
+   ```
+
+   ```json
+     "updateRequiredTitle": "업데이트가 필요합니다",
+     "updateRequiredBody": "지금 버전은 더 이상 쓸 수 없습니다. 스토어에서 최신 버전을 받아 주세요.",
+     "updateRequiredAction": "업데이트"
+   ```
+
+   ```json
+     "updateRequiredTitle": "アップデートが必要です",
+     "updateRequiredBody": "このバージョンはご利用いただけません。ストアから最新バージョンをインストールしてください。",
+     "updateRequiredAction": "アップデート"
+   ```
+
+   - 넣은 뒤 문구 코드를 다시 만든다.
+
+   ```bash
+   fvm flutter gen-l10n
+   ```
+
+5. **`app_block_screen.dart` 의 함수를 바꾼다.**
+   - 파일은 `lib/features/app_block/presentation/app_block_screen.dart` 다.
+   - `import 'app_block_slot.dart';` 바로 위에 아래 import 두 줄을 더한다.
+   - 킷 판 함수 줄 `Widget? buildAppBlockScreen(AppBlockScreenInput input) => null;` 을 아래 함수로 바꾼다.
+
+   ```dart
+   import '../../app_update/application/app_update_providers.dart';
+   import '../../app_update/presentation/update_required_screen.dart';
+   ```
+
+   ```dart
+   Widget? buildAppBlockScreen(AppBlockScreenInput input) =>
+       input.watch(isUpdateRequiredProvider) ? const UpdateRequiredScreen() : null;
+   ```
+
+6. **코드를 만들고 분석 · 시험을 돌린다.**
+   - `App` 을 그리는 킷 시험은 이 함수 대신 막지 않는 시험용 함수를 넘겨 그리므로 함수를 채워도 그대로 돈다.
+
+   ```bash
+   fvm dart run build_runner build --delete-conflicting-outputs
+   fvm flutter analyze
+   fvm dart analyze
+   fvm flutter test
+   ```
+
+7. **Firebase 콘솔의 Remote Config 에 키를 더하고 게시한다.**
+   - 콘솔 화면 순서는 「앱 운영하기」 의 「Kill Switch 로 로그인 수단 막기」 단계와 같고, 막을 flavor 의 프로젝트에서 한다.
+   - 「매개변수 이름(키)」 은 `minimum_build_number`, 「데이터 유형」 은 「숫자」, 기본값(「Default value」)은 `0` 이다.
+   - 막을 때는 값을 막을 빌드 번호보다 1 큰 값으로 바꿔 게시한다(예: 빌드 번호 12 까지 막으려면 `13`).
+
+**확인 방법:** 값을 설치한 앱의 빌드 번호보다 1 큰 값으로 게시하면 「업데이트가 필요합니다」 화면이 덮이고, `0` 으로 바꿔 게시하면 보던 화면이 그대로 돌아온다.
+
+**언제 반영되나:** 앱은 켤 때 가져온 값으로 판정한다.
+- dev 는 켤 때마다 새 값을 가져오고, stg · prod 는 마지막으로 가져온 지 12시간이 지나야 새로 가져온다.
+- 예시 파일은 첫 화면부터 실시간 반영을 열어, 앱이 앞에 있는 동안 게시한 값은 다시 켜지 않아도 곧 반영된다(12시간 간격과 상관없다).
+- 백그라운드에 있는 동안은 실시간 반영이 멈추고, 앞으로 돌아오면 그 사이 게시한 값이 반영된다.
+- 켤 때는 앱 버전을 읽은 뒤 판정하므로 스플래시가 잠깐 보인 뒤 막는 화면이 덮인다.
+
+되돌리기: 함수를 킷 판 줄 `Widget? buildAppBlockScreen(AppBlockScreenInput input) => null;` 로 되돌리고 더한 import 두 줄을 지운다 — 막는 화면이 더는 뜨지 않는다.
+
 ### 바꿀 수 있는 지점
 
 | 바꾸고 싶은 것 | 고칠 곳 |
@@ -3736,6 +4025,7 @@ bash scripts/deploy_functions.sh dev --apply
 | 약관 「상세 보기」 가 웹 문서를 열게 하기 | `lib/features/terms/presentation/app_terms_documents.dart` 의 `buildAppTermsDocuments` 가 두 약관의 주소를 돌려준다(킷 판은 두 약관 모두 앱 안 화면) — 단계는 위 [약관 문서를 웹 주소로 열기](#약관-문서를-웹-주소로-열기) |
 | 약관을 고친 뒤 이미 동의한 사용자에게 다시 동의 받기 | `lib/features/terms/presentation/app_terms_version.dart` 의 `appTermsVersion` 을 1 올린다(킷 판은 1). Kakao · Naver · LINE 을 켠 flavor 는 올린 빌드를 내기 전에 저장소의 함수를 배포해 둔다 — 단계는 위 [약관을 고친 뒤 동의 다시 받기](#약관을-고친-뒤-동의-다시-받기) |
 | 로그인 시트 · 화면 이벤트 받기(예: 어느 수단을 눌렀는지 기록) | `lib/features/auth/presentation/app_login_events.dart` 의 `handleAppLoginEvent` 를 기록 코드로 바꾼다(킷 판은 빈 함수). 킷은 열림 · 누른 수단 · 끝난 방식 · 로그인 없이 닫힘을 고정 문자열 값으로 넘기고 기록은 하지 않는다 — 단계는 위 [로그인 시트 · 화면 이벤트 받기](#로그인-시트--화면-이벤트-받기) |
+| 모든 화면 위에 막는 화면 덮기(예: 최소 지원 버전 안내) | `lib/features/app_block/presentation/app_block_screen.dart` 의 `buildAppBlockScreen` 이 막을 화면을 돌려준다(킷 판은 막지 않는다) — 단계와 최소 지원 버전 안내 예시는 위 [막는 화면 끼우기](#막는-화면-끼우기) |
 | Storage 경로 · 크기 · 형식 | `storage.rules` 의 그 줄(예: 5MB = `5 * 1024 * 1024`) + rules 시험 경계 경우 → `pnpm test:rules`. 크기를 바꾸면 `kProfilePhotoMaxBytes` 도, 경로를 바꾸면 `profilePhotoPath` 도 고친다 |
 | 올리는 사진 크기 | `profile_photo_repository.dart` 의 `pickImage` 인자(`maxWidth` · `imageQuality`) |
 | 사진 고르는 중 앱이 종료되면 | 킷은 되찾지 않는다 — Android 는 갤러리가 떠 있는 동안 메모리가 모자라 앱이 종료되면 고른 사진이 사라진다. 필요하면 계정 정보 화면에 들어올 때 `ImagePicker.retrieveLostData()`(Android 전용)를 한 번 보고, 파일이 있으면 `ProfilePhotoRepository` 의 올리기 단계를 이어 간다 |
@@ -4215,6 +4505,7 @@ ATT(App Tracking Transparency)는 iOS 앱이 다른 회사의 앱 · 웹사이�
 출시한 앱을 운영하면서 하는 일 — 로그인 수단 버튼을 급히 숨기기, 오류 보고 · 사용 통계 확인, 시험 알림 보내기, 게스트 계정 정리, 호출 횟수 제한 기록 정리 — 을 모은다.
 - 예시는 dev flavor 기준이다.
 - flavor 마다 Firebase 프로젝트가 다르므로 콘솔 작업은 그 flavor 의 프로젝트에서 한다.
+- 최소 지원 버전을 올려 옛 앱을 막는 일은 [막는 화면 끼우기](#막는-화면-끼우기) 를 본다.
 
 ### Kill Switch 로 로그인 수단 막기
 
@@ -4711,6 +5002,7 @@ merge 뒤 사용자가 손봐야 하는 판은 MAJOR 다 — 사용자 소유 �
 | 45 | `android/app/src/main/res/xml/backup_rules.xml` · `android/app/src/main/res/xml/data_extraction_rules.xml` | 백업 · 기기 간 이동에서 뺄 내 앱 파일(각 절의 `<exclude>` 줄) | 중간 (킷이 뺄 경로를 더한다) | 같은 이름의 내 파일이 있어 merge 가 `CONFLICT (add/add)` 를 출력하면 파일마다 `git checkout --ours -- <파일>` 로 내 파일을 남기고, 세 절(`<full-backup-content>` · `<cloud-backup>` · `<device-transfer>`)마다 그 절의 마지막 `<exclude` 줄 다음에 같은 들여쓰기로 `<exclude domain="sharedpref" path="." />` 를 한 줄씩 더한 뒤 `git add <파일>` 한다 · `AndroidManifest.xml` 이 다른 이름의 내 규칙 파일을 가리켜 그 두 속성 줄이 충돌하면 내 두 줄만 남기고 내 규칙 파일 두 개의 세 절에 같은 줄을 더한 뒤 `git add android/app/src/main/AndroidManifest.xml <내 규칙 파일 두 개>` 한다(킷이 더한 두 파일은 쓰이지 않고 남는다) |
 | 46 | `lib/features/terms/presentation/app_terms_version.dart` | 약관 버전(`appTermsVersion` — 올리면 이미 동의한 사용자에게 다시 동의를 받는다) | 없음 | 충돌 없음(킷 판은 1) |
 | 47 | `lib/features/notifications/application/app_notification_routes.dart` | 알림 탭으로 열 화면에 더하는 경로 목록(`appNotificationRoutes` — 킷 기본 다섯 경로는 이 목록과 상관없이 열린다) | 없음 | 충돌 없음(킷 판은 빈 목록) |
+| 48 | `lib/features/app_block/presentation/app_block_screen.dart` | 모든 화면 위에 덮을 막는 화면(`buildAppBlockScreen` — 지금 막을 화면을 돌려주고, 막지 않으면 null) | 없음 | 충돌 없음(킷 판은 막지 않는다) |
 
 ### 확인 방법
 
