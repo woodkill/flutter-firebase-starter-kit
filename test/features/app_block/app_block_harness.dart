@@ -2,6 +2,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_starter_kit/core/crashlytics/crashlytics_service.dart';
@@ -143,6 +144,12 @@ class RecordingCrashlytics extends Fake implements CrashlyticsService {
   /// 받은 오류 객체들.
   final List<Object> errors = <Object>[];
 
+  /// 받은 스택들.
+  final List<StackTrace?> stacks = <StackTrace?>[];
+
+  /// 호출된 순간의 scheduler phase 들.
+  final List<SchedulerPhase> phases = <SchedulerPhase>[];
+
   @override
   bool get isEnabled => true;
 
@@ -155,6 +162,8 @@ class RecordingCrashlytics extends Fake implements CrashlyticsService {
   }) async {
     reasons.add(reason);
     errors.add(error);
+    stacks.add(stack);
+    phases.add(SchedulerBinding.instance.schedulerPhase);
   }
 }
 
