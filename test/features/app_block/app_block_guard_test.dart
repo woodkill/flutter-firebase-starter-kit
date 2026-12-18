@@ -115,6 +115,11 @@ void main() {
       );
       expect(find.byKey(kBlockScreenKey), findsNothing);
       expect(harness.crashlytics.reasons, hasLength(1));
+      // provider 가 감싼 ProviderException 이 아니라 가장 안쪽 원인 타입을 남긴다.
+      final recorded = harness.crashlytics.errors.single.toString();
+      expect(recorded, contains('StateError'));
+      expect(recorded, isNot(contains('ProviderException')));
+      expect(recorded, isNot(contains('secret-38')));
 
       harness.container.read(_throwSwitchProvider.notifier).recover();
       await tester.pumpAndSettle();

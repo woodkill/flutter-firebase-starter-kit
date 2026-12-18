@@ -5,6 +5,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/misc.dart' show ProviderException;
 
 import '../../../core/crashlytics/crashlytics_service.dart';
 import '../../../core/theme/app_system_bars.dart';
@@ -106,10 +107,14 @@ class _AppBlockOverlayState extends ConsumerState<AppBlockOverlay>
     }
   }
 
-  /// 막는 화면 함수의 실패를 State 당 한 번, 오류 타입만 기록한다.
+  /// 막는 화면 함수의 실패를 State 당 한 번, 원인 오류 타입만 기록한다.
   void _recordFailure(Object error, StackTrace stack) {
     if (_hasRecordedFailure) return;
     _hasRecordedFailure = true;
+    final (Object cause, StackTrace causeStack) = _unwrapProviderException(
+      error,
+      stack,
+    );
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       final CrashlyticsService crashlytics = ref.read(
@@ -117,12 +122,27 @@ class _AppBlockOverlayState extends ConsumerState<AppBlockOverlay>
       );
       unawaited(
         crashlytics.recordError(
-          StateError('app block screen builder failed: ${error.runtimeType}'),
-          stack,
+          StateError('app block screen builder failed: ${cause.runtimeType}'),
+          causeStack,
           reason: AppBlockOverlay.screenBuilderErrorReason,
         ),
       );
     });
+  }
+
+  /// 지켜본 provider 의 오류는 [ProviderException] 으로(겹으로도) 감싸 오므로
+  /// 가장 안쪽 원인과 그 스택을 꺼낸다.
+  static (Object, StackTrace) _unwrapProviderException(
+    Object error,
+    StackTrace stack,
+  ) {
+    var cause = error;
+    var causeStack = stack;
+    while (cause is ProviderException) {
+      causeStack = cause.stackTrace;
+      cause = cause.exception;
+    }
+    return (cause, causeStack);
   }
 
   /// 막는 화면 안의 보통 위젯(툴팁 · 텍스트 입력 · 스낵바)이 쓰는 조상을 둔다.
