@@ -2,6 +2,7 @@
 // (내 막는 화면은 app_block_screen.dart 에 둔다).
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -96,12 +97,18 @@ class _AppBlockOverlayState extends ConsumerState<AppBlockOverlay>
   }
 
   /// 막는 화면 함수를 부른다 — 던지면 막지 않는다.
+  ///
+  /// debug 실행에서는 원인 오류 타입을 콘솔에도 남긴다(메시지는 남기지 않는다).
   Widget? _callScreenBuilder(AppBlockScreenBuilder buildScreen) {
     try {
       return buildScreen(
         AppBlockScreenInput(context: context, watch: ref.watch),
       );
     } on Object catch (error, stack) {
+      if (kDebugMode) {
+        final (Object cause, _) = _unwrapProviderException(error, stack);
+        debugPrint('app_block screen builder failed: ${cause.runtimeType}');
+      }
       _recordFailure(error, stack);
       return null;
     }
