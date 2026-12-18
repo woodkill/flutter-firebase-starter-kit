@@ -46,6 +46,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../../../helpers/app_block_fakes.dart';
+
 class _MockMessagingService extends Mock implements MessagingService {}
 
 class _MockFcmTokenRepository extends Mock implements FcmTokenRepository {}
@@ -621,7 +623,7 @@ void main() {
             messagingServiceProvider.overrideWithValue(h.messaging),
             fcmTokenRepositoryProvider.overrideWithValue(h.repository),
           ],
-          child: const App(),
+          child: const App(appBlockScreenBuilder: noAppBlockScreen),
         ),
       );
       await tester.pump(const Duration(milliseconds: 50));

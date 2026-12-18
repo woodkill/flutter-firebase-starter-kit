@@ -9,6 +9,8 @@ import 'package:flutter_starter_kit/l10n/generated/app_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'helpers/app_block_fakes.dart';
+
 /// Phase 10 Plan 05 이후: GoRouter.initialLocation 이 `/splash` 로 변경되었고
 /// SplashScreen 이 최소 대기 후 [context.go] 를 호출하여 resolveAuthRedirect 가 최종
 /// 경로를 결정한다. 여기서는 다음 조건이 모두 만족되면 Home 까지 도달함을
@@ -41,7 +43,7 @@ void main() {
     await tester.pumpWidget(
       ProviderScope(
         overrides: [isFirebaseInitializedProvider.overrideWithValue(false)],
-        child: const App(),
+        child: const App(appBlockScreenBuilder: noAppBlockScreen),
       ),
     );
 

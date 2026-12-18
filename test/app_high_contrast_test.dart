@@ -8,6 +8,7 @@ import 'package:flutter_starter_kit/features/home/presentation/home_screen.dart'
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'helpers/app_block_fakes.dart';
 import 'helpers/planning_docs.dart';
 import 'helpers/source_text.dart';
 
@@ -46,7 +47,7 @@ void main() {
     await tester.pumpWidget(
       ProviderScope(
         overrides: [isFirebaseInitializedProvider.overrideWithValue(false)],
-        child: const App(),
+        child: const App(appBlockScreenBuilder: noAppBlockScreen),
       ),
     );
     // 스플래시 최소 대기(1ms) + 리다이렉트 → 홈 도착 대기.

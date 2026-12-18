@@ -21,6 +21,8 @@ import 'package:flutter_starter_kit/features/splash/presentation/splash_frame.da
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../../helpers/app_block_fakes.dart';
+
 /// OS 라이트 기본값 — 라이트 막 · 대비 강제 · 어두운 아이콘.
 const SystemUiOverlayStyle _lightDefault = SystemUiOverlayStyle(
   systemNavigationBarColor: Color(0xE6FFFFFF),
@@ -95,7 +97,7 @@ Future<void> _pumpWithRegion(
 Future<void> _pumpApp(WidgetTester tester) => tester.pumpWidget(
   ProviderScope(
     overrides: [isFirebaseInitializedProvider.overrideWithValue(false)],
-    child: const App(),
+    child: const App(appBlockScreenBuilder: noAppBlockScreen),
   ),
 );
 
