@@ -21,11 +21,14 @@ import 'package:flutter_starter_kit/core/providers/firebase_providers.dart'
     show firebaseAuthProvider, isFirebaseInitializedProvider;
 import 'package:flutter_starter_kit/core/router/app_router.dart'
     show appRouterProvider;
+import 'package:flutter_starter_kit/features/app_block/presentation/app_block_slot.dart'
+    show AppBlockScreenBuilder;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'app_block_fakes.dart';
 import 'terms_document_fakes.dart';
 
 class _MockFirebaseAuth extends Mock implements fb.FirebaseAuth {}
@@ -71,11 +74,14 @@ ProviderContainer buildRouteTableContainer() => ProviderContainer(
 /// production 과 같은 모양의 analytics observer · [AnalyticsService] 를 mock
 /// [FirebaseAnalytics] 에 연결해 `screen_view` 발신을 계측한다.
 /// 약관 문서 자리는 킷 판 · 가짜 launcher 로 둔다(사용자 파일을 채운 저장소에서도
-/// 킷 판 그대로 그린다). [extraOverrides] 는 기본 override 뒤에 붙는다 — 설정 · 계정 화면처럼 실
+/// 킷 판 그대로 그린다). 막는 화면 자리는 「없음」 함수로 둔다(사용자 파일을 채운
+/// 저장소에서도 막지 않고 그린다) — [appBlockScreenBuilder] 로 시험용 함수를 넘길
+/// 수 있다. [extraOverrides] 는 기본 override 뒤에 붙는다 — 설정 · 계정 화면처럼 실
 /// Firebase 에 닿는 화면을 그릴 때 그 화면의 의존성을 여기서 바꾼다.
 Future<ProductionApp> pumpProductionApp(
   WidgetTester tester, {
   List<Override> extraOverrides = const <Override>[],
+  AppBlockScreenBuilder appBlockScreenBuilder = noAppBlockScreen,
 }) async {
   SharedPreferences.setMockInitialValues({});
   SplashConfig.overrideMinDuration = const Duration(milliseconds: 1);
@@ -111,7 +117,10 @@ Future<ProductionApp> pumpProductionApp(
   addTearDown(container.dispose);
 
   await tester.pumpWidget(
-    UncontrolledProviderScope(container: container, child: const App()),
+    UncontrolledProviderScope(
+      container: container,
+      child: App(appBlockScreenBuilder: appBlockScreenBuilder),
+    ),
   );
   await tester.pump(const Duration(milliseconds: 50));
   await tester.pumpAndSettle();
