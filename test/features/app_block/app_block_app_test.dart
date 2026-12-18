@@ -1,7 +1,10 @@
 // 막는 화면 덮개 — 실제 App 과 production 라우터 위에서 막는 화면이 어느 화면이든
 // 덮고, 풀리면 보던 화면이 그대로 돌아오는지 본다. 사용자 파일의 자리 함수 대신
 // 시험용 막는 함수([blockWhenSwitchOn])를 넘긴다.
+import 'dart:async';
+
 import 'package:firebase_auth/firebase_auth.dart' as fb;
+import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart';
 import 'package:flutter_starter_kit/app.dart';
@@ -12,7 +15,10 @@ import 'package:flutter_starter_kit/core/config/splash_config.dart';
 import 'package:flutter_starter_kit/core/error/result.dart';
 import 'package:flutter_starter_kit/core/providers/firebase_providers.dart';
 import 'package:flutter_starter_kit/core/router/app_routes.dart';
+import 'package:flutter_starter_kit/features/auth/application/session_ending.dart';
 import 'package:flutter_starter_kit/features/auth/data/auth_repository.dart';
+import 'package:flutter_starter_kit/features/auth/domain/user.dart';
+import 'package:flutter_starter_kit/features/auth/presentation/_widgets/auth_in_progress_overlay.dart';
 import 'package:flutter_starter_kit/features/auth/presentation/email_signup_screen.dart';
 import 'package:flutter_starter_kit/features/auth/presentation/login_screen.dart';
 import 'package:flutter_starter_kit/features/auth/presentation/verify_email_screen.dart';
@@ -126,5 +132,112 @@ void main() {
         expect(tester.takeException(), isNull);
       });
     }
+
+    final userStates = <String, User?>{
+      '로그인 전': null,
+      '둘러보기': User(
+        uid: 'guest-38',
+        emailVerified: false,
+        createdAt: DateTime.utc(2026),
+      ),
+      '로그인 뒤': User(
+        uid: 'member-38',
+        email: 'member@example.com',
+        emailVerified: true,
+        createdAt: DateTime.utc(2026),
+        providerIds: const <String>['password'],
+      ),
+    };
+    for (final MapEntry(key: state, value: user) in userStates.entries) {
+      testWidgets('T-38-APP-03: $state 상태의 홈 위에서 막히고 풀리면 그대로다', (tester) async {
+        final app = await pumpProductionApp(
+          tester,
+          appBlockScreenBuilder: blockWhenSwitchOn,
+          extraOverrides: [
+            ..._signedOutScreenOverrides(),
+            currentUserProvider.overrideWith((ref) => user),
+          ],
+        );
+        expect(app.container.read(currentUserProvider), user);
+        final home = find.byType(HomeScreen);
+        expect(home.hitTestable(), findsOneWidget);
+
+        app.container.read(appBlockSwitchProvider.notifier).set(true);
+        await tester.pump();
+        expect(home, findsOneWidget);
+        expect(home.hitTestable(), findsNothing);
+        expect(find.byKey(kBlockScreenKey).hitTestable(), findsOneWidget);
+
+        app.container.read(appBlockSwitchProvider.notifier).set(false);
+        await tester.pump();
+        expect(find.byKey(kBlockScreenKey), findsNothing);
+        expect(home.hitTestable(), findsOneWidget);
+        expect(app.router.state.matchedLocation, AppRoutes.home);
+        expect(tester.takeException(), isNull);
+      });
+    }
+
+    testWidgets('T-38-STACK-01: 탈퇴 진행 오버레이 위에서도 막는 화면만 눌린다', (tester) async {
+      final app = await pumpProductionApp(
+        tester,
+        appBlockScreenBuilder: blockWhenSwitchOn,
+      );
+      app.container
+          .read(sessionEndingProvider.notifier)
+          .beginWithdrawalCleanup();
+      await tester.pump(const Duration(milliseconds: 400));
+      // 진행 오버레이의 AbsorbPointer 는 입력을 삼키지만 hit 경로에 자신을 넣지
+      // 않는다 — 오버레이를 바로 감싼 Stack 이 hit 경로에 드는지로 본다.
+      final progress = find.byType(AuthInProgressOverlay);
+      final progressLayer = find
+          .ancestor(of: progress, matching: find.byType(Stack))
+          .first;
+      expect(progressLayer.hitTestable(), findsOneWidget);
+
+      app.container.read(appBlockSwitchProvider.notifier).set(true);
+      await tester.pump();
+      expect(find.text('BLOCK_BUTTON').hitTestable(), findsOneWidget);
+      expect(progress, findsOneWidget);
+      expect(progressLayer.hitTestable(), findsNothing);
+
+      app.container.read(appBlockSwitchProvider.notifier).set(false);
+      await tester.pump();
+      expect(find.byKey(kBlockScreenKey), findsNothing);
+      expect(progressLayer.hitTestable(), findsOneWidget);
+
+      // 진행 상한 타이머가 남은 채 끝나지 않게 상한을 넘긴다.
+      await tester.pump(const Duration(seconds: 31));
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('T-38-STACK-02: 아래 대화상자는 막힌 동안 눌리지 않고 풀리면 그대로 눌린다', (
+      tester,
+    ) async {
+      final app = await pumpProductionApp(
+        tester,
+        appBlockScreenBuilder: blockWhenSwitchOn,
+      );
+      unawaited(
+        showDialog<void>(
+          context: tester.element(find.byType(HomeScreen)),
+          builder: (_) => const AlertDialog(content: Text('UNDER_DIALOG')),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final dialog = find.text('UNDER_DIALOG');
+      expect(dialog.hitTestable(), findsOneWidget);
+
+      app.container.read(appBlockSwitchProvider.notifier).set(true);
+      await tester.pump();
+      expect(dialog, findsOneWidget);
+      expect(dialog.hitTestable(), findsNothing);
+      expect(find.byKey(kBlockScreenKey).hitTestable(), findsOneWidget);
+
+      app.container.read(appBlockSwitchProvider.notifier).set(false);
+      await tester.pump();
+      expect(find.byKey(kBlockScreenKey), findsNothing);
+      expect(dialog.hitTestable(), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
   });
 }
