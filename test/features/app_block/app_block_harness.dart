@@ -233,6 +233,21 @@ class DetailBodyState extends ConsumerState<DetailBody> {
   );
 }
 
+/// 아래 앱의 어두운 AppBar 화면 — 상태 표시줄 아이콘을 밝게 둔다.
+class DarkBarScreen extends StatelessWidget {
+  /// [DarkBarScreen] 을 생성한다.
+  const DarkBarScreen({super.key});
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(
+      backgroundColor: const Color(0xFF000000),
+      systemOverlayStyle: SystemUiOverlayStyle.light,
+      title: const Text('UNDER_DARK'),
+    ),
+  );
+}
+
 /// [pumpAppBlockHarness] 가 돌려주는 시험 손잡이.
 class AppBlockHarness {
   /// [AppBlockHarness] 를 생성한다.
@@ -280,7 +295,8 @@ class AppBlockHarness {
 /// 덮개를 production 과 같은 순서로 얹은 시험 앱을 그린다.
 ///
 /// `AppSystemBarsRegion` → [AppBlockOverlay] → [SessionEndingOverlay] →
-/// Navigator. 라우터는 `/`([UnderHome]) · `/detail`([DetailBody]) 이다.
+/// Navigator. 라우터는 `/`([UnderHome]) · `/detail`([DetailBody]) ·
+/// `/dark`([DarkBarScreen]) 이다.
 Future<AppBlockHarness> pumpAppBlockHarness(
   WidgetTester tester, {
   AppBlockScreenBuilder screenBuilder = blockWhenSwitchOn,
@@ -318,6 +334,7 @@ Future<AppBlockHarness> pumpAppBlockHarness(
             path: 'detail',
             builder: (_, _) => DetailBody(key: detailStateKey),
           ),
+          GoRoute(path: 'dark', builder: (_, _) => const DarkBarScreen()),
         ],
       ),
     ],
