@@ -91,6 +91,50 @@ class TestBlockScreen extends ConsumerWidget {
   );
 }
 
+/// 스위치가 켜지면 왼쪽 위 구석에 버튼 `BLOCK_BUTTON` 만 둔 막는 화면을 돌려준다.
+Widget? cornerBlockWhenSwitchOn(AppBlockScreenInput input) =>
+    input.watch(appBlockSwitchProvider)
+    ? const Align(
+        key: kBlockScreenKey,
+        alignment: Alignment.topLeft,
+        child: Material(
+          type: MaterialType.transparency,
+          child: _CornerBlockButton(),
+        ),
+      )
+    : null;
+
+/// 구석 막는 화면의 버튼 — 누르면 막는 화면 탭 수를 올린다.
+class _CornerBlockButton extends ConsumerWidget {
+  const _CornerBlockButton();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) => ElevatedButton(
+    onPressed: () => ref.read(appBlockTapCountsProvider).block++,
+    child: const Text('BLOCK_BUTTON'),
+  );
+}
+
+/// [point] 의 hit 경로에 막는 화면과 그 자손이 하나도 없음을 단언한다.
+void expectBlockScreenPassesHit(WidgetTester tester, Offset point) {
+  expect(find.byKey(kBlockScreenKey), findsOneWidget);
+  final Set<RenderObject> blockRenderObjects = find
+      .descendant(
+        of: find.byKey(kBlockScreenKey),
+        matching: find.byWidgetPredicate((_) => true),
+        matchRoot: true,
+      )
+      .evaluate()
+      .map((element) => element.renderObject)
+      .whereType<RenderObject>()
+      .toSet();
+  final hitTargets = tester
+      .hitTestOnBinding(point)
+      .path
+      .map((entry) => entry.target);
+  expect(hitTargets.where(blockRenderObjects.contains), isEmpty);
+}
+
 /// 오류 보고 호출을 모으는 가짜 [CrashlyticsService].
 class RecordingCrashlytics extends Fake implements CrashlyticsService {
   /// 받은 reason 들.
