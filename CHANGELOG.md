@@ -14,6 +14,14 @@
 
 ## [Unreleased]
 
+### 사용자 조치
+
+- `docs/guide.md` 「기기 배경화면 색(dynamic color) 켜기」 2단계대로 `lib/app.dart` 의 `MaterialApp.router(...)` 를 `DynamicColorBuilder` 로 감싼 저장소는 이 판을 받을 때 `lib/app.dart` 에서 `CONFLICT (content)` 가 1곳 난다 — 충돌 블록은 킷 쪽을 받은 뒤 그 `MaterialApp.router(...)` 를 같은 2단계대로 다시 감싸고(파일 맨 위 import 는 이미 있다) `fvm dart format lib/app.dart` 를 돌린다. 감싸지 않았다면 할 일이 없다.
+
+### Added
+
+- 모든 화면 위에 막는 화면을 덮는 자리가 생긴다. `lib/features/app_block/presentation/app_block_screen.dart` 의 `buildAppBlockScreen`(킷 판은 null 을 돌려줘 막지 않는다)이 화면을 돌려주면 앱을 켤 때 · 백그라운드에서 돌아올 때 · 함수가 지켜본 값이 바뀔 때 로그인 전 화면을 포함한 모든 화면 위에 그 화면이 덮이고, null 을 돌려주면 보던 화면이 그대로 돌아온다. 함수를 그대로 두면 화면 · 동작이 그대로다. 이 파일은 사용자 소유 표면 48행(킷이 고칠 가능성 `없음`)이고, 쓰는 법과 최소 지원 버전 안내 예시는 `docs/guide.md` 「막는 화면 끼우기」 에 있다. `App` 을 그리는 킷 시험은 막지 않는 시험용 함수를 넘기므로 함수를 채워도 킷 시험은 그대로 돈다. 바뀐 파일은 `app_block_screen.dart`(새) · `app_block_slot.dart`(새) · `app_block_overlay.dart`(새) · `lib/app.dart` · `docs/guide.md` · `docs/maintainer/regression-guards.md` · 시험이고, `lib/app.dart` 를 고치지 않았다면 merge 로 끝난다. `lib/app.dart` 에 줄을 더해 둔 저장소는 더한 줄이 `import 'core/theme/app_theme.dart';` · `/// 마무리 동안 어느 화면 · 다이얼로그 위에서든 진행 오버레이가 덮이게 한다.` · `/// 앱의 루트 위젯을 생성한다.` · `const App({super.key});` · `// 그 바깥을 내비게이션 바 기본 값 영역이 감싸 스플래시가 바꾼 값을 되돌린다.` · `builder: (context, child) => AppSystemBarsRegion(` · `child: SessionEndingOverlay(child: child ?? const SizedBox.shrink()),` 바로 뒤에 있으면 그 자리에서 `CONFLICT (content)` 가 나고(충돌 블록에서 킷 쪽 줄을 받은 뒤 내 줄을 다시 더한다), 그 밖의 자리이면 충돌 없이 합쳐진다. guide 대로 `theme:` · `darkTheme:` 에 시드를 직접 넘겼거나 `theme:` 줄에 `copyWith` 를 붙인 저장소도 충돌 없이 합쳐진다.
+
 ## [1.0.0-rc.23] - 2026-12-18
 
 ### 사용자 조치

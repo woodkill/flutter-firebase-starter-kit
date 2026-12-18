@@ -121,6 +121,19 @@
 | 이메일 로그인 화면에서 뒤로 가면 로그인 화면으로 돌아온다 | `test/features/auth/presentation/account_linking_sheet_two_step_test.dart` · `test/features/auth/presentation/forgot_password_screen_test.dart` | 없음 — 앞 파일의 group `TS7` |
 | 이메일 제출 중에는 소셜 버튼이, 소셜 로그인 중에는 이메일 제출이 잠긴다 | `test/features/auth/presentation/login_screen_test.dart` | 없음 |
 
+## 막는 화면 덮개
+
+| 동작 | 가드 시험 파일 | 시험 ID |
+|---|---|---|
+| 막힌 동안 프레임워크가 받는 Android 뒤로 가기는 앱 밖으로 나가는 호출(`SystemNavigator.pop`) 한 번이 되고, 아래 route 는 남는다 | `test/features/app_block/app_block_back_test.dart` | T-38-BACK-01 |
+| 예측 뒤로 가기 신호(`setFrameworkHandlesBack`)는 막힌 동안 false 이고, 풀리면 아래 Navigator 의 값으로 돌아온다 | `test/features/app_block/app_block_back_test.dart` | T-38-BACK-04 |
+| 막혔다 풀려도 아래 Navigator 의 State · 입력 글자 · 대화상자 · 위치가 그대로다 | `test/features/app_block/app_block_overlay_test.dart` | T-38-BLOCK-01 |
+| 막는 화면 함수가 던지면 막지 않고 오류 보고에 한 번(오류 타입만) 남긴다 | `test/features/app_block/app_block_guard_test.dart` | T-38-THROW-01 |
+| 덮개는 로그아웃 · 탈퇴 진행 오버레이 바깥이라 막힌 동안 막는 화면만 눌린다 | `test/features/app_block/app_block_app_test.dart` | T-38-STACK-01 |
+
+- `App` 을 그리는 킷 시험은 `test/helpers/app_block_fakes.dart` 의 `noAppBlockScreen` 을 넘긴다 — 새로 `App` 을 그리는 시험도 같다.
+- 덮개 구조(`lib/features/app_block/presentation/app_block_overlay.dart` · `lib/app.dart` 의 `builder:`)를 바꾸면 `test/features/app_block/` 시험 전부를 함께 본다.
+
 ## 디자인 토큰
 
 | 동작 | 가드 시험 파일 | 시험 ID |
