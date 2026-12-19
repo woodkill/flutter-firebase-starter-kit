@@ -14,6 +14,8 @@
 
 ## [Unreleased]
 
+## [1.0.0-rc.24] - 2026-12-20
+
 ### 사용자 조치
 
 - `docs/guide.md` 「기기 배경화면 색(dynamic color) 켜기」 2단계대로 `lib/app.dart` 의 `MaterialApp.router(...)` 를 `DynamicColorBuilder` 로 감싼 저장소는 이 판을 받을 때 `lib/app.dart` 에서 `CONFLICT (content)` 가 1곳 난다 — 충돌 블록은 킷 쪽을 받은 뒤 그 `MaterialApp.router(...)` 를 같은 2단계대로 다시 감싸고(파일 맨 위 import 는 이미 있다) `fvm dart format lib/app.dart` 를 돌린다. 감싸지 않았다면 할 일이 없다.
@@ -428,7 +430,8 @@
 - 앱 ID 변경 도구(`bin/rename.dart`)가 Android 앱 ID · iOS 번들 ID · 앱 이름 · Firebase 프로젝트 ID 접두어를 새 값으로 바꾼다(미리 보기가 기본).
 - 정적 분석: woody_lints · riverpod_lint 규칙으로 코드를 검사한다.
 
-[Unreleased]: https://github.com/woodkill/flutter-firebase-starter-kit/compare/v1.0.0-rc.23...HEAD
+[Unreleased]: https://github.com/woodkill/flutter-firebase-starter-kit/compare/v1.0.0-rc.24...HEAD
+[1.0.0-rc.24]: https://github.com/woodkill/flutter-firebase-starter-kit/releases/tag/v1.0.0-rc.24
 [1.0.0-rc.23]: https://github.com/woodkill/flutter-firebase-starter-kit/releases/tag/v1.0.0-rc.23
 [1.0.0-rc.22]: https://github.com/woodkill/flutter-firebase-starter-kit/releases/tag/v1.0.0-rc.22
 [1.0.0-rc.21]: https://github.com/woodkill/flutter-firebase-starter-kit/releases/tag/v1.0.0-rc.21
