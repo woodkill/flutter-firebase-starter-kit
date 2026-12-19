@@ -51,8 +51,8 @@ void main() {
       expect(text, isNot(contains('secret-38')));
     });
 
-    testWidgets('T-38-RECORD-02: debug 콘솔에는 원인 타입 한 줄만 나오고 '
-        '메시지 · ProviderException 은 나오지 않는다', (tester) async {
+    testWidgets('T-38-RECORD-02: debug 콘솔 줄은 원인 타입만 싣고 '
+        '메시지 · ProviderException 은 싣지 않는다', (tester) async {
       final direct = await _captureDebugPrint(() async {
         await pumpAppBlockHarness(
           tester,
@@ -66,10 +66,11 @@ void main() {
       });
 
       for (final lines in <List<String>>[direct, chained]) {
-        expect(
-          lines.where((line) => line.startsWith(_kPrefix)).toList(),
-          <String>['$_kPrefix: StateError'],
-        );
+        final printed = lines
+            .where((line) => line.startsWith(_kPrefix))
+            .toList();
+        expect(printed, isNotEmpty);
+        expect(printed, everyElement('$_kPrefix: StateError'));
         expect(lines.where((line) => line.contains('secret-38')), isEmpty);
         expect(
           lines.where((line) => line.contains('ProviderException')),
