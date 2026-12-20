@@ -242,6 +242,16 @@ function fixture(
   return {exemptions, sources: map, kitFiles: ["src/kit.ts"]};
 }
 
+/**
+ * 합성 예외 항목을 만든다.
+ *
+ * @param {string} file 경로.
+ * @return {AppCheckExemption} 칸을 채운 항목.
+ */
+function entry(file: string): AppCheckExemption {
+  return {file, reason: "까닭", compensatingControls: "권한 검사"};
+}
+
 const ON = "onCall({enforceAppCheck: true}, () => 1);\n";
 const OFF = "onCall({enforceAppCheck: false}, () => 1);\n";
 const BARE = "onCall(() => 1);\n";
@@ -303,9 +313,130 @@ describe("App Check sentinel 판정 함수 — 합성 입력", () => {
     expect(judgeAppCheck(fixture({"src/a.ts": OFF}))).toHaveLength(1);
   });
 
+  it("SENT-J05: 예외 파일의 callable 이 모두 false → 통과", () => {
+    expect(
+      judgeAppCheck(fixture({"src/a.ts": OFF + OFF}, [entry("src/a.ts")])),
+    ).toEqual([]);
+  });
+
+  it("SENT-J06: 적은 파일이 없으면 실패", () => {
+    expect(
+      judgeAppCheck(fixture({"src/b.ts": ON}, [entry("src/a.ts")])),
+    ).toEqual(["예외 항목 src/a.ts: 파일이 없다"]);
+  });
+
+  it("SENT-J07: 적은 파일에 onCall 호출이 없으면 실패", () => {
+    expect(
+      judgeAppCheck(
+        fixture({"src/a.ts": "// onCall(\nexport const x = 1;\n"}, [
+          entry("src/a.ts"),
+        ]),
+      ),
+    ).toEqual(["예외 항목 src/a.ts: onCall 호출이 없다"]);
+  });
+
+  it("SENT-J08: 예외 파일에 옵션을 빠뜨린 callable 이 있으면 실패", () => {
+    expect(
+      judgeAppCheck(fixture({"src/a.ts": OFF + BARE}, [entry("src/a.ts")])),
+    ).toHaveLength(1);
+  });
+
+  it("SENT-J09: 예외 파일에 true 가 있으면 실패", () => {
+    expect(
+      judgeAppCheck(fixture({"src/a.ts": OFF + ON}, [entry("src/a.ts")])),
+    ).toHaveLength(1);
+  });
+
+  it("SENT-J09b: 예외 파일에 호출 없는 true 리터럴이 있어도 실패", () => {
+    const stray = "const o = {enforceAppCheck: true};\n";
+    expect(
+      judgeAppCheck(fixture({"src/a.ts": OFF + stray}, [entry("src/a.ts")])),
+    ).toHaveLength(1);
+  });
+
   it("SENT-J04b: 예외 아닌 파일에 호출 없는 false 리터럴이 있어도 실패", () => {
     const stray = "const o = {enforceAppCheck: false};\n";
     expect(judgeAppCheck(fixture({"src/a.ts": ON + stray}))).toHaveLength(1);
+  });
+
+  it("SENT-J10: 까닭 · 대신 지키는 것이 공백뿐이면 각각 실패", () => {
+    const blank = {file: "src/a.ts", reason: " ", compensatingControls: "\t"};
+    expect(judgeAppCheck(fixture({"src/a.ts": OFF}, [blank]))).toEqual([
+      "예외 항목 src/a.ts: 까닭(reason)이 비었다",
+      "예외 항목 src/a.ts: 대신 지키는 것(compensatingControls)이 비었다",
+    ]);
+  });
+
+  it("SENT-J11: 같은 파일이 두 번 있으면 실패", () => {
+    expect(
+      judgeAppCheck(
+        fixture({"src/a.ts": OFF}, [entry("src/a.ts"), entry("src/a.ts")]),
+      ),
+    ).toEqual(["예외 항목 src/a.ts: 같은 파일이 두 번 있다"]);
+  });
+
+  it.each([
+    "functions/src/a.ts",
+    "./src/a.ts",
+    "src/../src/a.ts",
+    "src/./a.ts",
+    "/abs/src/a.ts",
+    "src/a.js",
+    "src\\a.ts",
+    "src/sub\\a.ts",
+    "a.ts",
+  ])("SENT-J12: 경로 꼴이 아니면 실패 — %s", (file) => {
+    expect(judgeAppCheck(fixture({"src/a.ts": ON}, [entry(file)]))).toEqual([
+      `예외 항목 ${file}: 경로가 src/ 로 시작하는 .ts 상대 경로가 아니다`,
+    ]);
+  });
+
+  it("SENT-J13: 킷 파일은 false 여도 예외로 둘 수 없다", () => {
+    expect(
+      judgeAppCheck(fixture({"src/kit.ts": OFF}, [entry("src/kit.ts")])),
+    ).toEqual([
+      "예외 항목 src/kit.ts: 킷 파일은 예외로 둘 수 없다",
+      expect.stringContaining("src/kit.ts: onCall 1"),
+    ]);
+  });
+});
+
+describe("App Check sentinel 호출 · 선언 세기 — 합성 입력", () => {
+  it.each<[string, string, DeclarationCount]>([
+    ["제네릭", "onCall<Req>({enforceAppCheck: true}, h);",
+      {calls: 1, trueCount: 1, falseCount: 0}],
+    ["중첩 제네릭",
+      "onCall<Record<string, Foo<Bar>>>({enforceAppCheck: true}, h);",
+      {calls: 1, trueCount: 1, falseCount: 0}],
+    ["여러 줄 옵션",
+      "onCall(\n  {\n    enforceAppCheck: true,\n    secrets: [S],\n" +
+        "  },\n  h,\n);",
+      {calls: 1, trueCount: 1, falseCount: 0}],
+    ["import 줄",
+      "import {onCall, HttpsError} from \"firebase-functions/https\";",
+      {calls: 0, trueCount: 0, falseCount: 0}],
+    ["줄 주석", "// onCall({enforceAppCheck: false}, h);",
+      {calls: 0, trueCount: 0, falseCount: 0}],
+    ["블록 주석", "/** onCall({enforceAppCheck: false}, h); */",
+      {calls: 0, trueCount: 0, falseCount: 0}],
+    ["줄 끝 주석", "onCall({}, h); // enforceAppCheck: true",
+      {calls: 1, trueCount: 1, falseCount: 0}],
+    ["문자열 속", "const s = \"onCall(\";",
+      {calls: 1, trueCount: 0, falseCount: 0}],
+    ["다른 식별자", "onCallX({enforceAppCheck: true}, h); myonCall(h);",
+      {calls: 0, trueCount: 1, falseCount: 0}],
+    ["v1 꼴", "functions.https.onCall(h);",
+      {calls: 1, trueCount: 0, falseCount: 0}],
+    ["Genkit", "onCallGenkit({enforceAppCheck: true}, flow);",
+      {calls: 1, trueCount: 1, falseCount: 0}],
+    ["공백 없음 · 콜론 앞 공백", "{enforceAppCheck:true} {enforceAppCheck : true}",
+      {calls: 0, trueCount: 2, falseCount: 0}],
+    ["false 여러 개", OFF + OFF + OFF,
+      {calls: 3, trueCount: 0, falseCount: 3}],
+    ["true 뒤 글자", "{enforceAppCheck: trueish}",
+      {calls: 0, trueCount: 0, falseCount: 0}],
+  ])("SENT-C: %s", (_label, source, expected) => {
+    expect(countDeclarations(stripComments(source))).toEqual(expected);
   });
 });
 
