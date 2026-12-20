@@ -96,6 +96,8 @@ const Set<String> _namedAbsentPaths = <String>{
   'hosting/public/logo.png',
   // 함수를 더하는 예시가 새 파일을 저장할 경로다.
   'functions/src/my_function.ts',
+  // App Check 를 요구하지 않는 함수 예시가 새 파일을 저장할 경로다.
+  'functions/src/my_admin_function.ts',
   // 알림 탭으로 열 화면을 만드는 예시의 경로다.
   'lib/features/notices/presentation/notices_screen.dart',
   // SPM 을 쓰는 킷에 없어야 하는 CocoaPods 파일이다.

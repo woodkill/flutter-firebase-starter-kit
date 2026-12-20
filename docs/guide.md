@@ -3085,6 +3085,7 @@ firebase deploy --only storage --project <your-project-id>
 - 로그는 메시지를 먼저 · 필드 객체를 마지막에 넘긴다(`logger.info("메시지", {event: "…", uid})`).
   - 마지막 인자 객체만 Cloud Logging `jsonPayload` 필드가 되어 `jsonPayload.event="my_function_invoked"` 로 로그를 거를 수 있고, 필드 객체를 먼저 넘긴 호출은 `pnpm run lint` 가 거부한다.
 - region 은 `functions/src/index.ts` 의 전역 설정을 따른다.
+- 예시처럼 callable 은 App Check 를 요구한다(`enforceAppCheck: true`) — 일부러 요구하지 않는 함수는 [App Check 를 요구하지 않는 함수 두기](#app-check-를-요구하지-않는-함수-두기) 를 본다.
 
 ```typescript
 import {onCall, HttpsError} from "firebase-functions/https";
@@ -3152,6 +3153,96 @@ bash scripts/deploy_functions.sh dev --apply
 ```
 
 앱에서 부를 때 거부 처리는 위 「오류 처리」 의 App Check 차단 안내와 callable 오프라인 판정을 따른다.
+
+### App Check 를 요구하지 않는 함수 두기
+
+App Check 토큰을 받을 수 없는 곳(예: 운영자가 쓰는 도구)에서 부르는 내 callable 이 App Check 를 일부러 요구하지 않게 할 때 보는 절이다.
+- 킷의 callable 은 모두 App Check 를 요구하고, `functions/` 의 `pnpm test` 가 App Check 를 요구하지 않는 callable 을 찾으면 실패한다.
+- 요구하지 않는 내 함수 파일은 `functions/test/app_check_exemptions.ts` 의 `APP_CHECK_EXEMPTIONS` 에 적고, 이 파일은 내 파일이다(킷 판은 빈 목록).
+- 목록에 적은 파일의 callable 만 `enforceAppCheck: false` 를 쓸 수 있고, 킷의 함수 파일은 목록에 적을 수 없다.
+
+받아들이는 단점:
+- 이 함수에는 App Check 가 막던 호출, 곧 앱이 아닌 곳(스크립트 · 변조된 앱)에서 온 호출이 닿는다.
+- 함수가 하는 일(읽기 · 쓰기 · 외부 API 호출)의 비용과 남용은 함수 안에서 막는다(인증 · 권한 검사 · 횟수 제한).
+- App Check 를 끄는 callable 은 따로 파일에 둔다 — 예외 파일의 callable 은 모두 꺼진다.
+
+**전제:** [Cloud Functions 함수 더하기](#cloud-functions-함수-더하기) 로 함수를 더하는 법을 안다.
+
+1. **App Check 를 요구하지 않는 함수를 따로 파일에 둔다.**
+   - 아래 예시는 `functions/src/my_admin_function.ts` 로 그대로 저장해도 `pnpm run lint` · `pnpm run build` 를 통과한다.
+   - 예시는 로그인과 운영자 권한(custom claim `admin`)을 먼저 보고, 없으면 `permission-denied` 로 거부한다.
+   - custom claim 은 서버에서 Firebase Admin SDK 로 설정한다(<https://firebase.google.com/docs/auth/admin/custom-claims>).
+   - 설정한 뒤 앱은 ID token 을 새로 받아야 그 값이 보인다(`getIdToken(true)` 또는 다시 로그인).
+   - 거부 문구 `errorPermissionDenied` 는 내 앱의 문구 키로 바꾼다.
+
+   ```typescript
+   import {onCall, HttpsError} from "firebase-functions/https";
+   import * as logger from "firebase-functions/logger";
+
+   // App Check 를 요구하지 않는 callable — 앱이 아닌 곳에서 온 호출도 닿는다.
+   // 그래서 함수 안에서 로그인과 운영자 권한(custom claim `admin`)을 먼저 본다.
+   export const myAdminFunction = onCall(
+     {enforceAppCheck: false},
+     (request) => {
+       if (!request.auth) {
+         throw new HttpsError("unauthenticated", "errorUnauthenticated");
+       }
+       const uid = request.auth.uid;
+       if (request.auth.token.admin !== true) {
+         logger.warn("myAdminFunction denied", {
+           event: "my_admin_function_denied",
+           uid,
+         });
+         throw new HttpsError("permission-denied", "errorPermissionDenied");
+       }
+       logger.info("myAdminFunction invoked", {
+         event: "my_admin_function_invoked",
+         uid,
+       });
+       return {ok: true};
+     },
+   );
+   ```
+
+2. **`functions/src/index.ts` 에 export 한 줄을 더한다.**
+
+   ```typescript
+   export {myAdminFunction} from "./my_admin_function";
+   ```
+
+3. **`functions/test/app_check_exemptions.ts` 의 목록에 그 파일을 적는다.**
+   - 줄 `export const APP_CHECK_EXEMPTIONS: readonly AppCheckExemption[] = [];` 을 아래 꼴로 바꾼다 — 파일이 둘 이상이면 `{…},` 항목을 더한다.
+   - `file` 은 `functions/` 기준 `src/` 로 시작하는 `.ts` 경로 · `reason` 은 까닭 · `compensatingControls` 는 대신 지키는 것이고, 세 칸 모두 비우지 않는다.
+
+   ```typescript
+   export const APP_CHECK_EXEMPTIONS: readonly AppCheckExemption[] = [
+     {
+       file: "src/my_admin_function.ts",
+       reason: "운영자가 App Check 토큰을 받을 수 없는 도구에서 부른다",
+       compensatingControls:
+         "로그인 확인 · custom claim admin 확인(없으면 permission-denied)",
+     },
+   ];
+   ```
+
+4. **함수 이름 `myAdminFunction` 을 `scripts/functions_manifest.json` 의 `common` 배열 끝에 더한다.**
+   - 빠뜨리면 `functions/` 의 `pnpm test` 에서 배포 목록 대조 시험이 실패한다.
+5. **시험 · 게이트 · 배포는 [Cloud Functions 함수 더하기](#cloud-functions-함수-더하기) 의 ② · ⑤ · ⑥ 대로 한다.**
+
+**확인 방법:** `functions/` 에서 `pnpm test` 가 통과한다.
+- 목록에서 항목을 지우면 `pnpm test` 가 `src/my_admin_function.ts: onCall 1 · enforceAppCheck: true 0 · false 1` 로 시작하는 위반을 보이며 실패한다.
+- 배포한 뒤 운영자 권한이 없는 계정으로 부르면 함수 로그에 `my_admin_function_denied` 가 남는다.
+
+**문제 해결:**
+- **`pnpm test` 가 `예외 항목 <파일>: …` 위반을 보인다.**
+  - 메시지가 말하는 조건(파일 없음 · `onCall` 호출 없음 · 빈 칸 · 같은 파일 두 번 · 경로 꼴 · 킷 파일 · 켠 callable 이나 옵션을 빠뜨린 callable 섞임)을 고친다.
+- **`pnpm test` 가 `Test suite failed to run` 과 `TS2741` 을 보인다.**
+  - 항목에 빠진 칸을 채운다 — `pnpm run build` 는 이 파일을 보지 않아 통과한다.
+- **`pnpm test` 가 `src/index.ts` 를 위반으로 보인다.**
+  - `setGlobalOptions` 에 `enforceAppCheck` 를 더하지 않고 callable 마다 적는다 — 전역 값을 더하면 `src/index.ts` 의 수가 어긋난다.
+
+**되돌리기:** 목록에서 항목을 지우고 그 파일의 callable 을 `enforceAppCheck: true` 로 바꾼다.
+- 목록이 빈 목록(`[]`)이면 킷 판과 같다.
 
 ### 공개 프로필 · 이름 편집 넓히기
 
@@ -4048,6 +4139,7 @@ bash scripts/deploy_functions.sh dev --apply
 | 약관을 고친 뒤 이미 동의한 사용자에게 다시 동의 받기 | `lib/features/terms/presentation/app_terms_version.dart` 의 `appTermsVersion` 을 1 올린다(킷 판은 1). Kakao · Naver · LINE 을 켠 flavor 는 올린 빌드를 내기 전에 저장소의 함수를 배포해 둔다 — 단계는 위 [약관을 고친 뒤 동의 다시 받기](#약관을-고친-뒤-동의-다시-받기) |
 | 로그인 시트 · 화면 이벤트 받기(예: 어느 수단을 눌렀는지 기록) | `lib/features/auth/presentation/app_login_events.dart` 의 `handleAppLoginEvent` 를 기록 코드로 바꾼다(킷 판은 빈 함수). 킷은 열림 · 누른 수단 · 끝난 방식 · 로그인 없이 닫힘을 고정 문자열 값으로 넘기고 기록은 하지 않는다 — 단계는 위 [로그인 시트 · 화면 이벤트 받기](#로그인-시트--화면-이벤트-받기) |
 | 모든 화면 위에 막는 화면 덮기(예: 최소 지원 버전 안내) | `lib/features/app_block/presentation/app_block_screen.dart` 의 `buildAppBlockScreen` 이 막을 화면을 돌려준다(킷 판은 막지 않는다) — 단계와 최소 지원 버전 안내 예시는 위 [막는 화면 끼우기](#막는-화면-끼우기) |
+| App Check 를 요구하지 않는 내 함수 두기(예: App Check 토큰을 받을 수 없는 운영 도구에서 부르는 함수) | `functions/test/app_check_exemptions.ts` 의 `APP_CHECK_EXEMPTIONS` 에 그 함수 파일 · 까닭 · 대신 지키는 것을 적는다(킷 판은 빈 목록) — 단계와 권한 검사 예시는 위 [App Check 를 요구하지 않는 함수 두기](#app-check-를-요구하지-않는-함수-두기) |
 | Storage 경로 · 크기 · 형식 | `storage.rules` 의 그 줄(예: 5MB = `5 * 1024 * 1024`) + rules 시험 경계 경우 → `pnpm test:rules`. 크기를 바꾸면 `kProfilePhotoMaxBytes` 도, 경로를 바꾸면 `profilePhotoPath` 도 고친다 |
 | 올리는 사진 크기 | `profile_photo_repository.dart` 의 `pickImage` 인자(`maxWidth` · `imageQuality`) |
 | 사진 고르는 중 앱이 종료되면 | 킷은 되찾지 않는다 — Android 는 갤러리가 떠 있는 동안 메모리가 모자라 앱이 종료되면 고른 사진이 사라진다. 필요하면 계정 정보 화면에 들어올 때 `ImagePicker.retrieveLostData()`(Android 전용)를 한 번 보고, 파일이 있으면 `ProfilePhotoRepository` 의 올리기 단계를 이어 간다 |
@@ -5025,6 +5117,7 @@ merge 뒤 사용자가 손봐야 하는 판은 MAJOR 다 — 사용자 소유 �
 | 46 | `lib/features/terms/presentation/app_terms_version.dart` | 약관 버전(`appTermsVersion` — 올리면 이미 동의한 사용자에게 다시 동의를 받는다) | 없음 | 충돌 없음(킷 판은 1) |
 | 47 | `lib/features/notifications/application/app_notification_routes.dart` | 알림 탭으로 열 화면에 더하는 경로 목록(`appNotificationRoutes` — 킷 기본 다섯 경로는 이 목록과 상관없이 열린다) | 없음 | 충돌 없음(킷 판은 빈 목록) |
 | 48 | `lib/features/app_block/presentation/app_block_screen.dart` | 모든 화면 위에 덮을 막는 화면(`buildAppBlockScreen` — 지금 막을 화면을 돌려주고, 막지 않으면 null) | 없음 | 충돌 없음(킷 판은 막지 않는다) |
+| 49 | `functions/test/app_check_exemptions.ts` | App Check 를 요구하지 않는 내 callable 파일 목록(`APP_CHECK_EXEMPTIONS` — 파일 · 이유 · 대신 지키는 것) | 없음 | 충돌 없음(킷 판은 빈 목록) |
 
 ### 확인 방법
 
