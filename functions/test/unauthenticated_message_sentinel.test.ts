@@ -15,8 +15,13 @@
  *    던진다(7.2.5 `lib/common/providers/https.js`). SDK 를 올려 이 상수가
  *    바뀌면 클라이언트 판별자도 바꿔야 하므로 설치본을 pin 한다.
  *
- * 소스 검사 방식 · 주석 제거는 `app_check_sentinel.test.ts` 와 같다 — 주석에
- * 적힌 문자열이 결과를 흔들지 않게 한다.
+ * 소스 검사 방식은 `app_check_sentinel.test.ts` 와 같다 — 주석을 지운 뒤 검사해
+ * 주석에 적힌 문자열이 결과를 흔들지 않게 한다.
+ *
+ * **주석 제거의 한계:** 줄 전체 `//` 주석을 블록 주석보다 먼저 지워, 그 안의
+ * `/*` 가 코드를 삼키지 않게 한다. 남는 빈틈: 줄 끝 `//` 주석은 지우지 않아
+ * 오탐을 낼 수 있고, 줄 끝 `//` 주석 · 문자열 리터럴 속 `/*` 는 다음 블록 주석
+ * 끝까지 코드를 지워 미탐을 낼 수 있다.
  */
 
 import {existsSync, readFileSync, readdirSync, statSync} from "node:fs";
