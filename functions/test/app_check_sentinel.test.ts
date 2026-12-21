@@ -20,12 +20,18 @@
  * **한계:** 이름을 바꿔 import 한 `onCall`(`import {onCall as x}`)은 세지
  * 못한다. 문자열 속 `onCall(` 은 호출로 센다(실패 쪽). 옵션 객체를 변수로
  * 넘기면 리터럴이 없어 실패한다(실패 쪽). factory 를 부르기만 하는 파일은
- * `onCall` 이 없어 검사 대상이 아니고 factory 파일이 검사된다. 줄 끝 `//`
- * 주석은 지우지 않는다 — 옵션을 빠뜨린 호출 뒤의 줄 끝 주석
- * `// enforceAppCheck: true` 가 그 호출을 덮는다. 호출이 아닌
+ * `onCall` 이 없어 검사 대상이 아니고 factory 파일이 검사된다. 호출이 아닌
  * `"enforceAppCheck: true"` 문자열 리터럴도 선언으로 세어, 옵션을 빠뜨린 호출
  * 하나를 덮는다. `setGlobalOptions` 에 `enforceAppCheck` 를 두면
  * `src/index.ts` 의 수가 어긋나 실패한다(실패 쪽).
+ *
+ * **주석 제거의 한계:** `stripComments` 는 문자열 · 템플릿 리터럴을 따라가며
+ * 그 밖의 줄 · 블록 주석을 지운다. 줄 끝 `//` 주석도 지우고, 문자열 속 `//` ·
+ * `/*` 는 둔다. 정규식 리터럴은 따로 다루지 않는다. 정규식 속 `/*`(`/[/*]/`
+ * 꼴)는 블록 주석 시작으로 잡혀 다음 블록 주석 끝 표시까지 코드를 지운다 — 그
+ * 사이의 옵션을 빠뜨린 호출이 빠지는 미탐이다. 정규식 속 `//` 는 그 줄 끝까지를
+ * 지운다. 정규식 속 따옴표나 템플릿 `${…}` 안의 백틱은 문자열 경계를 어긋나게
+ * 해, 뒤 주석이 남아 선언으로 세이거나 뒤 코드가 지워질 수 있다.
  */
 
 import {existsSync, readFileSync, readdirSync, statSync} from "node:fs";
@@ -115,15 +121,52 @@ function collectTsFiles(dir: string): string[] {
 }
 
 /**
- * 블록 / 라인 주석을 제거한다 (주석 hit 로 인한 false-positive 차단).
+ * 줄 · 블록 주석을 제거한다 — 문자열 · 템플릿 리터럴 안의 `//` · `/*` 는 둔다.
+ *
+ * 앞에서부터 한 번 훑으며 따옴표 상태를 따라간다. 그래서 문자열 속 `/*` 가
+ * 다음 블록 주석 끝까지 코드를 지우지 않고, 줄 주석 안의 `/*` 도 블록 시작으로
+ * 잡히지 않는다.
  *
  * @param {string} source TypeScript 원본.
  * @return {string} 주석이 제거된 소스.
  */
 function stripComments(source: string): string {
-  return source
-    .replace(/^[ \t]*\/\/.*$/gm, "")
-    .replace(/\/\*[\s\S]*?\*\//g, "");
+  let out = "";
+  let quote = "";
+  let i = 0;
+  while (i < source.length) {
+    const c = source[i];
+    const next = source[i + 1];
+    if (quote !== "") {
+      out += c;
+      // 이스케이프한 글자(`\"` 등)는 문자열을 닫지 않는다.
+      if (c === "\\") {
+        out += next ?? "";
+        i += 2;
+        continue;
+      }
+      if (c === quote) quote = "";
+      i += 1;
+      continue;
+    }
+    if (c === "/" && next === "/") {
+      // 줄 주석 — 줄바꿈은 남긴다.
+      const end = source.indexOf("\n", i);
+      i = end === -1 ? source.length : end;
+      continue;
+    }
+    if (c === "/" && next === "*") {
+      // 블록 주석 — 앞뒤 낱말이 붙지 않게 공백 하나로 바꾼다.
+      const end = source.indexOf("*/", i + 2);
+      i = end === -1 ? source.length : end + 2;
+      out += " ";
+      continue;
+    }
+    if (c === "\"" || c === "'" || c === "`") quote = c;
+    out += c;
+    i += 1;
+  }
+  return out;
 }
 
 /**
@@ -391,6 +434,38 @@ describe("App Check sentinel 판정 함수 — 합성 입력", () => {
     ]);
   });
 
+  it("SENT-J14: 문자열 속 /* 뒤의 옵션을 빠뜨린 callable 도 실패", () => {
+    const code =
+      "const MIME = \"image/*\";\n" +
+      "export const b = onCall(async () => 1);\n" +
+      "/** 켠 callable. */\n" +
+      "export const a = onCall({enforceAppCheck: true}, h);\n";
+    expect(judgeAppCheck(fixture({"src/a.ts": code}))).toEqual([
+      expect.stringContaining("src/a.ts: onCall 2 · enforceAppCheck: true 1"),
+    ]);
+  });
+
+  it("SENT-J15: 줄 끝 주석 속 /* 뒤의 옵션을 빠뜨린 callable 도 실패", () => {
+    const code =
+      "export const a = onCall({enforceAppCheck: true}, h); // assets/*.png\n" +
+      "export const b = onCall(async () => 1);\n" +
+      "/** doc */\n";
+    expect(judgeAppCheck(fixture({"src/a.ts": code}))).toEqual([
+      expect.stringContaining("src/a.ts: onCall 2 · enforceAppCheck: true 1"),
+    ]);
+  });
+
+  it("SENT-J16: callable 하나뿐인 파일도 문자열 속 /* 뒤에서 실패", () => {
+    const code =
+      "import {onCall} from \"firebase-functions/https\";\n" +
+      "const ACCEPT = \"image/*\";\n" +
+      "export const b = onCall(async () => 1);\n" +
+      "/** doc */\n";
+    expect(judgeAppCheck(fixture({"src/a.ts": code}))).toEqual([
+      expect.stringContaining("src/a.ts: onCall 1 · enforceAppCheck: true 0"),
+    ]);
+  });
+
   it("SENT-J13: 킷 파일은 false 여도 예외로 둘 수 없다", () => {
     expect(
       judgeAppCheck(fixture({"src/kit.ts": OFF}, [entry("src/kit.ts")])),
@@ -420,6 +495,14 @@ describe("App Check sentinel 호출 · 선언 세기 — 합성 입력", () => {
     ["블록 주석", "/** onCall({enforceAppCheck: false}, h); */",
       {calls: 0, trueCount: 0, falseCount: 0}],
     ["줄 끝 주석", "onCall({}, h); // enforceAppCheck: true",
+      {calls: 1, trueCount: 0, falseCount: 0}],
+    ["문자열 속 // · /*",
+      "const u = \"https://x/*\"; onCall({enforceAppCheck: true}, h);",
+      {calls: 1, trueCount: 1, falseCount: 0}],
+    ["템플릿 속 /*", "const t = `a/*`; onCall({enforceAppCheck: true}, h);",
+      {calls: 1, trueCount: 1, falseCount: 0}],
+    ["이스케이프한 따옴표",
+      "const s = \"a\\\"/*\"; onCall({enforceAppCheck: true}, h);",
       {calls: 1, trueCount: 1, falseCount: 0}],
     ["문자열 속", "const s = \"onCall(\";",
       {calls: 1, trueCount: 0, falseCount: 0}],
