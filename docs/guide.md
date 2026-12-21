@@ -3158,7 +3158,7 @@ bash scripts/deploy_functions.sh dev --apply
 
 App Check 토큰을 받을 수 없는 곳(예: 운영자가 쓰는 도구)에서 부르는 내 callable 이 App Check 를 일부러 요구하지 않게 할 때 보는 절이다.
 - 킷의 callable 은 모두 App Check 를 요구하고, `functions/` 의 `pnpm test` 가 App Check 를 요구하지 않는 callable 을 찾으면 실패한다.
-  - 판정은 소스 글자를 세므로, `onCall` · `onCallGenkit` 이름 바로 뒤에(사이에는 공백 · 주석 · 제네릭 `<…>` 만 두고, 제네릭 안에는 `onCall` 글자가 없다) `(` 가 오지 않는 호출(이름을 바꾼 import 는 실패로 본다) · 옵션을 켜고 그렇게 부른 호출(`onCall?.({enforceAppCheck: true}, h)` 등)이 가리는 같은 파일의 옵션 없는 callable(`onCall(h)` 등 · 켠 호출 하나가 하나씩 가린다) · 세어진 `enforceAppCheck: true` 글자가 그 호출의 실제 값이 아닌 호출(호출 밖 글자 · `true && isProd` · 뒤에 펼친 옵션 등) · 주석 제거가 어긋나는 자리(정규식 리터럴 속 `/*` 등)의 호출은 놓친다 — 목록은 `functions/test/app_check_sentinel.test.ts` 머리말 「한계」 · 「주석 제거의 한계」 에 있다.
+  - 판정은 소스 글자를 세므로, `onCall` · `onCallGenkit` 이름 바로 뒤에(사이에는 공백 · 주석 · 제네릭 `<…>` 만 두고, 제네릭 안에는 앞에 영문자 · 숫자 · `_` 가 붙지 않은 `onCall` 글자가 없다) `(` 가 오지 않는 호출(이름을 바꾼 import 는 실패로 본다) · 옵션을 켜고 그렇게 부른 호출(`onCall?.({enforceAppCheck: true}, h)` 등)이 가리는 같은 파일의 옵션 없는 callable(`onCall(h)` 등 · 켠 호출 하나가 하나씩 가린다) · 세어진 `enforceAppCheck: true` 글자가 그 호출의 실제 값이 아닌 호출(호출 밖 글자 · `true && isProd` · 뒤에 펼친 옵션 등) · 주석 제거가 어긋나는 자리(정규식 리터럴 속 `/*` 등)의 호출은 놓친다 — 목록은 `functions/test/app_check_sentinel.test.ts` 머리말 「한계」 · 「주석 제거의 한계」 에 있다.
 - 요구하지 않는 내 함수 파일은 `functions/test/app_check_exemptions.ts` 의 `APP_CHECK_EXEMPTIONS` 에 적고, 이 파일은 내 파일이다(킷 판은 빈 목록).
 - 목록에 적은 파일의 callable 만 `enforceAppCheck: false` 를 쓸 수 있고, 킷의 함수 파일은 목록에 적을 수 없다.
 
