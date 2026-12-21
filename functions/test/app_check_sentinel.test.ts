@@ -677,6 +677,29 @@ describe("App Check sentinel 판정 함수 — 합성 입력", () => {
         "모든 callable 이 true 여야 한다(예외는 app_check_exemptions.ts)",
     ]);
   });
+
+  it("SENT-J31: 이름 가운데 onCall 글자가 든 제네릭의 켠 callable 은 통과", () => {
+    const code =
+      "onCall<FunctionCallRequest>({enforceAppCheck: true}, h);\n";
+    expect(judgeAppCheck(fixture({"src/a.ts": code}))).toEqual([]);
+  });
+
+  it("SENT-J32: 이름 가운데 onCall 글자가 든 제네릭의 끈 callable 도 예외 파일로 통과", () => {
+    const code =
+      "onCall<FunctionCallRequest>({enforceAppCheck: false}, h);\n";
+    expect(
+      judgeAppCheck(fixture({"src/a.ts": code}, [entry("src/a.ts")])),
+    ).toEqual([]);
+  });
+
+  it("SENT-J33: 이름 가운데 onCall 글자 든 켠 callable 은 옵션 없는 callable 을 안 가린다", () => {
+    const code =
+      "onCall<FunctionCallRequest>({enforceAppCheck: true}, h);\n";
+    expect(judgeAppCheck(fixture({"src/a.ts": code + BARE}))).toEqual([
+      "src/a.ts: onCall 2 · enforceAppCheck: true 1 · false 0 — " +
+        "모든 callable 이 true 여야 한다(예외는 app_check_exemptions.ts)",
+    ]);
+  });
 });
 
 describe("App Check sentinel 호출 · 선언 세기 — 합성 입력", () => {
