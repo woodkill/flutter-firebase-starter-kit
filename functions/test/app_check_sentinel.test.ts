@@ -17,8 +17,10 @@
  * = 호출 수 · `false` 수 = 0 이고, 예외 파일은 `false` 수 = 호출 수 · `true`
  * 수 = 0 이다. 킷 원본 callable 파일([KIT_CALLABLE_FILES])은 예외로 둘 수 없다.
  *
- * **한계:** 이름을 바꿔 import 한 `onCall`(`import {onCall as x}`)은 세지
- * 못한다. 문자열 속 `onCall(` 은 호출로 센다(실패 쪽). 옵션 객체를 변수로
+ * **한계:** 이름을 바꿔 import 한 `onCall`(`import {onCall as x}`)은 호출을
+ * 셀 수 없어 그 파일을 위반으로 본다(실패 쪽). 값으로 옮겨 부르는
+ * `onCall`(`const f = onCall` 뒤 `f(h)`)은 세지 못해 통과한다. 문자열 속
+ * `onCall(` 은 호출로 센다(실패 쪽). 옵션 객체를 변수로
  * 넘기면 리터럴이 없어 실패한다(실패 쪽). factory 를 부르기만 하는 파일은
  * `onCall` 이 없어 검사 대상이 아니고 factory 파일이 검사된다. 호출이 아닌
  * `"enforceAppCheck: true"` 문자열 리터럴도 선언으로 세어, 옵션을 빠뜨린 호출
@@ -76,6 +78,9 @@ const KIT_CALLABLE_FILES: readonly string[] = [
 
 /** `onCall(` · `onCall<T>(` · `onCallGenkit(` 호출 — import 줄은 `(` 가 없어 빠진다. */
 const CALL_PATTERN = /\bonCall(?:Genkit)?\s*(?:<[\s\S]*?>)?\s*\(/g;
+
+/** 이름을 바꾼 callable import — 호출을 셀 수 없어 위반으로 본다. */
+const ALIAS_PATTERN = /\bonCall(?:Genkit)?\s+as\s+\w+/;
 
 /** `enforceAppCheck: true` 선언. */
 const TRUE_PATTERN = /\benforceAppCheck\s*:\s*true\b/g;
@@ -254,6 +259,9 @@ function judgeAppCheck(input: JudgeInput): string[] {
     }
   }
   for (const [file, code] of input.sources) {
+    if (ALIAS_PATTERN.test(code)) {
+      out.push(`${file}: onCall 을 다른 이름으로 import 했다 — 이름 그대로 쓴다`);
+    }
     if (exempt.has(file)) continue;
     const count = countDeclarations(code);
     if (count.trueCount !== count.calls || count.falseCount > 0) {
@@ -463,6 +471,15 @@ describe("App Check sentinel 판정 함수 — 합성 입력", () => {
       "/** doc */\n";
     expect(judgeAppCheck(fixture({"src/a.ts": code}))).toEqual([
       expect.stringContaining("src/a.ts: onCall 1 · enforceAppCheck: true 0"),
+    ]);
+  });
+
+  it("SENT-J17: onCall 을 다른 이름으로 import 하면 실패", () => {
+    const code =
+      "import {onCall as defineCallable} from \"firebase-functions/https\";\n" +
+      "export const b = defineCallable(async () => 1);\n";
+    expect(judgeAppCheck(fixture({"src/a.ts": code}))).toEqual([
+      "src/a.ts: onCall 을 다른 이름으로 import 했다 — 이름 그대로 쓴다",
     ]);
   });
 
