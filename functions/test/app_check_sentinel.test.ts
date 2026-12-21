@@ -706,7 +706,7 @@ describe("App Check sentinel 파일 수집 — 임시 디렉터리", () => {
       mkdirSync(join(dir, "sub"));
       for (const name of [
         "a.ts", "b.mts", "c.cts", "d.tsx", "e.js", "f.json", "g.hbs", "h_ts",
-        join("sub", "i.tsx"),
+        "j.ts.bak", join("sub", "i.tsx"),
       ]) {
         writeFileSync(join(dir, name), "");
       }
