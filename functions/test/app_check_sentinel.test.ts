@@ -19,13 +19,16 @@
  *
  * **한계:** 판정은 구문 분석이 아니라 소스 글자를 센다. 그래서 글자가 실제
  * 호출 · 옵션과 어긋나면 양쪽으로 틀린다 — 괄호 속 꼴은 대표 예다.
- * `onCall` · `onCallGenkit` 을 이름으로 바로 부르지 않는 호출(값으로 옮겨
- * 부르는 `const f = onCall` 뒤 `f(h)` 등)은 세지 못해 통과한다. 호출 밖의
- * `enforceAppCheck: true` 글자(`"enforceAppCheck: true"` 문자열 리터럴 등)는 선언으로 세어, 옵션을
- * 빠뜨린 호출 하나를 덮는다. 거꾸로 호출 · import 가 아닌 글자도 세어 실패
- * 쪽으로 틀린다(문자열 속 `onCall(` 을 호출로 세는 것 등). 이름을 바꿔 import
- * 한 `onCall`(`import {onCall as x}`)은 호출을 셀 수 없어 그 파일을 위반으로
- * 본다(실패 쪽). 옵션 객체를 변수로 넘기면 호출 수와 리터럴 수가 어긋나
+ * `onCall` · `onCallGenkit` 이름 바로 뒤에(사이에는 공백 · 주석 · 제네릭
+ * `<…>` 만 둔다) `(` 가 오지 않는 호출(`onCall?.(h)` · 값으로 옮겨 부르는
+ * `const f = onCall` 뒤 `f(h)` 등)은 호출로 세지 않아, 옵션 없이 그렇게 부른
+ * 호출은 통과한다. 세어진 `enforceAppCheck: true` 글자가 그 호출의 실제 값이
+ * 아닌 호출(호출 밖의 `"enforceAppCheck: true"` 문자열 리터럴 ·
+ * `true && isProd` · `{enforceAppCheck: true, ...opts}` 처럼 뒤에 펼친 옵션
+ * 등)은 그 글자를 선언으로 세어 통과한다. 거꾸로 호출 · import 가 아닌
+ * 글자도 세어 실패 쪽으로 틀린다(문자열 속 `onCall(` 을 호출로 세는 것 등).
+ * 이름을 바꿔 import 한 `onCall`(`import {onCall as x}`)은 호출을 셀 수 없어
+ * 그 파일을 위반으로 본다(실패 쪽). 옵션 객체를 변수로 넘기면 호출 수와 리터럴 수가 어긋나
  * 실패한다(실패 쪽 · 같은 파일의 리터럴 하나를 callable 하나에만 넘기면 통과).
  * factory 를 부르기만 하는 파일은 `onCall` 이 없어 검사 대상이 아니고 factory
  * 파일이 검사된다. `setGlobalOptions` 에 `enforceAppCheck` 를 두면
@@ -625,6 +628,10 @@ describe("App Check sentinel 호출 · 선언 세기 — 합성 입력", () => {
       {calls: 1, trueCount: 0, falseCount: 0}],
     ["Genkit", "onCallGenkit({enforceAppCheck: true}, flow);",
       {calls: 1, trueCount: 1, falseCount: 0}],
+    ["옵셔널 체이닝 호출", "onCall?.(h);",
+      {calls: 0, trueCount: 0, falseCount: 0}],
+    ["non-null 단언 호출", "onCall!(h);",
+      {calls: 0, trueCount: 0, falseCount: 0}],
     ["공백 없음 · 콜론 앞 공백", "{enforceAppCheck:true} {enforceAppCheck : true}",
       {calls: 0, trueCount: 2, falseCount: 0}],
     ["false 여러 개", OFF + OFF + OFF,
