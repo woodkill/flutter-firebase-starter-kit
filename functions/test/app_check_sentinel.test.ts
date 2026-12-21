@@ -17,15 +17,18 @@
  * = 호출 수 · `false` 수 = 0 이고, 예외 파일은 `false` 수 = 호출 수 · `true`
  * 수 = 0 이다. 킷 원본 callable 파일([KIT_CALLABLE_FILES])은 예외로 둘 수 없다.
  *
- * **한계:** 이름을 바꿔 import 한 `onCall`(`import {onCall as x}`)은 호출을
- * 셀 수 없어 그 파일을 위반으로 본다(실패 쪽). 값으로 옮겨 부르는
- * `onCall`(`const f = onCall` 뒤 `f(h)`)은 세지 못해 통과한다. 문자열 속
- * `onCall(` 은 호출로 센다(실패 쪽). 옵션 객체를 변수로 넘기면 호출 수와
- * 리터럴 수가 어긋나 실패한다(실패 쪽 · 같은 파일의 리터럴 하나를 callable
- * 하나에만 넘기면 통과). factory 를 부르기만 하는 파일은
- * `onCall` 이 없어 검사 대상이 아니고 factory 파일이 검사된다. 호출이 아닌
- * `"enforceAppCheck: true"` 문자열 리터럴도 선언으로 세어, 옵션을 빠뜨린 호출
- * 하나를 덮는다. `setGlobalOptions` 에 `enforceAppCheck` 를 두면
+ * **한계:** 판정은 구문 분석이 아니라 소스 글자를 센다. 그래서 글자가 실제
+ * 호출 · 옵션과 어긋나면 양쪽으로 틀린다 — 괄호 속 꼴은 대표 예다.
+ * `onCall(` 글자 없이 부르는 호출(값으로 옮겨 부르는 `const f = onCall` 뒤
+ * `f(h)` 등)은 세지 못해 통과한다. 호출 밖의 `enforceAppCheck: true`
+ * 글자(`"enforceAppCheck: true"` 문자열 리터럴 등)는 선언으로 세어, 옵션을
+ * 빠뜨린 호출 하나를 덮는다. 거꾸로 호출 · import 가 아닌 글자도 세어 실패
+ * 쪽으로 틀린다(문자열 속 `onCall(` 을 호출로 세는 것 등). 이름을 바꿔 import
+ * 한 `onCall`(`import {onCall as x}`)은 호출을 셀 수 없어 그 파일을 위반으로
+ * 본다(실패 쪽). 옵션 객체를 변수로 넘기면 호출 수와 리터럴 수가 어긋나
+ * 실패한다(실패 쪽 · 같은 파일의 리터럴 하나를 callable 하나에만 넘기면 통과).
+ * factory 를 부르기만 하는 파일은 `onCall` 이 없어 검사 대상이 아니고 factory
+ * 파일이 검사된다. `setGlobalOptions` 에 `enforceAppCheck` 를 두면
  * `src/index.ts` 의 수가 어긋나 실패한다(실패 쪽).
  *
  * **주석 제거의 한계:** `stripComments` 는 문자열 · 템플릿 리터럴을 따라가며
