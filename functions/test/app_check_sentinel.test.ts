@@ -265,10 +265,16 @@ function judgeAppCheck(input: JudgeInput): string[] {
     if (exempt.has(file)) continue;
     const count = countDeclarations(code);
     if (count.trueCount !== count.calls || count.falseCount > 0) {
-      out.push(
+      const head =
         `${file}: onCall ${count.calls} · enforceAppCheck: true ` +
-          `${count.trueCount} · false ${count.falseCount} — 모든 callable 이 ` +
-          "true 여야 한다(예외는 app_check_exemptions.ts)",
+        `${count.trueCount} · false ${count.falseCount} — `;
+      // 호출이 없는 파일의 리터럴은 공유 옵션 상수 꼴이라 따로 알린다.
+      out.push(
+        head +
+          (count.calls === 0 ?
+            "callable 밖에 enforceAppCheck 리터럴이 있다(옵션은 callable " +
+              "호출에 바로 적는다)" :
+            "모든 callable 이 true 여야 한다(예외는 app_check_exemptions.ts)"),
       );
     }
   }
@@ -503,6 +509,15 @@ describe("App Check sentinel 판정 함수 — 합성 입력", () => {
     ).toEqual([
       "예외 항목 src/a.ts: 파일이 없다",
       expect.stringContaining("src/b.ts: onCall 1 · enforceAppCheck: true 0"),
+    ]);
+  });
+
+  it("SENT-J21: callable 없는 파일의 enforceAppCheck 리터럴은 따로 알린다", () => {
+    const opts = "export const OPTS = {enforceAppCheck: true} as const;\n";
+    expect(judgeAppCheck(fixture({"src/opts.ts": opts}))).toEqual([
+      "src/opts.ts: onCall 0 · enforceAppCheck: true 1 · false 0 — " +
+        "callable 밖에 enforceAppCheck 리터럴이 있다(옵션은 callable 호출에 " +
+        "바로 적는다)",
     ]);
   });
 
