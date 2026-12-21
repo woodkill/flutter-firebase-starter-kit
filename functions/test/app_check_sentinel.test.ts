@@ -20,8 +20,9 @@
  * **한계:** 이름을 바꿔 import 한 `onCall`(`import {onCall as x}`)은 호출을
  * 셀 수 없어 그 파일을 위반으로 본다(실패 쪽). 값으로 옮겨 부르는
  * `onCall`(`const f = onCall` 뒤 `f(h)`)은 세지 못해 통과한다. 문자열 속
- * `onCall(` 은 호출로 센다(실패 쪽). 옵션 객체를 변수로
- * 넘기면 리터럴이 없어 실패한다(실패 쪽). factory 를 부르기만 하는 파일은
+ * `onCall(` 은 호출로 센다(실패 쪽). 옵션 객체를 변수로 넘기면 호출 수와
+ * 리터럴 수가 어긋나 실패한다(실패 쪽 · 같은 파일의 리터럴 하나를 callable
+ * 하나에만 넘기면 통과). factory 를 부르기만 하는 파일은
  * `onCall` 이 없어 검사 대상이 아니고 factory 파일이 검사된다. 호출이 아닌
  * `"enforceAppCheck: true"` 문자열 리터럴도 선언으로 세어, 옵션을 빠뜨린 호출
  * 하나를 덮는다. `setGlobalOptions` 에 `enforceAppCheck` 를 두면
@@ -553,6 +554,18 @@ describe("App Check sentinel 판정 함수 — 합성 입력", () => {
       "src/opts.ts: onCall 0 · enforceAppCheck: true 1 · false 0 — " +
         "callable 밖에 enforceAppCheck 리터럴이 있다(옵션은 callable 호출에 " +
         "바로 적는다)",
+    ]);
+  });
+
+  it("SENT-J22: 같은 파일의 옵션 상수를 callable 둘에 넘기면 실패", () => {
+    const code =
+      "import {onCall} from \"firebase-functions/https\";\n" +
+      "const OPTS = {enforceAppCheck: true};\n" +
+      "export const a = onCall(OPTS, h1);\n" +
+      "export const b = onCall(OPTS, h2);\n";
+    expect(judgeAppCheck(fixture({"src/a.ts": code}))).toEqual([
+      "src/a.ts: onCall 2 · enforceAppCheck: true 1 · false 0 — " +
+        "모든 callable 이 true 여야 한다(예외는 app_check_exemptions.ts)",
     ]);
   });
 
