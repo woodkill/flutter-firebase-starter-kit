@@ -20,7 +20,7 @@
  * **한계:** 판정은 구문 분석이 아니라 소스 글자를 센다. 그래서 글자가 실제
  * 호출 · 옵션과 어긋나면 양쪽으로 틀린다 — 괄호 속 꼴은 대표 예다.
  * `onCall` · `onCallGenkit` 이름 바로 뒤에(사이에는 공백 · 주석 · 제네릭
- * `<…>` 만 두고, 제네릭 안에는 `;` · 따옴표 · 백틱 · 괄호가 없다) `(` 가
+ * `<…>` 만 두고, 제네릭 안에는 괄호가 없다) `(` 가
  * 오지 않는 호출(`onCall?.(h)` · `onCall<(x: number) => void>(h)` · 값으로
  * 옮겨 부르는 `const f = onCall` 뒤 `f(h)` 등)은 호출로 세지 않아, 옵션 없이
  * 그렇게 부른 호출은 통과한다. 세어진 `enforceAppCheck: true` 글자가 그 호출의 실제 값이
@@ -95,7 +95,7 @@ const KIT_CALLABLE_FILES: readonly string[] = [
 ];
 
 /** `onCall(` · `onCall<T>(` · `onCallGenkit(` 호출 — import 줄은 `(` 가 없어 빠진다. */
-const CALL_PATTERN = /\bonCall(?:Genkit)?\s*(?:<[^;"'`()]*?>)?\s*\(/g;
+const CALL_PATTERN = /\bonCall(?:Genkit)?\s*(?:<[^()]*?>)?\s*\(/g;
 
 /** 이름을 바꾼 callable import — 호출을 셀 수 없어 위반으로 본다. */
 const ALIAS_PATTERN = /\bonCall(?:Genkit)?\s+as\s/;
@@ -648,6 +648,11 @@ describe("App Check sentinel 호출 · 선언 세기 — 합성 입력", () => {
       {calls: 2, trueCount: 1, falseCount: 0}],
     ["함수 타입 제네릭", "onCall<(x: number) => void>(h);",
       {calls: 0, trueCount: 0, falseCount: 0}],
+    ["세미콜론 든 객체 타입 제네릭",
+      "onCall<{a: string; b: number}>({enforceAppCheck: true}, h);",
+      {calls: 1, trueCount: 1, falseCount: 0}],
+    ["문자열 리터럴 타입 제네릭", "onCall<\"a\">(h);",
+      {calls: 1, trueCount: 0, falseCount: 0}],
     ["여러 줄 옵션",
       "onCall(\n  {\n    enforceAppCheck: true,\n    secrets: [S],\n" +
         "  },\n  h,\n);",
