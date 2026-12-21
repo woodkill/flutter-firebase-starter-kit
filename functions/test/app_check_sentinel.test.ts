@@ -655,6 +655,28 @@ describe("App Check sentinel 판정 함수 — 합성 입력", () => {
         "모든 callable 이 true 여야 한다(예외는 app_check_exemptions.ts)",
     ]);
   });
+
+  it("SENT-J28: 제네릭 안에 괄호가 든 켠 callable 은 통과", () => {
+    const code =
+      "onCall<Req, Promise<(A | B)[]>>({enforceAppCheck: true}, h);\n";
+    expect(judgeAppCheck(fixture({"src/a.ts": code}))).toEqual([]);
+  });
+
+  it("SENT-J29: 제네릭 안에 괄호가 든 끈 callable 도 예외 파일로 통과", () => {
+    const code =
+      "onCall<Req, Promise<(A | B)[]>>({enforceAppCheck: false}, h);\n";
+    expect(
+      judgeAppCheck(fixture({"src/a.ts": code}, [entry("src/a.ts")])),
+    ).toEqual([]);
+  });
+
+  it("SENT-J30: 제네릭 안에 괄호가 든 켠 callable 은 옵션 없는 callable 을 가리지 않는다", () => {
+    const code = "onCall<(A | B)[]>({enforceAppCheck: true}, h);\n";
+    expect(judgeAppCheck(fixture({"src/a.ts": code + BARE}))).toEqual([
+      "src/a.ts: onCall 2 · enforceAppCheck: true 1 · false 0 — " +
+        "모든 callable 이 true 여야 한다(예외는 app_check_exemptions.ts)",
+    ]);
+  });
 });
 
 describe("App Check sentinel 호출 · 선언 세기 — 합성 입력", () => {
