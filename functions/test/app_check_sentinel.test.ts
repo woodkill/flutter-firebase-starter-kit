@@ -594,6 +594,13 @@ describe("App Check sentinel 호출 · 선언 세기 — 합성 입력", () => {
     ["이스케이프한 따옴표",
       "const s = \"a\\\"/*\"; onCall({enforceAppCheck: true}, h);",
       {calls: 1, trueCount: 1, falseCount: 0}],
+    ["작은따옴표 속 /*",
+      "const s = 'a/*'; onCall(h);\n/** d */\n" +
+        "onCall({enforceAppCheck: true}, h);",
+      {calls: 2, trueCount: 1, falseCount: 0}],
+    ["블록 주석 바로 뒤 호출",
+      "const f = () => {return/**/onCall({enforceAppCheck: true}, h);};",
+      {calls: 1, trueCount: 1, falseCount: 0}],
     ["문자열 속", "const s = \"onCall(\";",
       {calls: 1, trueCount: 0, falseCount: 0}],
     ["다른 식별자", "onCallX({enforceAppCheck: true}, h); myonCall(h);",
