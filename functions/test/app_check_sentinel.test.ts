@@ -747,6 +747,12 @@ describe("App Check sentinel 호출 · 선언 세기 — 합성 입력", () => {
       {calls: 1, trueCount: 0, falseCount: 0}],
     ["점 뒤 onCall 글자 든 제네릭", "onCall<typeof x.onCallHelper>(h);",
       {calls: 0, trueCount: 0, falseCount: 0}],
+    ["제네릭 안 Call 글자", "onCall<CallRequest>(h);",
+      {calls: 1, trueCount: 0, falseCount: 0}],
+    ["제네릭 안 낱말 첫 nCall 글자", "onCall<typeof nCallX>(h);",
+      {calls: 1, trueCount: 0, falseCount: 0}],
+    ["제네릭 안 onCal 글자", "onCall<typeof onCalc>(h);",
+      {calls: 1, trueCount: 0, falseCount: 0}],
     ["여러 줄 옵션",
       "onCall(\n  {\n    enforceAppCheck: true,\n    secrets: [S],\n" +
         "  },\n  h,\n);",
