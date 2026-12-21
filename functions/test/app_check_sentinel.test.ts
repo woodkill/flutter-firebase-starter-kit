@@ -483,6 +483,29 @@ describe("App Check sentinel 판정 함수 — 합성 입력", () => {
     ]);
   });
 
+  it("SENT-J18: 예외 아닌 파일에 호출보다 true 가 많으면 실패", () => {
+    const extra = "setGlobalOptions({enforceAppCheck: true});\n";
+    expect(judgeAppCheck(fixture({"src/a.ts": extra + ON}))).toEqual([
+      expect.stringContaining("src/a.ts: onCall 1 · enforceAppCheck: true 2"),
+    ]);
+  });
+
+  it("SENT-J19: 예외 파일에 호출보다 false 가 많으면 실패", () => {
+    const stray = "const o = {enforceAppCheck: false};\n";
+    expect(
+      judgeAppCheck(fixture({"src/a.ts": OFF + stray}, [entry("src/a.ts")])),
+    ).toEqual([expect.stringContaining("onCall 1 · enforceAppCheck: false 2")]);
+  });
+
+  it("SENT-J20: 없는 예외 파일 뒤에도 다른 파일을 판정한다", () => {
+    expect(
+      judgeAppCheck(fixture({"src/b.ts": BARE}, [entry("src/a.ts")])),
+    ).toEqual([
+      "예외 항목 src/a.ts: 파일이 없다",
+      expect.stringContaining("src/b.ts: onCall 1 · enforceAppCheck: true 0"),
+    ]);
+  });
+
   it("SENT-J13: 킷 파일은 false 여도 예외로 둘 수 없다", () => {
     expect(
       judgeAppCheck(fixture({"src/kit.ts": OFF}, [entry("src/kit.ts")])),
