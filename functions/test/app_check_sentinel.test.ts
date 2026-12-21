@@ -80,7 +80,7 @@ const KIT_CALLABLE_FILES: readonly string[] = [
 const CALL_PATTERN = /\bonCall(?:Genkit)?\s*(?:<[\s\S]*?>)?\s*\(/g;
 
 /** 이름을 바꾼 callable import — 호출을 셀 수 없어 위반으로 본다. */
-const ALIAS_PATTERN = /\bonCall(?:Genkit)?\s+as\s+\w+/;
+const ALIAS_PATTERN = /\bonCall(?:Genkit)?\s+as\s/;
 
 /** `enforceAppCheck: true` 선언. */
 const TRUE_PATTERN = /\benforceAppCheck\s*:\s*true\b/g;
@@ -511,14 +511,18 @@ describe("App Check sentinel 판정 함수 — 합성 입력", () => {
     ]);
   });
 
-  it("SENT-J17: onCall 을 다른 이름으로 import 하면 실패", () => {
-    const code =
-      "import {onCall as defineCallable} from \"firebase-functions/https\";\n" +
-      "export const b = defineCallable(async () => 1);\n";
-    expect(judgeAppCheck(fixture({"src/a.ts": code}))).toEqual([
-      "src/a.ts: onCall 을 다른 이름으로 import 했다 — 이름 그대로 쓴다",
-    ]);
-  });
+  // 별칭 첫 글자는 ASCII 낱말 글자가 아닐 수도 있다(`$` · 비ASCII).
+  it.each(["defineCallable", "$call", "콜"])(
+    "SENT-J17: onCall 을 다른 이름으로 import 하면 실패 — %s",
+    (alias) => {
+      const code =
+        `import {onCall as ${alias}} from "firebase-functions/https";\n` +
+        `export const b = ${alias}(async () => 1);\n`;
+      expect(judgeAppCheck(fixture({"src/a.ts": code}))).toEqual([
+        "src/a.ts: onCall 을 다른 이름으로 import 했다 — 이름 그대로 쓴다",
+      ]);
+    },
+  );
 
   it("SENT-J18: 예외 아닌 파일에 호출보다 true 가 많으면 실패", () => {
     const extra = "setGlobalOptions({enforceAppCheck: true});\n";
