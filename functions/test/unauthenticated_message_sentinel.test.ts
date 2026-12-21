@@ -28,10 +28,23 @@
  * 남아 오탐을 낼 수 있다.
  */
 
-import {existsSync, readFileSync, readdirSync, statSync} from "node:fs";
-import {dirname, join} from "node:path";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
+import {tmpdir} from "node:os";
+import {dirname, join, relative} from "node:path";
 
 const SRC_DIR = join(__dirname, "..", "src");
+
+/** 수집하는 확장자 — `tsc` 가 `src/` 에서 빌드하는 TypeScript 꼴. */
+const TS_SOURCE_EXTENSIONS: readonly string[] = [".ts", ".mts", ".cts", ".tsx"];
 
 /** 서버가 SDK 상수 message 로 던지는 형태 (따옴표 종류 무관). */
 const SDK_MESSAGE_THROW =
@@ -46,10 +59,10 @@ const SDK_THROW_LITERAL =
   "new HttpsError(\"unauthenticated\", \"Unauthenticated\")";
 
 /**
- * `src/` 아래 모든 `.ts` 파일 경로를 재귀 수집한다.
+ * `src/` 아래 [TS_SOURCE_EXTENSIONS] 파일 경로를 재귀 수집한다.
  *
  * @param {string} dir 탐색 시작 디렉터리.
- * @return {Array<string>} `.ts` 파일 절대 경로 목록.
+ * @return {Array<string>} 그 확장자 파일의 절대 경로 목록.
  */
 function collectTsFiles(dir: string): string[] {
   const out: string[] = [];
@@ -57,7 +70,7 @@ function collectTsFiles(dir: string): string[] {
     const full = join(dir, entry);
     if (statSync(full).isDirectory()) {
       out.push(...collectTsFiles(full));
-    } else if (full.endsWith(".ts")) {
+    } else if (TS_SOURCE_EXTENSIONS.some((ext) => full.endsWith(ext))) {
       out.push(full);
     }
   }
@@ -153,6 +166,27 @@ describe("unauthenticated message sentinel — Phase 17 D-24 · D-43", () => {
       expect(occurrences).toBe(3);
     },
   );
+});
+
+describe("unauthenticated message sentinel 파일 수집 — 임시 디렉터리", () => {
+  it("UNAUTH-F01: .ts · .mts · .cts · .tsx 를 하위 폴더까지 모으고 다른 확장자는 뺀다", () => {
+    const dir = mkdtempSync(join(tmpdir(), "unauth-collect-"));
+    try {
+      mkdirSync(join(dir, "sub"));
+      for (const name of [
+        "a.ts", "b.mts", "c.cts", "d.tsx", "e.js", "f.json", "g.hbs", "h_ts",
+        join("sub", "i.tsx"),
+      ]) {
+        writeFileSync(join(dir, name), "");
+      }
+      const got = collectTsFiles(dir).map((file) => relative(dir, file)).sort();
+      expect(got).toEqual(
+        ["a.ts", "b.mts", "c.cts", "d.tsx", join("sub", "i.tsx")].sort(),
+      );
+    } finally {
+      rmSync(dir, {recursive: true, force: true});
+    }
+  });
 });
 
 describe("unauthenticated message sentinel 의 stripComments — 주석 제거 순서", () => {

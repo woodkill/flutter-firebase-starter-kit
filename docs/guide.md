@@ -3213,7 +3213,7 @@ App Check 토큰을 받을 수 없는 곳(예: 운영자가 쓰는 도구)에서
 
 3. **`functions/test/app_check_exemptions.ts` 의 목록에 그 파일을 적는다.**
    - 줄 `export const APP_CHECK_EXEMPTIONS: readonly AppCheckExemption[] = [];` 을 아래 꼴로 바꾼다 — 파일이 둘 이상이면 `{…},` 항목을 더한다.
-   - `file` 은 `functions/` 기준 `src/` 로 시작하는 `.ts` 경로 · `reason` 은 까닭 · `compensatingControls` 는 대신 지키는 것이고, 세 칸 모두 비우지 않는다.
+   - `file` 은 `functions/` 기준 `src/` 로 시작하는 `.ts` · `.mts` · `.cts` · `.tsx` 경로 · `reason` 은 까닭 · `compensatingControls` 는 대신 지키는 것이고, 세 칸 모두 비우지 않는다.
 
    ```typescript
    export const APP_CHECK_EXEMPTIONS: readonly AppCheckExemption[] = [

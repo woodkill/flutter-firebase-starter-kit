@@ -43,7 +43,17 @@
  * 해, 뒤 주석이 남아 선언으로 세이거나 뒤 코드가 지워질 수 있다.
  */
 
-import {existsSync, readFileSync, readdirSync, statSync} from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
+import {tmpdir} from "node:os";
 import {join, relative} from "node:path";
 
 import type {AppCheckExemption} from "./app_check_exemption_entry";
@@ -95,8 +105,11 @@ const TRUE_PATTERN = /\benforceAppCheck\s*:\s*true\b/g;
 /** `enforceAppCheck: false` 선언. */
 const FALSE_PATTERN = /\benforceAppCheck\s*:\s*false\b/g;
 
-/** 예외 항목 경로 꼴 — `src/` 로 시작하는 `.ts` 상대 경로. */
-const EXEMPTION_PATH_PATTERN = /^src\/[^\\]*\.ts$/;
+/** 수집 · 예외 경로가 받는 확장자 — `tsc` 가 `src/` 에서 빌드하는 TypeScript 꼴. */
+const TS_SOURCE_EXTENSIONS: readonly string[] = [".ts", ".mts", ".cts", ".tsx"];
+
+/** 예외 항목 경로 꼴 — `src/` 로 시작하는 상대 경로(확장자는 따로 본다). */
+const EXEMPTION_PATH_PATTERN = /^src\/[^\\]*$/;
 
 /** 파일 하나의 선언 수. */
 type DeclarationCount = {
@@ -114,10 +127,20 @@ type JudgeInput = {
 };
 
 /**
- * `src/` 아래 모든 `.ts` 파일 경로를 재귀 수집한다.
+ * 경로가 [TS_SOURCE_EXTENSIONS] 의 확장자로 끝나는지 본다.
+ *
+ * @param {string} path 파일 경로.
+ * @return {boolean} 그 확장자로 끝나면 true.
+ */
+function hasTsSourceExtension(path: string): boolean {
+  return TS_SOURCE_EXTENSIONS.some((ext) => path.endsWith(ext));
+}
+
+/**
+ * `src/` 아래 [TS_SOURCE_EXTENSIONS] 파일 경로를 재귀 수집한다.
  *
  * @param {string} dir 탐색 시작 디렉터리.
- * @return {Array<string>} `.ts` 파일 절대 경로 목록.
+ * @return {Array<string>} 그 확장자 파일의 절대 경로 목록.
  */
 function collectTsFiles(dir: string): string[] {
   const out: string[] = [];
@@ -125,7 +148,7 @@ function collectTsFiles(dir: string): string[] {
     const full = join(dir, entry);
     if (statSync(full).isDirectory()) {
       out.push(...collectTsFiles(full));
-    } else if (full.endsWith(".ts")) {
+    } else if (hasTsSourceExtension(full)) {
       out.push(full);
     }
   }
@@ -230,11 +253,15 @@ function judgeAppCheck(input: JudgeInput): string[] {
     seen.add(entry.file);
     if (
       !EXEMPTION_PATH_PATTERN.test(entry.file) ||
+      !hasTsSourceExtension(entry.file) ||
       entry.file
         .split("/")
         .some((part) => part === ".." || part === "." || part === "")
     ) {
-      out.push(`${at}: 경로가 src/ 로 시작하는 .ts 상대 경로가 아니다`);
+      out.push(
+        `${at}: 경로가 src/ 로 시작하는 ` +
+          `${TS_SOURCE_EXTENSIONS.join(" · ")} 상대 경로가 아니다`,
+      );
       continue;
     }
     if (input.kitFiles.includes(entry.file)) {
@@ -482,9 +509,27 @@ describe("App Check sentinel 판정 함수 — 합성 입력", () => {
     "a.ts",
   ])("SENT-J12: 경로 꼴이 아니면 실패 — %s", (file) => {
     expect(judgeAppCheck(fixture({"src/a.ts": ON}, [entry(file)]))).toEqual([
-      `예외 항목 ${file}: 경로가 src/ 로 시작하는 .ts 상대 경로가 아니다`,
+      `예외 항목 ${file}: 경로가 src/ 로 시작하는 ` +
+        ".ts · .mts · .cts · .tsx 상대 경로가 아니다",
     ]);
   });
+
+  it.each(["src/x.mts", "src/x.cts", "src/x.tsx", "src/sub/x.mts"])(
+    "SENT-J23: 예외 경로는 .ts 밖의 수집 확장자도 받는다 — %s",
+    (file) => {
+      expect(judgeAppCheck(fixture({[file]: OFF}, [entry(file)]))).toEqual([]);
+    },
+  );
+
+  it.each(["src/x.mjs", "src/x.jsx", "src/x_ts", "src/x.ts.bak"])(
+    "SENT-J24: 예외 경로는 수집 확장자 밖을 받지 않는다 — %s",
+    (file) => {
+      expect(judgeAppCheck(fixture({"src/a.ts": ON}, [entry(file)]))).toEqual([
+        `예외 항목 ${file}: 경로가 src/ 로 시작하는 ` +
+          ".ts · .mts · .cts · .tsx 상대 경로가 아니다",
+      ]);
+    },
+  );
 
   it("SENT-J14: 문자열 속 /* 뒤의 옵션을 빠뜨린 callable 도 실패", () => {
     const code =
@@ -640,6 +685,27 @@ describe("App Check sentinel 호출 · 선언 세기 — 합성 입력", () => {
       {calls: 0, trueCount: 0, falseCount: 0}],
   ])("SENT-C: %s", (_label, source, expected) => {
     expect(countDeclarations(stripComments(source))).toEqual(expected);
+  });
+});
+
+describe("App Check sentinel 파일 수집 — 임시 디렉터리", () => {
+  it("SENT-F01: .ts · .mts · .cts · .tsx 를 하위 폴더까지 모으고 다른 확장자는 뺀다", () => {
+    const dir = mkdtempSync(join(tmpdir(), "app-check-collect-"));
+    try {
+      mkdirSync(join(dir, "sub"));
+      for (const name of [
+        "a.ts", "b.mts", "c.cts", "d.tsx", "e.js", "f.json", "g.hbs", "h_ts",
+        join("sub", "i.tsx"),
+      ]) {
+        writeFileSync(join(dir, name), "");
+      }
+      const got = collectTsFiles(dir).map((file) => relative(dir, file)).sort();
+      expect(got).toEqual(
+        ["a.ts", "b.mts", "c.cts", "d.tsx", join("sub", "i.tsx")].sort(),
+      );
+    } finally {
+      rmSync(dir, {recursive: true, force: true});
+    }
   });
 });
 

@@ -11,7 +11,10 @@
  * 컴파일된다.
  */
 export type AppCheckExemption = {
-  /** `functions/` 기준 경로 — `src/` 로 시작하는 `.ts` 파일(예: `src/my.ts`). */
+  /**
+   * `functions/` 기준 경로 — `src/` 로 시작하는 `.ts` · `.mts` · `.cts` · `.tsx`
+   * 파일(예: `src/my.ts`).
+   */
   readonly file: string;
   /** 이 파일의 callable 이 App Check 를 요구하지 않는 까닭. */
   readonly reason: string;
