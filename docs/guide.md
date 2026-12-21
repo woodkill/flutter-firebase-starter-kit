@@ -3225,8 +3225,7 @@ App Check 토큰을 받을 수 없는 곳(예: 운영자가 쓰는 도구)에서
    ];
    ```
 
-4. **함수 이름 `myAdminFunction` 을 `scripts/functions_manifest.json` 의 `common` 배열 끝에 더한다.**
-   - 빠뜨리면 `functions/` 의 `pnpm test` 에서 배포 목록 대조 시험이 실패한다.
+4. **함수 이름 `myAdminFunction` 을 [Cloud Functions 함수 더하기](#cloud-functions-함수-더하기) ④ 대로 `scripts/functions_manifest.json` 의 `common` 배열 끝에 더한다.**
 5. **시험 · 게이트 · 배포는 [Cloud Functions 함수 더하기](#cloud-functions-함수-더하기) 의 ② · ⑤ · ⑥ 대로 한다.**
 
 **확인 방법:** `functions/` 에서 `pnpm test` 가 통과한다.
