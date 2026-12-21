@@ -361,15 +361,27 @@ describe("App Check sentinel 판정 함수 — 합성 입력", () => {
   });
 
   it("SENT-J02: 예외 아닌 파일에 true 와 false 가 섞이면 실패", () => {
-    expect(judgeAppCheck(fixture({"src/a.ts": ON + OFF}))).toHaveLength(1);
+    expect(judgeAppCheck(fixture({"src/a.ts": ON + OFF}))).toEqual([
+      expect.stringContaining(
+        "src/a.ts: onCall 2 · enforceAppCheck: true 1 · false 1",
+      ),
+    ]);
   });
 
   it("SENT-J03: 예외 아닌 파일에 옵션을 빠뜨린 callable 이 있으면 실패", () => {
-    expect(judgeAppCheck(fixture({"src/a.ts": ON + BARE}))).toHaveLength(1);
+    expect(judgeAppCheck(fixture({"src/a.ts": ON + BARE}))).toEqual([
+      expect.stringContaining(
+        "src/a.ts: onCall 2 · enforceAppCheck: true 1 · false 0",
+      ),
+    ]);
   });
 
   it("SENT-J04: 예외 아닌 파일의 false 하나도 실패", () => {
-    expect(judgeAppCheck(fixture({"src/a.ts": OFF}))).toHaveLength(1);
+    expect(judgeAppCheck(fixture({"src/a.ts": OFF}))).toEqual([
+      expect.stringContaining(
+        "src/a.ts: onCall 1 · enforceAppCheck: true 0 · false 1",
+      ),
+    ]);
   });
 
   it("SENT-J05: 예외 파일의 callable 이 모두 false → 통과", () => {
@@ -397,25 +409,41 @@ describe("App Check sentinel 판정 함수 — 합성 입력", () => {
   it("SENT-J08: 예외 파일에 옵션을 빠뜨린 callable 이 있으면 실패", () => {
     expect(
       judgeAppCheck(fixture({"src/a.ts": OFF + BARE}, [entry("src/a.ts")])),
-    ).toHaveLength(1);
+    ).toEqual([
+      expect.stringContaining(
+        "예외 항목 src/a.ts: onCall 2 · enforceAppCheck: false 1 · true 0",
+      ),
+    ]);
   });
 
   it("SENT-J09: 예외 파일에 true 가 있으면 실패", () => {
     expect(
       judgeAppCheck(fixture({"src/a.ts": OFF + ON}, [entry("src/a.ts")])),
-    ).toHaveLength(1);
+    ).toEqual([
+      expect.stringContaining(
+        "예외 항목 src/a.ts: onCall 2 · enforceAppCheck: false 1 · true 1",
+      ),
+    ]);
   });
 
   it("SENT-J09b: 예외 파일에 호출 없는 true 리터럴이 있어도 실패", () => {
     const stray = "const o = {enforceAppCheck: true};\n";
     expect(
       judgeAppCheck(fixture({"src/a.ts": OFF + stray}, [entry("src/a.ts")])),
-    ).toHaveLength(1);
+    ).toEqual([
+      expect.stringContaining(
+        "예외 항목 src/a.ts: onCall 1 · enforceAppCheck: false 1 · true 1",
+      ),
+    ]);
   });
 
   it("SENT-J04b: 예외 아닌 파일에 호출 없는 false 리터럴이 있어도 실패", () => {
     const stray = "const o = {enforceAppCheck: false};\n";
-    expect(judgeAppCheck(fixture({"src/a.ts": ON + stray}))).toHaveLength(1);
+    expect(judgeAppCheck(fixture({"src/a.ts": ON + stray}))).toEqual([
+      expect.stringContaining(
+        "src/a.ts: onCall 1 · enforceAppCheck: true 1 · false 1",
+      ),
+    ]);
   });
 
   it("SENT-J10: 까닭 · 대신 지키는 것이 공백뿐이면 각각 실패", () => {
