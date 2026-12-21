@@ -3236,8 +3236,8 @@ App Check 토큰을 받을 수 없는 곳(예: 운영자가 쓰는 도구)에서
 **문제 해결:**
 - **`pnpm test` 가 `예외 항목 <파일>: …` 위반을 보인다.**
   - 메시지가 말하는 조건(파일 없음 · `onCall` 호출 없음 · 빈 칸 · 같은 파일 두 번 · 경로 꼴 · 킷 파일 · 켠 callable 이나 옵션을 빠뜨린 callable 섞임)을 고친다.
-- **`pnpm test` 가 `Test suite failed to run` 과 `TS2741` 을 보인다.**
-  - 항목에 빠진 칸을 채운다 — `pnpm run build` 는 이 파일을 보지 않아 통과한다.
+- **`pnpm test` 가 `Test suite failed to run` 과 `AppCheckExemption` 칸 오류(`TS2741` · `TS2739` · `TS2561`)를 보인다.**
+  - 항목의 세 칸을 이름 그대로 채운다 — `pnpm run build` 는 이 파일을 보지 않아 통과한다.
 - **`pnpm test` 가 `src/index.ts` 를 위반으로 보인다.**
   - `setGlobalOptions` 에 `enforceAppCheck` 를 더하지 않고 callable 마다 적는다 — 전역 값을 더하면 `src/index.ts` 의 수가 어긋난다.
 
