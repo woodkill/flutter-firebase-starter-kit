@@ -3241,7 +3241,7 @@ App Check 토큰을 받을 수 없는 곳(예: 운영자가 쓰는 도구)에서
 - **`pnpm test` 가 `src/index.ts` 를 위반으로 보인다.**
   - `setGlobalOptions` 에 `enforceAppCheck` 를 더하지 않고 callable 마다 적는다 — 전역 값을 더하면 `src/index.ts` 의 수가 어긋난다.
 - **`pnpm test` 가 callable 이 모두 App Check 를 요구하는 내 파일을 `<파일>: onCall 2 · enforceAppCheck: true 1 · false 0 — 모든 callable 이 true 여야 한다(예외는 app_check_exemptions.ts)` 꼴 위반으로 보인다.**
-  - 옵션 상수(`const OPTS = {enforceAppCheck: true}`)를 callable 둘 이상에 넘기지 않고, 호출마다 `{enforceAppCheck: true, …}` 를 바로 적는다 — 판정은 파일마다 호출 수와 `enforceAppCheck: true` 글자 수를 맞춰 보므로, 상수에 적은 글자는 한 번만 세어진다.
+  - 옵션 상수에서 `enforceAppCheck` 를 빼고 호출마다 `{...OPTS, enforceAppCheck: true}` 처럼 바로 적는다 — 판정은 파일마다 호출 수와 `enforceAppCheck: true` 글자 수를 맞춰 보므로, 상수에 적은 글자는 한 번만 세어진다.
 
 **되돌리기:** 목록에서 항목을 지우고 그 파일의 callable 을 `enforceAppCheck: true` 로 바꾼다.
 - 목록이 빈 목록(`[]`)이면 킷 판과 같다.
