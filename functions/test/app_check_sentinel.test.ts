@@ -19,9 +19,9 @@
  *
  * **한계:** 판정은 구문 분석이 아니라 소스 글자를 센다. 그래서 글자가 실제
  * 호출 · 옵션과 어긋나면 양쪽으로 틀린다 — 괄호 속 꼴은 대표 예다.
- * `onCall(` 글자 없이 부르는 호출(값으로 옮겨 부르는 `const f = onCall` 뒤
- * `f(h)` 등)은 세지 못해 통과한다. 호출 밖의 `enforceAppCheck: true`
- * 글자(`"enforceAppCheck: true"` 문자열 리터럴 등)는 선언으로 세어, 옵션을
+ * `onCall` · `onCallGenkit` 을 이름으로 바로 부르지 않는 호출(값으로 옮겨
+ * 부르는 `const f = onCall` 뒤 `f(h)` 등)은 세지 못해 통과한다. 호출 밖의
+ * `enforceAppCheck: true` 글자(`"enforceAppCheck: true"` 문자열 리터럴 등)는 선언으로 세어, 옵션을
  * 빠뜨린 호출 하나를 덮는다. 거꾸로 호출 · import 가 아닌 글자도 세어 실패
  * 쪽으로 틀린다(문자열 속 `onCall(` 을 호출로 세는 것 등). 이름을 바꿔 import
  * 한 `onCall`(`import {onCall as x}`)은 호출을 셀 수 없어 그 파일을 위반으로
