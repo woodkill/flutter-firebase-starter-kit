@@ -223,7 +223,9 @@ function judgeAppCheck(input: JudgeInput): string[] {
     seen.add(entry.file);
     if (
       !EXEMPTION_PATH_PATTERN.test(entry.file) ||
-      entry.file.split("/").some((part) => part === ".." || part === ".")
+      entry.file
+        .split("/")
+        .some((part) => part === ".." || part === "." || part === "")
     ) {
       out.push(`${at}: 경로가 src/ 로 시작하는 .ts 상대 경로가 아니다`);
       continue;
@@ -437,6 +439,7 @@ describe("App Check sentinel 판정 함수 — 합성 입력", () => {
     "./src/a.ts",
     "src/../src/a.ts",
     "src/./a.ts",
+    "src//a.ts",
     "/abs/src/a.ts",
     "src/a.js",
     "src\\a.ts",
