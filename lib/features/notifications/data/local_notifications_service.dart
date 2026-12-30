@@ -13,8 +13,9 @@ const int _kMaxNotificationId = 0x7FFFFFFF;
 /// `flutter_local_notifications` 를 감싸는 Android 전용 래퍼 (Phase 17 D-01).
 ///
 /// Android 는 앱이 포그라운드일 때 FCM 알림을 표시하지 않으므로 이 래퍼가
-/// 같은 채널 · 아이콘 · 색으로 로컬 알림을 띄운다. iOS 는 presentation
-/// options 로 OS 가 표시하므로 모든 메서드가 Android 밖에서는 no-op 이다 —
+/// 같은 채널 · 아이콘 · 색으로 로컬 알림을 띄운다(띄울지는 부르는 쪽이 먼저
+/// 사용자 파일의 함수에 묻는다). iOS 는 presentation options 로 OS 가
+/// 표시하므로 모든 메서드가 Android 밖에서는 no-op 이다 —
 /// iOS 에서 이 플러그인을 초기화하지 않아 권한 프롬프트 · 알림 delegate 를
 /// 건드리지 않는다.
 ///

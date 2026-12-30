@@ -3,14 +3,18 @@ import 'dart:async';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
+import 'package:flutter_riverpod/misc.dart' show ProviderException;
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../../../core/crashlytics/crashlytics_service.dart';
 import '../../../core/providers/firebase_providers.dart';
 import '../../../core/providers/locale_provider.dart';
 import '../../../l10n/generated/app_localizations.dart';
 import '../data/local_notifications_service.dart';
 import '../data/messaging_service.dart';
+import 'app_foreground_notification_slot.dart';
+import 'foreground_notification_channel.dart';
 import 'pending_notification_route.dart';
 
 part 'notification_tap_handler.g.dart';
@@ -38,7 +42,8 @@ const int kNotificationsHandledInitialMessageIdsLimit = 100;
 /// `app.dart` 가 앱 시작 때 1회 깨운다(keepAlive).
 /// - **포그라운드 수신:** Android 에서 notification 메시지를 로컬 알림으로
 ///   띄운다(채널 `general` · payload = `data.route`). iOS 는 presentation
-///   options 를 켜 OS 가 표시한다(중복 0).
+///   options 를 켜 OS 가 표시한다(중복 0). Android 는 띄우기 전에 사용자
+///   파일의 함수에 띄울지 묻는다.
 /// - **탭 3경로:** 로컬 알림 탭 payload · 백그라운드 `onMessageOpenedApp` ·
 ///   종료 `getInitialMessage`(없으면 로컬 알림 launch payload)가 모두
 ///   [PendingNotificationRoute] 로 모인다 — 이동은 홈 화면 리스너가 홈이
@@ -51,6 +56,8 @@ const int kNotificationsHandledInitialMessageIdsLimit = 100;
 /// ([kNotificationsHandledInitialMessageIdsKey]).
 @Riverpod(keepAlive: true)
 class NotificationTapHandler extends _$NotificationTapHandler {
+  bool _hasRecordedDeciderFailure = false;
+
   @override
   void build() {
     if (!ref.watch(isFirebaseInitializedProvider)) return;
@@ -187,10 +194,13 @@ class NotificationTapHandler extends _$NotificationTapHandler {
   ///
   /// iOS 는 presentation options 로 OS 가 띄우므로 건너뛴다(중복 0).
   /// notification 없는 data-only 메시지는 표시할 문구가 없어 건너뛴다.
+  /// 띄우기 직전에 사용자 파일의 함수에 묻고, 띄우지 않는다고 답하면 로컬
+  /// 알림을 만들지 않는다.
   void _showForeground(LocalNotificationsService local, RemoteMessage message) {
     if (defaultTargetPlatform != TargetPlatform.android) return;
     final notification = message.notification;
     if (notification == null) return;
+    if (!_shouldShowForeground(message.data)) return;
     unawaited(
       local.showRemote(
         title: notification.title,
@@ -199,9 +209,54 @@ class NotificationTapHandler extends _$NotificationTapHandler {
       ),
     );
   }
+
+  /// 사용자 파일의 함수에 [data] 를 띄울지 묻는다 — 던지면 띄운다.
+  bool _shouldShowForeground(Map<String, dynamic> data) {
+    try {
+      final AppForegroundNotificationDecider shouldShow = ref.read(
+        foregroundNotificationDeciderProvider,
+      );
+      return shouldShow(
+        AppForegroundNotificationInput(
+          data: Map<String, dynamic>.unmodifiable(data),
+          read: ref.read,
+        ),
+      );
+    } on Object catch (error, stack) {
+      _recordDeciderFailure(error, stack);
+      return true;
+    }
+  }
+
+  /// 사용자 파일의 함수가 던진 오류를 앱 실행당 한 번, 원인 타입만 기록한다.
+  ///
+  /// 읽은 provider 의 오류는 [ProviderException] 으로(겹으로도) 감싸 오므로
+  /// 가장 안쪽 원인과 그 스택을 남긴다. `data` 값 · 오류 문구는 싣지 않는다.
+  void _recordDeciderFailure(Object error, StackTrace stack) {
+    if (_hasRecordedDeciderFailure) return;
+    _hasRecordedDeciderFailure = true;
+    var cause = error;
+    var causeStack = stack;
+    while (cause is ProviderException) {
+      causeStack = cause.stackTrace;
+      cause = cause.exception;
+    }
+    _debugLog('foreground notification decider failed: ${cause.runtimeType}');
+    unawaited(
+      ref
+          .read(crashlyticsServiceProvider)
+          .recordError(
+            StateError(
+              'foreground notification decider failed: ${cause.runtimeType}',
+            ),
+            causeStack,
+            reason: kForegroundNotificationDeciderErrorReason,
+          ),
+    );
+  }
 }
 
-/// debug 빌드에서만 재생 방지 단계 [message] 를 남긴다 (id · release 로그 0).
+/// debug 빌드에서만 [message] 를 남긴다 (id · data 값 · release 로그 0).
 void _debugLog(String message) {
   if (kDebugMode) debugPrint(message);
 }

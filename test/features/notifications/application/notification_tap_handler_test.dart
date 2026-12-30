@@ -25,6 +25,7 @@ import 'package:flutter_starter_kit/core/providers/firebase_providers.dart';
 import 'package:flutter_starter_kit/core/providers/locale_provider.dart';
 import 'package:flutter_starter_kit/core/theme/app_colors.dart';
 import 'package:flutter_starter_kit/core/theme/app_theme.dart';
+import 'package:flutter_starter_kit/features/notifications/application/foreground_notification_channel.dart';
 import 'package:flutter_starter_kit/features/notifications/application/notification_tap_handler.dart';
 import 'package:flutter_starter_kit/features/notifications/application/pending_notification_route.dart';
 import 'package:flutter_starter_kit/features/notifications/data/local_notifications_service.dart';
@@ -95,6 +96,8 @@ _Harness _buildHarness({
       messagingServiceProvider.overrideWithValue(messaging),
       localNotificationsServiceProvider.overrideWithValue(local),
       localeProvider.overrideWith(() => locale),
+      // 사용자 파일의 함수가 무엇을 답하든 이 파일의 시험은 그대로 돈다.
+      foregroundNotificationDeciderProvider.overrideWithValue((input) => true),
     ],
   );
   addTearDown(container.dispose);
