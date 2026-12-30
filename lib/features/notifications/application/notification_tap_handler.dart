@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/misc.dart' show ProviderException;
 import 'package:riverpod_annotation/riverpod_annotation.dart';
@@ -42,8 +43,9 @@ const int kNotificationsHandledInitialMessageIdsLimit = 100;
 /// `app.dart` 가 앱 시작 때 1회 깨운다(keepAlive).
 /// - **포그라운드 수신:** Android 에서 notification 메시지를 로컬 알림으로
 ///   띄운다(채널 `general` · payload = `data.route`). iOS 는 presentation
-///   options 를 켜 OS 가 표시한다(중복 0). Android 는 띄우기 전에 사용자
-///   파일의 함수에 띄울지 묻는다.
+///   options 를 켜 OS 가 표시한다(중복 0). 두 플랫폼 모두 띄우기 전에 사용자
+///   파일의 함수에 띄울지 묻는다 — iOS 는 알림 delegate
+///   (`ios/Runner/ForegroundNotificationGate.swift`)가 채널로 묻는다.
 /// - **탭 3경로:** 로컬 알림 탭 payload · 백그라운드 `onMessageOpenedApp` ·
 ///   종료 `getInitialMessage`(없으면 로컬 알림 launch payload)가 모두
 ///   [PendingNotificationRoute] 로 모인다 — 이동은 홈 화면 리스너가 홈이
@@ -71,8 +73,15 @@ class NotificationTapHandler extends _$NotificationTapHandler {
       fireImmediately: true,
     );
     // D-01 — iOS 는 이 옵션이 켜져야 포그라운드 알림을 OS 가 표시한다.
+    // 알림 delegate 가 「띄움」 으로 답할 때도 저장된 이 옵션을 읽는다.
     if (defaultTargetPlatform == TargetPlatform.iOS) {
       unawaited(messaging.setForegroundPresentationOptions());
+      kForegroundNotificationChannel.setMethodCallHandler(
+        _answerForegroundCall,
+      );
+      ref.onDispose(
+        () => kForegroundNotificationChannel.setMethodCallHandler(null),
+      );
     }
 
     unawaited(_startLocalNotifications(messaging, local));
@@ -192,10 +201,10 @@ class NotificationTapHandler extends _$NotificationTapHandler {
 
   /// 포그라운드 수신 [message] 를 Android 로컬 알림으로 띄운다 (D-01).
   ///
-  /// iOS 는 presentation options 로 OS 가 띄우므로 건너뛴다(중복 0).
-  /// notification 없는 data-only 메시지는 표시할 문구가 없어 건너뛴다.
-  /// 띄우기 직전에 사용자 파일의 함수에 묻고, 띄우지 않는다고 답하면 로컬
-  /// 알림을 만들지 않는다.
+  /// iOS 는 presentation options 로 OS 가 띄우므로 건너뛴다(중복 0 · 띄울지는
+  /// [_answerForegroundCall] 이 답한다). notification 없는 data-only 메시지는
+  /// 표시할 문구가 없어 건너뛴다. 띄우기 직전에 사용자 파일의 함수에 묻고,
+  /// 띄우지 않는다고 답하면 로컬 알림을 만들지 않는다.
   void _showForeground(LocalNotificationsService local, RemoteMessage message) {
     if (defaultTargetPlatform != TargetPlatform.android) return;
     final notification = message.notification;
@@ -208,6 +217,18 @@ class NotificationTapHandler extends _$NotificationTapHandler {
         route: message.data['route']?.toString(),
       ),
     );
+  }
+
+  /// iOS 알림 delegate 가 묻는 「띄울까」 에 답한다.
+  ///
+  /// 인자가 map 이 아니면 띄운다.
+  Future<Object?> _answerForegroundCall(MethodCall call) async {
+    if (call.method != kForegroundNotificationMethodShouldShow) {
+      throw MissingPluginException();
+    }
+    final Object? userInfo = call.arguments;
+    if (userInfo is! Map<Object?, Object?>) return true;
+    return _shouldShowForeground(collectForegroundNotificationData(userInfo));
   }
 
   /// 사용자 파일의 함수에 [data] 를 띄울지 묻는다 — 던지면 띄운다.

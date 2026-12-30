@@ -1,5 +1,6 @@
 // 앱이 보이는 동안 온 푸시 자리의 시험 도구 — 시험용 함수를 넣어 「자리를 채운
-// 앱」 을 만든다.
+// 앱」 을 만들고, iOS 가 띄울지 묻는 호출을 흉내 낸다.
+import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_starter_kit/core/crashlytics/crashlytics_service.dart';
@@ -77,4 +78,29 @@ Future<void> receiveForegroundPush(
     buildRemoteMessage(title: 'T', body: 'B', data: data),
   );
   await pumpEventQueue();
+}
+
+/// iOS 가 채널로 [method] 를 부른 것처럼 보내고 앱의 답을 돌려준다.
+///
+/// 받는 쪽이 없거나 모르는 메서드면 null 이고, 앱이 오류로 답하면 그
+/// [PlatformException] 이다.
+Future<Object?> callFromIos(
+  Object? arguments, {
+  String method = kForegroundNotificationMethodShouldShow,
+}) async {
+  const codec = StandardMethodCodec();
+  final ByteData? reply = await TestDefaultBinaryMessengerBinding
+      .instance
+      .defaultBinaryMessenger
+      .handlePlatformMessage(
+        kForegroundNotificationChannelName,
+        codec.encodeMethodCall(MethodCall(method, arguments)),
+        null,
+      );
+  if (reply == null) return null;
+  try {
+    return codec.decodeEnvelope(reply);
+  } on PlatformException catch (error) {
+    return error;
+  }
 }
