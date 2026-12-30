@@ -33,12 +33,21 @@
 | 알림으로 연 계정 정보 화면 위에서 새 알림을 받아도 이동한다(홈 리스너가 스택 맨 아래에 남는다) | `test/core/router/app_router_nesting_test.dart` | T-172-LISTENER-01 |
 | 알림으로 계정 정보 화면을 열면 `screen_view` 가 `settings` · `account` 순서로 2건이다 | `test/core/router/app_router_nesting_test.dart` | T-172-ANALYTICS-01 |
 | 알림 탭으로 열 수 있는 화면은 허용 목록 `kNotificationRoutableRoutes`(킷 기본 `kKitNotificationRoutes` 5개 + 앱이 `appNotificationRoutes` 에 더한 경로)이고, 문자열이 정확히 같을 때만 그 화면으로 간다 | `test/features/notifications/application/notification_route_test.dart` | T-17-PUSH-01 |
+| 앱이 보이는 동안 온 푸시는 사용자 파일의 함수(`shouldShowAppForegroundNotification`)가 띄우지 않는다고 답하면 Android 로컬 알림을 만들지 않는다 | `test/features/notifications/application/app_foreground_notification_slot_test.dart` | T-40-ANDROID-02 |
+| 그 함수가 던지면 띄우고 오류 보고에 한 번(오류 타입만) 남긴다 | `test/features/notifications/application/app_foreground_notification_slot_test.dart` | T-40-THROW-01 |
+| iOS 알림 delegate 가 채널로 물으면 같은 함수가 답하고, 같은 푸시면 두 플랫폼에서 함수가 받는 `data` 가 같다 | `test/features/notifications/application/foreground_notification_channel_test.dart` | T-40-IOS-06 |
+| iOS 알림 delegate 는 플러그인 등록 줄 앞에서 한 번 단다 | `test/infrastructure/foreground_notification_native_contract_test.dart` | T-40-NATIVE-02 |
+| iOS 알림 delegate 자리에 앱이 먼저 단 것이 있으면 킷은 달지 않는다 | `test/infrastructure/foreground_notification_native_contract_test.dart` | T-40-NATIVE-04 |
 
 - 킷 기본 목록 `kKitNotificationRoutes` 에 화면을 더하면 T-17-PUSH-01 의 킷 기본 기대 Set 에 1줄을 더하고,
   `test/core/router/app_router_observers_test.dart` Test 2 · 3 의 재귀 개수에 1 을 더한다.
 - 앱이 `appNotificationRoutes`(`lib/features/notifications/application/app_notification_routes.dart`)에
   더한 경로는 T-17-PUSH-01 의 합친 목록 시험과 T-172-ROUTER-01 이 따라 돌므로 허용 목록 시험은 고치지 않는다 —
   새 화면의 route 를 등록했다면 재귀 개수는 위와 같이 1 을 더한다.
+- `firebase_messaging` 판을 올릴 때는 T-40-NATIVE-03 이 플러그인 iOS 소스의 표시 옵션 키 · 원래 delegate 로 넘기는 줄 ·
+  알림 처리를 설치하는 때를 새 판에서 다시 본다 — 실패하면 `ios/Runner/ForegroundNotificationGate.swift` 를 그 판에 맞춘다.
+- `ios/Runner/ForegroundNotificationGate.swift` 의 동작(배너 · 목록 · 시간 초과)을 보는 자동 시험은 없다 — 고치면 iPhone
+  이나 iOS 시뮬레이터에서 앱이 보이는 동안 푸시를 보내 확인한다.
 
 ## Android 빌드 도구
 

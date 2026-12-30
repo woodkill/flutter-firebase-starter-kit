@@ -2895,6 +2895,7 @@ bash scripts/deploy_email.sh dev hosting --apply
 앱이 포그라운드 · 백그라운드 · 종료 상태 어디에 있든 같은 모양의 시스템 알림이 뜨고, 알림을 탭하면 payload `data.route` 의 화면이 열린다.
 - 알림은 내 서버나 함수가 `users/{uid}/fcmTokens` 의 기기 토큰으로 보낸다.
 - 킷이 직접 보내는 알림은 [알림 시험 발송](#알림-시험-발송) 하나다.
+- 앱이 보이는 동안 온 알림 가운데 띄우지 않을 것은 내 함수로 정할 수 있다(아래 「포그라운드 표시」).
 - 받은 알림을 모아 보여 주는 앱 안 알림함은 없다 — 필요하면 보낼 때 사용자 문서 아래에 알림 문서를 함께 쓰고 목록 화면을 더한다.
 
 **알림 받기 켜기:** 앱의 설정 → 「알림」 → 「알림 받기」 다.
@@ -2908,6 +2909,7 @@ bash scripts/deploy_email.sh dev hosting --apply
 
 - **포그라운드 표시:** Android 는 앱이 떠 있을 때 받은 알림을 로컬 알림(`flutter_local_notifications`)으로 띄우고, iOS 는 OS 기본 모양으로 띄운다.
   - Android 알림 채널은 `general` 하나다.
+  - 종류나 화면 상태에 따라 띄우지 않는 법은 [앱이 보이는 동안 온 알림 가리기](#앱이-보이는-동안-온-알림-가리기) 에 있다.
 - **탭 이동:** `data.route` 문자열이 허용 목록 `kNotificationRoutableRoutes`(킷 기본 5개와 앱이 `lib/features/notifications/application/app_notification_routes.dart` 에 더한 경로)의 경로와 정확히 같을 때만 그 화면으로 가고, 목록 밖 · 없음 · 외부 URL 은 홈이다.
   - 이동은 홈 화면이 그려진 뒤에 일어난다 — 앱이 종료된 상태에서 탭해도 스플래시 → 홈 → 대상 순서다.
   - 목록과 새 화면을 더하는 법은 [④ 알림 탭으로 열 화면](#-알림-탭으로-열-화면--허용-목록) 에 있다.
@@ -2942,6 +2944,74 @@ gcloud firestore fields ttls list --collection-group=fcmTokens --project <your-p
 **백그라운드에서 할 일:** `lib/features/notifications/data/firebase_messaging_background_handler.dart` 의 함수는 지금 아무 일도 하지 않는다.
 - data 전용 메시지로 백그라운드 작업을 하려면 여기에 넣는다.
 - 별도 isolate 에서 돌므로 다른 Firebase 서비스를 쓰려면 `Firebase.initializeApp()` 을 먼저 부른다.
+
+### 앱이 보이는 동안 온 알림 가리기
+
+앱을 보는 동안 온 알림 가운데 몇 종류(예: 앱 화면이 이미 알려 주는 업적 달성)를 띄우지 않을 때 보는 절이다.
+- 킷은 앱이 화면에 보이는 동안 온 푸시마다 `lib/features/notifications/application/app_foreground_notification.dart` 의 `shouldShowAppForegroundNotification` 에 띄울지 묻고, 이 파일은 내 파일이다(킷 판은 모두 띄운다).
+- 함수는 푸시의 `data` 전체(`input.data`)와 내 provider 를 읽는 함수(`input.read`)를 받아, 띄우면 `true` 를, 띄우지 않으면 `false` 를 돌려준다.
+- Android 와 iPhone 이 같은 함수를 쓰고, 같은 푸시면 `input.data` 도 같다.
+
+알아 둘 동작:
+- 앱이 보이는 동안 온 푸시에만 묻는다 — 앱이 뒤에 있거나 꺼져 있을 때 온 푸시는 가린 종류도 그대로 뜬다.
+- 제목 · 본문 없이 `data` 만 실은 메시지에는 묻지 않는다.
+- 띄우지 않은 푸시는 배너 · 소리 · 배지가 없고, 알림 목록(iPhone 알림 센터 · Android 알림 서랍)에도 남지 않는다.
+- 함수는 기다리는 작업 없이 곧바로 답하고 다른 일을 하지 않는다 — iPhone 은 답이 올 때까지 배너를 띄우지 않으므로 함수가 오래 걸리면 배너가 그만큼 늦고, 1초를 넘기면 `false` 로 답해도 뜬다.
+- 함수가 오류를 던지면 킷은 그 푸시를 띄우고 오류 보고(Crashlytics)에 앱 실행마다 한 번 남긴다 — 보고에는 오류 타입만 남는다.
+
+**전제:** [FCM 알림](#fcm-알림) 대로 알림을 받을 수 있고, 알림을 내 서버나 함수가 보낸다(함수를 만드는 법은 [Cloud Functions 함수 더하기](#cloud-functions-함수-더하기)).
+
+1. **보내는 쪽에서 푸시의 `data` 에 종류를 싣는다.**
+   - 아래 조각의 키 이름 `kind` 와 값 `achievement` 는 예시이고 킷이 정한 이름이 아니다 — 보내는 쪽과 2번 함수가 같은 글자를 쓰면 된다.
+   - `data` 의 값은 문자열로 넣는다.
+
+   ```typescript
+   data: {route: "/settings", kind: "achievement"},
+   ```
+
+2. **`app_foreground_notification.dart` 의 함수를 내 판정으로 바꾼다.**
+   - 킷 판 함수 세 줄(`bool shouldShowAppForegroundNotification(` 부터 `) => true;` 까지)을 아래 함수로 바꾼다 — `kind` 가 `achievement` · `level_up` 인 푸시는 앱이 보이는 동안 띄우지 않는다.
+
+   ```dart
+   bool shouldShowAppForegroundNotification(AppForegroundNotificationInput input) {
+     const hiddenKinds = <String>{'achievement', 'level_up'};
+     return !hiddenKinds.contains(input.data['kind']);
+   }
+   ```
+
+   - 화면 상태로도 가리려면 함수 첫 줄에 아래 꼴을 더한다 — `isRunningProvider` 는 예시 이름이고, 내 앱의 `bool` provider 로 바꾼 뒤 그 파일을 import 한다.
+
+   ```dart
+   if (input.read(isRunningProvider)) return false;
+   ```
+
+3. **분석 · 시험을 돌린다.**
+   - 킷 시험은 이 함수 대신 시험용 함수를 넣으므로 함수를 바꿔도 그대로 통과한다.
+
+   ```bash
+   fvm dart analyze
+   fvm flutter test
+   ```
+
+**확인 방법:** 앱을 화면에 띄운 채 가린 종류와 다른 종류의 푸시를 하나씩 보낸다.
+- 가린 종류는 배너도 소리도 없고 알림 목록에도 없으며, 다른 종류는 뜬다.
+- 앱을 홈 화면으로 내린 뒤 가린 종류를 다시 보내면 뜬다.
+- 데모 화면의 「나에게 테스트 알림 보내기」 는 `data` 에 `route` 하나만 실으므로, 종류로 가리는 함수는 내 서버나 함수가 보낸 푸시로 확인한다.
+
+**문제 해결:**
+- **Android 에서는 가려지는데 iPhone 에서는 가린 종류도 뜬다.**
+  - 내 `ios/Runner/AppDelegate.swift` 가 알림 delegate(`UNUserNotificationCenter.current().delegate`)를 먼저 달면, 킷은 그 자리를 건드리지 않고 iPhone 에서 이 함수를 부르지 않는다.
+  - 그 줄이 필요 없으면 지우고, 필요하면 그 delegate 의 `willPresent` 에서 직접 가린다.
+  - 내가 더한 플러그인이 등록되면서 그 자리를 자기 것으로 바꾸면, 킷이 단 delegate 가 밀려나 이 함수가 불리지 않을 수 있다.
+  - 그 플러그인에 알림 delegate 를 달지 않는 설정이 있으면 그렇게 두고, 없으면 그 플러그인이 앱이 보이는 동안의 표시를 정하는 자리에서 가린다.
+- **iPhone 에서는 함수가 `true` 를 돌려줘도 뜨지 않는다.**
+  - `lib/features/notifications/data/messaging_service.dart` 의 `setForegroundPresentationOptions` 에서 `alert` · `badge` · `sound` 를 껐으면, iPhone 은 띄우라는 답에도 그 값대로 띄우지 않는다.
+  - 셋을 킷 판처럼 `true` 로 돌리고, 가리는 일은 이 함수로 옮긴다.
+- **가린 종류가 두 플랫폼 모두에서 뜬다.**
+  - 보낸 `data` 의 키 · 값 글자가 함수가 보는 글자와 같은지 본다.
+  - debug 빌드 로그에 `foreground notification decider failed: <오류 타입>` 이 보이면 함수가 오류를 던진 것이다.
+
+**되돌리기:** 함수를 킷 판처럼 늘 `true` 를 돌려주게 되돌린다 — 앱이 보이는 동안 온 푸시가 모두 뜬다.
 
 ### Remote Config
 
@@ -4131,6 +4201,7 @@ bash scripts/deploy_functions.sh dev --apply
 | 앱 색 역할(버튼 · 스위치 등 Material 위젯과 킷 화면의 `primary` · `primaryContainer` 등) | `lib/core/theme/app_color_scheme.dart` 의 `buildAppColorScheme` 하나 — 기본 · 고대비 테마와 스플래시가 함께 바뀐다. 견본은 [디자인 토큰 바꾸기](#디자인-토큰-바꾸기) 의 [색 역할 직접 정하기](#색-역할-직접-정하기) |
 | 알림 문구 언어 추가 | 서버 `functions/src/messaging/test_push_copy.ts` 의 `TestPushLocale` · `TEST_PUSH_COPY` + 앱 `normalizeFcmLocale` 이 받는 언어 + `firestore.rules` fcmTokens 의 `locale` 허용 목록. ARB 와 별개다 |
 | 알림 탭으로 열 화면 | 새 화면은 홈 GoRoute 의 `routes` 안에 두고, 경로를 `lib/features/notifications/application/app_notification_routes.dart` 의 `appNotificationRoutes` 에 더한다(킷 기본 5개는 이 목록과 상관없이 열린다) — 단계 · 넣지 않는 화면 · 정식 사용자 전용 화면은 [④ 알림 탭으로 열 화면](#-알림-탭으로-열-화면--허용-목록). 경로는 문자열이 정확히 같아야 하므로 query · 경로 변수는 쓸 수 없다 |
+| 앱이 보이는 동안 온 알림 가리기(예: 앱 화면이 이미 알려 주는 종류) | `lib/features/notifications/application/app_foreground_notification.dart` 의 `shouldShowAppForegroundNotification` 이 띄울지 답한다(킷 판은 모두 띄운다) — 단계와 종류로 가리는 예시는 위 [앱이 보이는 동안 온 알림 가리기](#앱이-보이는-동안-온-알림-가리기) |
 | 앱 링크(딥링크)로 여는 화면 | Android 앱은 알림 data 의 `route` 를 앱 시작 경로로 받지 않도록 `lib/core/router/app_router.dart` 의 `overridePlatformDefaultLocation: true` 로 늘 스플래시에서 시작한다. MainActivity 에 App Links 를 붙이면 이 설정을 함께 다시 본다 |
 | 기기 토큰 만료 기간 | `kFcmTokenTtl`(`lib/features/notifications/domain/fcm_token.dart`) 하나. TTL 정책은 `expireAt` 필드 기준이라 다시 켜지 않아도 된다. 60일 넘게 늘리면 rules 의 `duration.value(60, 'd')` 도 고친다 |
 | 알림 섹션 위치 | `lib/features/settings/presentation/settings_screen.dart` 의 `const NotificationsSection()` 한 줄 |
@@ -5120,6 +5191,7 @@ merge 뒤 사용자가 손봐야 하는 판은 MAJOR 다 — 사용자 소유 �
 | 47 | `lib/features/notifications/application/app_notification_routes.dart` | 알림 탭으로 열 화면에 더하는 경로 목록(`appNotificationRoutes` — 킷 기본 다섯 경로는 이 목록과 상관없이 열린다) | 없음 | 충돌 없음(킷 판은 빈 목록) |
 | 48 | `lib/features/app_block/presentation/app_block_screen.dart` | 모든 화면 위에 덮을 막는 화면(`buildAppBlockScreen` — 지금 막을 화면을 돌려주고, 막지 않으면 null) | 없음 | 충돌 없음(킷 판은 막지 않는다) |
 | 49 | `functions/test/app_check_exemptions.ts` | App Check 를 요구하지 않는 내 callable 파일 목록(`APP_CHECK_EXEMPTIONS` — 파일 · 이유 · 대신 지키는 것) | 없음 | 충돌 없음(킷 판은 빈 목록) |
+| 50 | `lib/features/notifications/application/app_foreground_notification.dart` | 앱이 보이는 동안 온 푸시를 띄울지 정하는 함수(`shouldShowAppForegroundNotification` — 띄우면 true, 띄우지 않으면 false) | 없음 | 충돌 없음(킷 판은 모두 띄운다) |
 
 ### 확인 방법
 
