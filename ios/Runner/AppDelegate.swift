@@ -11,6 +11,7 @@ import UIKit
   }
 
   func didInitializeImplicitFlutterEngine(_ engineBridge: FlutterImplicitEngineBridge) {
+    ForegroundNotificationGate.shared.install(with: engineBridge.pluginRegistry)
     GeneratedPluginRegistrant.register(with: engineBridge.pluginRegistry)
     NaverHostChannel.register(with: engineBridge.pluginRegistry)
   }
