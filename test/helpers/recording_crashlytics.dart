@@ -14,6 +14,9 @@ class RecordingCrashlytics extends Fake implements CrashlyticsService {
   /// 받은 스택들.
   final List<StackTrace?> stacks = <StackTrace?>[];
 
+  /// 받은 fatal 표지들.
+  final List<bool> fatals = <bool>[];
+
   /// 호출된 순간의 scheduler phase 들.
   final List<SchedulerPhase> phases = <SchedulerPhase>[];
 
@@ -30,6 +33,7 @@ class RecordingCrashlytics extends Fake implements CrashlyticsService {
     reasons.add(reason);
     errors.add(error);
     stacks.add(stack);
+    fatals.add(fatal);
     phases.add(SchedulerBinding.instance.schedulerPhase);
   }
 }

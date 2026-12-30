@@ -108,8 +108,8 @@ void main() {
       expect(harness.crashlytics.reasons, hasLength(1));
     });
 
-    test('T-40-THROW-02: 오류 보고에는 원인 타입만 남고 data 값 · 오류 문구가 '
-        '없다', () async {
+    test('T-40-THROW-02: 오류 보고는 치명적이지 않은 오류로 한 번 가고, 원인 타입만 '
+        '남으며 data 값 · 오류 문구가 없다', () async {
       final printed = <String>[];
       final DebugPrintCallback saved = debugPrint;
       debugPrint = (String? message, {int? wrapWidth}) =>
@@ -124,6 +124,7 @@ void main() {
         data: <String, dynamic>{'kind': 'secret-kind'},
       );
 
+      expect(harness.crashlytics.fatals, <bool>[false]);
       final Object recorded = harness.crashlytics.errors.single;
       expect(recorded, isA<StateError>());
       expect(recorded.toString(), contains('FormatException'));
