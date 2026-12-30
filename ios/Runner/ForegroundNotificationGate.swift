@@ -24,18 +24,20 @@ final class ForegroundNotificationGate: NSObject, UNUserNotificationCenterDelega
 
   private var channel: FlutterMethodChannel?
 
-  /// 알림 delegate 로 달고 Dart 에 묻는 통로를 만든다.
+  /// Dart 에 묻는 통로를 만들고 알림 delegate 로 단다.
   ///
-  /// `AppDelegate.didInitializeImplicitFlutterEngine` 이
-  /// `GeneratedPluginRegistrant` 바로 앞에서 한 번 부른다 — 뒤에 달면 플러그인을
-  /// 밀어내 알림 수신 · 탭 이동이 끊긴다.
+  /// `AppDelegate.didInitializeImplicitFlutterEngine` 이 엔진이 만들어질 때마다
+  /// `GeneratedPluginRegistrant` 바로 앞에서 부른다 — 뒤에 달면 플러그인을 밀어내
+  /// 알림 수신 · 탭 이동이 끊긴다.
   func install(with registry: FlutterPluginRegistry) {
+    // 통로는 부를 때마다 새로 만든다 — scene 이 끊겼다 다시 붙으면 새 엔진으로 다시
+    // 불리고, 옛 엔진의 통로는 답하지 않는다.
+    if let messenger = registry.registrar(forPlugin: "ForegroundNotificationGate")?.messenger() {
+      channel = FlutterMethodChannel(name: Self.channelName, binaryMessenger: messenger)
+    }
     let center = UNUserNotificationCenter.current()
     guard center.delegate == nil else { return }
     center.delegate = self
-    guard let messenger = registry.registrar(forPlugin: "ForegroundNotificationGate")?.messenger()
-    else { return }
-    channel = FlutterMethodChannel(name: Self.channelName, binaryMessenger: messenger)
   }
 
   /// 앱이 보이는 동안 온 알림을 띄울지 답한다.

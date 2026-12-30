@@ -12,7 +12,8 @@
 // T-40-NATIVE-05: 기다리는 시간은 1초이고, 지나면 띄운다고 답하며, 한 푸시에 한
 //   번만 답한다. 알림을 누른 응답은 구현하지 않는다.
 // T-40-NATIVE-06: FCM 이 아닌 알림과 채널이 없는 때에도 답하고, 답은 플러그인이
-//   저장한 표시 옵션 셋을 그대로 옮긴 값이며, delegate 를 단 뒤 채널을 만든다.
+//   저장한 표시 옵션 셋을 그대로 옮긴 값이며, delegate 자리를 보기 전에 채널을
+//   새로 만든다(엔진이 바뀌면 옛 채널은 답하지 않는다).
 import 'dart:convert';
 import 'dart:io';
 
@@ -182,7 +183,7 @@ void main() {
     });
 
     test('T-40-NATIVE-06: FCM 이 아닌 알림에도 답하고 표시 옵션 셋을 그대로 '
-        '옮기며, delegate 를 단 뒤 채널을 만든다', () {
+        '옮기며, delegate 자리를 보기 전에 채널을 새로 만든다', () {
       final String gate = _readSwift(_gatePath);
 
       expect(
@@ -204,10 +205,10 @@ void main() {
       );
       expect(
         RegExp(
-          r'center\.delegate = self\s*guard let messenger = registry\.registrar\(forPlugin: "ForegroundNotificationGate"\)\?\.messenger\(\)\s*else \{ return \}\s*channel = FlutterMethodChannel\(name: Self\.channelName, binaryMessenger: messenger\)',
+          r'if let messenger = registry\.registrar\(forPlugin: "ForegroundNotificationGate"\)\?\.messenger\(\) \{\s*channel = FlutterMethodChannel\(name: Self\.channelName, binaryMessenger: messenger\)\s*\}\s*let center = UNUserNotificationCenter\.current\(\)\s*guard center\.delegate == nil',
         ).allMatches(gate).length,
         1,
-        reason: '채널이 없으면 iPhone 에서 내 함수가 불리지 않는다',
+        reason: '채널이 없거나 옛 엔진의 것이면 iPhone 에서 내 함수가 불리지 않는다',
       );
       // 답하는 자리는 둘이다 — 묻지 않는 갈래와 묻는 갈래의 한 번.
       expect(countOccurrences(gate, 'completionHandler('), 2);
