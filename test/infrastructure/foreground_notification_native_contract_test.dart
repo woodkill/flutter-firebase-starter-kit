@@ -230,6 +230,13 @@ void main() {
       );
       // 답하는 자리는 둘이다 — 묻지 않는 갈래와 묻는 갈래의 한 번.
       expect(countOccurrences(gate, 'completionHandler('), 2);
+      // 돌아가는 자리는 넷이다 — delegate 자리가 찬 때 · 묻지 않는 갈래(답한 뒤) ·
+      // 이미 답한 때 · 모은 옵션을 돌려주는 줄.
+      expect(
+        RegExp(r'\breturn\b').allMatches(gate).length,
+        4,
+        reason: '답하지 않고 돌아가는 갈래가 늘면 OS 가 그 푸시를 버린다',
+      );
     });
 
     test('T-40-NATIVE-07: 알림 delegate 객체와 채널을 강하게 쥔다', () {
