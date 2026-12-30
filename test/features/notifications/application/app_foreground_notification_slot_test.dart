@@ -23,6 +23,16 @@ final Provider<bool> _chainedProvider = Provider<bool>(
   (ref) => ref.watch(_throwingProvider) > 0,
 );
 
+/// 이 시험 동안 debug 콘솔에 찍히는 줄을 모은다.
+List<String> _capturePrinted() {
+  final printed = <String>[];
+  final DebugPrintCallback saved = debugPrint;
+  debugPrint = (String? message, {int? wrapWidth}) =>
+      printed.add(message ?? '');
+  addTearDown(() => debugPrint = saved);
+  return printed;
+}
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
@@ -110,11 +120,7 @@ void main() {
 
     test('T-40-THROW-02: 오류 보고는 치명적이지 않은 오류로 한 번 가고, 원인 타입만 '
         '남으며 data 값 · 오류 문구가 없다', () async {
-      final printed = <String>[];
-      final DebugPrintCallback saved = debugPrint;
-      debugPrint = (String? message, {int? wrapWidth}) =>
-          printed.add(message ?? '');
-      addTearDown(() => debugPrint = saved);
+      final List<String> printed = _capturePrinted();
       final harness = await startForegroundHarness(
         (input) => throw FormatException('secret-40 ${input.data['kind']}'),
       );
@@ -134,6 +140,8 @@ void main() {
       expect(printed.where((line) => line.contains('decider failed')), <String>[
         'foreground notification decider failed: FormatException',
       ]);
+      // 다른 줄에도 data 값 · 오류 문구가 없다.
+      expect(printed.where((line) => line.contains('secret')), isEmpty);
     });
 
     test('T-40-THROW-03: 읽은 provider 가 겹으로 감싼 오류도 가장 안쪽 원인 '
@@ -150,6 +158,24 @@ void main() {
       expect(text, isNot(contains('ProviderException')));
       expect(text, isNot(contains('secret-40')));
       expect(harness.crashlytics.stacks.single, same(_thrownStack));
+    });
+
+    test('T-40-THROW-04: iPhone 이 물을 때도 debug 콘솔에는 원인 타입만 남고 data '
+        '값 · 오류 문구가 없다', () async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+      addTearDown(() => debugDefaultTargetPlatformOverride = null);
+      final List<String> printed = _capturePrinted();
+      await startForegroundHarness(
+        (input) => throw FormatException('secret-40 ${input.data['kind']}'),
+      );
+
+      await callFromIos(<Object?, Object?>{'kind': 'secret-kind'});
+
+      // 양성 대조 — 물음이 함수까지 갔고 콘솔 줄을 모았다.
+      expect(printed.where((line) => line.contains('decider failed')), <String>[
+        'foreground notification decider failed: FormatException',
+      ]);
+      expect(printed.where((line) => line.contains('secret')), isEmpty);
     });
   });
 
