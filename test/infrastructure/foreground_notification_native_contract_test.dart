@@ -165,7 +165,7 @@ void main() {
       );
       expect(
         RegExp(
-          r'asyncAfter\(deadline: \.now\(\) \+ Self\.answerTimeout\) \{[^}]*\}[^}]*answer\(true\)',
+          r'DispatchQueue\.main\.asyncAfter\(deadline: \.now\(\) \+ Self\.answerTimeout\) \{\s*#if DEBUG[^#]*#endif\s*answer\(true\)\s*\}',
         ).allMatches(gate).length,
         1,
         reason: '답이 없으면 OS 가 푸시를 버린다',
