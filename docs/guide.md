@@ -4317,21 +4317,23 @@ bash scripts/deploy_functions.sh dev --apply
 
 ### 바꿀 수 있는 지점
 
+값을 바꾼 뒤에는 `fvm flutter test` 를 돌리고, 바꾼 값을 고정한 시험이 실패하면 그 시험의 기대값도 똑같이 고친다 — 모양이 달라져 golden 이 실패하면 [테스트 돌리기](#테스트-돌리기) 의 「golden 이 실패하면」 대로 기준 이미지를 다시 만든다.
+
 | 바꾸고 싶은 것 | 고칠 곳 |
 |---|---|
-| Remote Config 스위치 추가 | `FeatureFlag` enum 에 한 줄 — 위 「Remote Config」 의 「스위치 더하기」 |
-| 공지 언어 추가 | `FeatureFlag` enum 에 `announcementMessageXx('announcement_message_xx', '')` 한 줄 + `announcementMessageFlagFor` 의 switch 한 줄. 앱 언어 자체(ARB · supportedLocales)를 더하는 일은 따로다 |
-| 알림 채널 id | `kNotificationChannelId` + Android manifest 의 `default_notification_channel_id` 두 곳. 이미 설치된 기기의 채널 중요도는 OS 가 사용자 설정을 앞세우므로 바꾸려면 새 id 를 쓴다 |
-| 알림 채널 이름 · 설명 | ARB `notificationChannelGeneralName` · `notificationChannelGeneralDescription` |
+| Remote Config 스위치 추가 | `FeatureFlag` enum 에 한 줄 — 위 「Remote Config」 의 「스위치 더하기」. 바꾸면 `test/core/remote_config/feature_flags_provider_test.dart` 가 기대하는 스위치 목록도 똑같이 고친다 |
+| 공지 언어 추가 | `FeatureFlag` enum 에 `announcementMessageXx('announcement_message_xx', '')` 한 줄 + `announcementMessageFlagFor` 의 switch 한 줄. 앱 언어 자체(ARB · supportedLocales)를 더하는 일은 따로다. 바꾸면 `test/core/remote_config/feature_flags_provider_test.dart` 가 기대하는 공지 칸도 똑같이 고친다 |
+| 알림 채널 id | `kNotificationChannelId` + Android manifest 의 `default_notification_channel_id` 두 곳. 이미 설치된 기기의 채널 중요도는 OS 가 사용자 설정을 앞세우므로 바꾸려면 새 id 를 쓴다. 바꾸면 `test/features/notifications/application/notification_route_test.dart` · `test/features/notifications/application/notification_tap_handler_test.dart` · `test/infrastructure/phase17_platform_config_test.dart` 가 기대하는 채널 id 도 똑같이 고친다 |
+| 알림 채널 이름 · 설명 | ARB `notificationChannelGeneralName` · `notificationChannelGeneralDescription`. 바꾸면 `test/core/l10n/phase17_copy_contract_test.dart` · `test/features/notifications/application/notification_tap_handler_test.dart` 가 기대하는 이름과 설명도 똑같이 고친다 |
 | 알림 아이콘 | `android/app/src/main/res/drawable/ic_notification.xml` 하나 — 흰색 단색 vector 로 브랜드 실루엣을 넣는다(색을 넣어도 OS 는 투명도만 쓴다) |
 | 알림 색 | config 의 `brandColor` 하나 — 앱 안 알림과, 앱이 뒤에 있거나 꺼져 있을 때 Android 가 그리는 알림이 모두 이 색이다(빌드가 리소스 `notification_color` 를 만든다). 바꾸는 법은 [디자인 토큰 바꾸기](#디자인-토큰-바꾸기) 의 1번이고, 바꾼 뒤 다시 빌드한다 |
 | 앱 색 역할(버튼 · 스위치 등 Material 위젯과 킷 화면의 `primary` · `primaryContainer` 등) | `lib/core/theme/app_color_scheme.dart` 의 `buildAppColorScheme` 하나 — 기본 · 고대비 테마와 스플래시가 함께 바뀐다. 견본은 [디자인 토큰 바꾸기](#디자인-토큰-바꾸기) 의 [색 역할 직접 정하기](#색-역할-직접-정하기) |
-| 알림 문구 언어 추가 | 서버 `functions/src/messaging/test_push_copy.ts` 의 `TestPushLocale` · `TEST_PUSH_COPY` + 앱 `normalizeFcmLocale` 이 받는 언어 + `firestore.rules` fcmTokens 의 `locale` 허용 목록. ARB 와 별개다 |
+| 알림 문구 언어 추가 | 서버 `functions/src/messaging/test_push_copy.ts` 의 `TestPushLocale` · `TEST_PUSH_COPY` + 앱 `normalizeFcmLocale` 이 받는 언어 + `firestore.rules` fcmTokens 의 `locale` 허용 목록. ARB 와 별개다. `fr` 를 더하면 `test/features/notifications/data/fcm_token_repository_test.dart` · `functions/test/rules/firestore.rules.test.ts` 가 지원하지 않는 언어의 보기로 쓰는 `fr` 를 더하지 않은 언어로 바꾼다 (rules 시험은 `functions/` 에서 `pnpm test:rules`) |
 | 알림 탭으로 열 화면 | 새 화면은 홈 GoRoute 의 `routes` 안에 두고, 경로를 `lib/features/notifications/application/app_notification_routes.dart` 의 `appNotificationRoutes` 에 더한다(킷 기본 5개는 이 목록과 상관없이 열린다) — 단계 · 넣지 않는 화면 · 정식 사용자 전용 화면은 [④ 알림 탭으로 열 화면](#-알림-탭으로-열-화면--허용-목록). 경로는 문자열이 정확히 같아야 하므로 query · 경로 변수는 쓸 수 없다 |
 | 앱이 보이는 동안 온 알림 가리기(예: 앱 화면이 이미 알려 주는 종류) | `lib/features/notifications/application/app_foreground_notification.dart` 의 `shouldShowAppForegroundNotification` 이 띄울지 답한다(킷 판은 모두 띄운다) — 단계와 종류로 가리는 예시는 위 [앱이 보이는 동안 온 알림 가리기](#앱이-보이는-동안-온-알림-가리기) |
-| 앱 링크(딥링크)로 여는 화면 | Android 앱은 알림 data 의 `route` 를 앱 시작 경로로 받지 않도록 `lib/core/router/app_router.dart` 의 `overridePlatformDefaultLocation: true` 로 늘 스플래시에서 시작한다. MainActivity 에 App Links 를 붙이면 이 설정을 함께 다시 본다 |
-| 기기 토큰 만료 기간 | `kFcmTokenTtl`(`lib/features/notifications/domain/fcm_token.dart`) 하나. TTL 정책은 `expireAt` 필드 기준이라 다시 켜지 않아도 된다. 60일 넘게 늘리면 rules 의 `duration.value(60, 'd')` 도 고친다 |
-| 알림 섹션 위치 | `lib/features/settings/presentation/settings_screen.dart` 의 `const NotificationsSection()` 한 줄 |
+| 앱 링크(딥링크)로 여는 화면 | Android 앱은 알림 data 의 `route` 를 앱 시작 경로로 받지 않도록 `lib/core/router/app_router.dart` 의 `overridePlatformDefaultLocation: true` 로 늘 스플래시에서 시작한다. MainActivity 에 App Links 를 붙이면 이 설정을 함께 다시 본다. 이 설정을 바꾸면 `test/core/router/app_router_test.dart` 가 기대하는 시작 경로도 똑같이 고친다 |
+| 기기 토큰 만료 기간 | `kFcmTokenTtl`(`lib/features/notifications/domain/fcm_token.dart`) 하나. TTL 정책은 `expireAt` 필드 기준이라 다시 켜지 않아도 된다. 60일 넘게 늘리면 rules 의 `duration.value(60, 'd')` 도 고친다. 바꾸면 `test/features/notifications/data/fcm_token_repository_test.dart` 가 기대하는 기간도 똑같이 고치고, 60일 넘게 늘리면 그 시험과 `functions/test/rules/firestore.rules.test.ts` 가 기대하는 상한도 똑같이 고친다 (rules 시험은 `functions/` 에서 `pnpm test:rules`) |
+| 알림 섹션 위치 | `lib/features/settings/presentation/settings_screen.dart` 의 `const NotificationsSection()` 한 줄. 바꾸면 `test/features/settings/presentation/notifications_section_test.dart` · `test/features/settings/presentation/settings_screen_test.dart` 가 기대하는 위치도 똑같이 고치고, `test/features/settings/presentation/settings_screen_golden_test.dart` 의 golden 그림도 바뀐다 |
 | 설정 「개발자」 묶음에 개발용 행 더하기 | `lib/features/settings/presentation/developer_rows.dart` 의 `buildAppDeveloperRows()` 목록에 행 위젯을 더한다(행 위젯 파일은 `lib/features/<내 feature>/` 에 둔다). 행은 「개발자 · 데모 화면」 행 뒤에 뜨고 release 빌드에서는 묶음째 빠지며, flavor 처럼 행마다 다른 조건은 목록 안에 `if (AppConfig.isDev)` 꼴로 더한다. 묶음은 화면에서만 빠지고 행 코드는 release 앱에 남을 수 있으므로 비밀 값을 행에 넣지 않는다 |
 | 설정에 앱 고유 묶음 · 행 더하기 | `lib/features/settings/presentation/app_settings_sections.dart` 의 `buildAppSettingsSections` 목록에 `AppSettingsSection`(제목 · 행 목록)을 더한다(행 위젯 파일은 `lib/features/<내 feature>/` 에 두고, 묶음 제목은 내 ARB 키로 만든 뒤 `fvm flutter gen-l10n`). 묶음은 알림 섹션 뒤(게스트는 「일반」 뒤) · 「개발자」 묶음 앞에 뜨고 release 빌드에서도 보이며, 게스트에게 숨길 묶음 · 행은 앞에 `if (!isAnonymous)` 를 붙인다. 단계와 킷 행 모양 예시는 위 「설정 화면에 앱 고유 묶음 · 행 더하기」 |
 | 약관 동의에 필수 확인 행 더하기(예: 나이 확인) | `lib/features/onboarding/presentation/app_terms_confirmations.dart` 의 `buildAppTermsConfirmations` 목록에 `AppTermsConfirmation`(행 문구 · 안내 문구)을 더한다(문구는 내 ARB 키로 만든 뒤 `fvm flutter gen-l10n`). 행은 개인정보처리방침 아래에 [필수] 배지로 뜨고 체크해야 진행한다 — 단계는 위 [약관 동의에 필수 확인 행 더하기](#약관-동의에-필수-확인-행-더하기) |
@@ -4341,18 +4343,18 @@ bash scripts/deploy_functions.sh dev --apply
 | 모든 화면 위에 막는 화면 덮기(예: 최소 지원 버전 안내) | `lib/features/app_block/presentation/app_block_screen.dart` 의 `buildAppBlockScreen` 이 막을 화면을 돌려준다(킷 판은 막지 않는다) — 단계와 최소 지원 버전 안내 예시는 위 [막는 화면 끼우기](#막는-화면-끼우기) |
 | App Check 를 요구하지 않는 내 함수 두기(예: App Check 토큰을 받을 수 없는 운영 도구에서 부르는 함수) | `functions/test/app_check_exemptions.ts` 의 `APP_CHECK_EXEMPTIONS` 에 그 함수 파일 · 까닭 · 대신 지키는 것을 적는다(킷 판은 빈 목록) — 단계와 권한 검사 예시는 위 [App Check 를 요구하지 않는 함수 두기](#app-check-를-요구하지-않는-함수-두기) |
 | 프로필 사진 바꾸기를 막고 까닭 알리기(예: 이용이 정지된 사용자) | `lib/features/settings/presentation/app_profile_photo_menu.dart` 의 `shouldOpenAppProfilePhotoMenu` 가 사진 메뉴를 열지 답한다(킷 판은 늘 연다) — 단계와 까닭 창을 띄우는 예시는 위 [프로필 사진 바꾸기를 막고 까닭 알리기](#프로필-사진-바꾸기를-막고-까닭-알리기) |
-| Storage 경로 · 크기 · 형식 | `storage.rules` 의 그 줄(예: 5MB = `5 * 1024 * 1024`) + rules 시험 경계 경우 → `pnpm test:rules`. 크기를 바꾸면 `kProfilePhotoMaxBytes` 도, 경로를 바꾸면 `profilePhotoPath` 도 고친다 |
-| 올리는 사진 크기 | `profile_photo_repository.dart` 의 `pickImage` 인자(`maxWidth` · `imageQuality`) — `maxWidth` 를 남기거나 `imageQuality` 를 100 보다 작게 둔다. 줄이기도 품질 낮추기도 없으면 Android 는 고른 파일을 바꾸지 않고 넘겨, HEIC · WebP 로 저장된 사진이 거부된다 |
+| Storage 경로 · 크기 · 형식 | `storage.rules` 의 그 줄(예: 5MB = `5 * 1024 * 1024`) + rules 시험 경계 경우 → `pnpm test:rules`. 크기를 바꾸면 `kProfilePhotoMaxBytes` 도, 경로를 바꾸면 `profilePhotoPath` 도 고친다. 경로를 바꾸면 `test/features/settings/data/profile_photo_repository_test.dart` · `test/infrastructure/firebase_json_test.dart` 가 기대하는 경로도 똑같이 고친다 |
+| 올리는 사진 크기 | `profile_photo_repository.dart` 의 `pickImage` 인자(`maxWidth` · `imageQuality`) — `maxWidth` 를 남기거나 `imageQuality` 를 100 보다 작게 둔다. 줄이기도 품질 낮추기도 없으면 Android 는 고른 파일을 바꾸지 않고 넘겨, HEIC · WebP 로 저장된 사진이 거부된다. 인자를 바꾸면 `test/features/settings/data/profile_photo_repository_test.dart` 가 기대하는 `pickImage` 인자도 똑같이 고친다 |
 | 사진 고르는 중 앱이 종료되면 | 킷은 되찾지 않는다 — Android 는 갤러리가 떠 있는 동안 메모리가 모자라 앱이 종료되면 고른 사진이 사라진다. 필요하면 계정 정보 화면에 들어올 때 `ImagePicker.retrieveLostData()`(Android 전용)를 한 번 보고, 파일이 있으면 `ProfilePhotoRepository.pickAndUpload` 처럼 크기 검사 → `stripPhotoMetadata` → `putData` 차례로 올린다(되찾은 파일에도 촬영 위치가 남아 있을 수 있다) |
-| 보이는 사진 · 이름의 순서 | `lib/features/auth/domain/profile_display.dart` 의 `resolveProfileValue` 한 곳 |
-| 오류 표시 모양 | `lib/shared/widgets/error_banner.dart` · `error_snack_bar.dart` · `async_value_view.dart` — 모든 화면이 이 셋을 거친다 |
-| 아래 시트 모양(손잡이 · 위 모서리 · 배경) | `lib/core/theme/app_theme.dart` 의 `bottomSheetTheme` — [디자인 토큰 바꾸기](#디자인-토큰-바꾸기) 의 7번 |
-| 삭제 · 로그아웃 버튼 색 | `lib/core/theme/app_button_styles.dart` 의 도우미 — 같은 7번 |
-| 큰 버튼 높이 | `lib/features/auth/presentation/_widgets/primary_cta.dart` 의 `kPrimaryCtaHeight` — 같은 7번 |
-| 그림자 높이(elevation) 단계 | `lib/core/theme/app_elevation.dart` 의 기본값 또는 `copyWith(extensions:)` 의 `const AppElevation().copyWith(…)` — [디자인 토큰 바꾸기](#디자인-토큰-바꾸기) 의 3번 |
-| 고대비 테마 | `lib/app.dart` 의 `highContrastTheme:` · `highContrastDarkTheme:` 두 줄 — 같은 1번의 「대비 단계 · 색 변형 · 고대비 테마」 소절 |
-| 화면 폭 단계 | `lib/core/theme/app_breakpoint.dart` 의 `AppBreakpoint` — 같은 4번 |
-| 깨진 화면 대체 문구 | ARB `errorWidgetFallbackTitle` · `errorWidgetFallbackBody`(바꾸면 그 위젯의 golden 그림이 바뀐다) |
+| 보이는 사진 · 이름의 순서 | `lib/features/auth/domain/profile_display.dart` 의 `resolveProfileValue` 한 곳. 바꾸면 `test/features/auth/domain/profile_display_test.dart` · `test/features/auth/data/auth_repository_current_user_test.dart` 가 기대하는 순서도 똑같이 고친다 |
+| 오류 표시 모양 | `lib/shared/widgets/error_banner.dart` · `error_snack_bar.dart` · `async_value_view.dart` — 모든 화면이 이 셋을 거친다. 바꾸면 여러 시험이 실패한다 — 그 시험들이 기대하는 모양도 똑같이 고치고, `test/features/auth/presentation/auth_surfaces_golden_test.dart` 의 golden 그림도 바뀐다 |
+| 아래 시트 모양(손잡이 · 위 모서리 · 배경) | `lib/core/theme/app_theme.dart` 의 `bottomSheetTheme` — [디자인 토큰 바꾸기](#디자인-토큰-바꾸기) 의 7번. 바꾸면 `test/core/theme/app_theme_test.dart` · `test/features/auth/widgets/login_prompt_sheet_overflow_test.dart` · `test/features/settings/presentation/profile_photo_tile_test.dart` 가 기대하는 시트 모양과 높이도 똑같이 고치고, `test/features/auth/presentation/auth_surfaces_golden_test.dart` · `test/features/settings/presentation/settings_screen_golden_test.dart` 의 golden 그림도 바뀐다 |
+| 삭제 · 로그아웃 버튼 색 | `lib/core/theme/app_button_styles.dart` 의 도우미 — 같은 7번. 바꾸면 `test/core/theme/app_button_styles_test.dart` · `test/features/settings/presentation/withdrawal_disconnect_screen_test.dart` 가 기대하는 색도 똑같이 고치고, `test/features/settings/presentation/withdrawal_disconnect_golden_test.dart` 의 golden 그림도 바뀐다 |
+| 큰 버튼 높이 | `lib/features/auth/presentation/_widgets/primary_cta.dart` 의 `kPrimaryCtaHeight` — 같은 7번. 바꾸면 `test/features/auth/presentation/_widgets/primary_cta_test.dart` 가 기대하는 버튼 높이도 똑같이 고치고, `test/features/auth/presentation/auth_surfaces_golden_test.dart` 의 golden 그림도 바뀐다 |
+| 그림자 높이(elevation) 단계 | `lib/core/theme/app_elevation.dart` 의 기본값 또는 `copyWith(extensions:)` 의 `const AppElevation().copyWith(…)` — [디자인 토큰 바꾸기](#디자인-토큰-바꾸기) 의 3번. 기본값을 바꾸면 `test/core/theme/app_elevation_test.dart` 가 기대하는 그림자 높이도 똑같이 고친다 |
+| 고대비 테마 | `lib/app.dart` 의 `highContrastTheme:` · `highContrastDarkTheme:` 두 줄 — 같은 1번의 「대비 단계 · 색 변형 · 고대비 테마」 소절. 바꾸면 `test/app_high_contrast_test.dart` 가 기대하는 대비도 똑같이 고친다 |
+| 화면 폭 단계 | `lib/core/theme/app_breakpoint.dart` 의 `AppBreakpoint` — 같은 4번. 바꾸면 `test/core/theme/app_breakpoint_test.dart` 가 기대하는 폭 단계도 똑같이 고친다 |
+| 깨진 화면 대체 문구 | ARB `errorWidgetFallbackTitle` · `errorWidgetFallbackBody`(바꾸면 그 위젯의 golden 그림이 바뀐다). 바꾸면 `test/core/l10n/phase17_copy_contract_test.dart` 가 기대하는 문구도 똑같이 고친다 |
 | 시험 알림 끄기 · 함수 빼기 | [알림 시험 발송](#알림-시험-발송) 의 「끄기」 · [③ 데모 화면](#-데모-화면--위치--노출-조건--지우는-법) 의 지우는 법 |
 | 사진 권한 문구 번역 | `ios/Runner/Info.plist` 의 `NSPhotoLibraryUsageDescription` 은 영어 한 문장이다. 한국어 · 일본어는 `InfoPlist.strings` 를 더해 번역한다 |
 | 공개 프로필 · 이름 편집 | 위 「공개 프로필 · 이름 편집 넓히기」 |
