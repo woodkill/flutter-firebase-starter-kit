@@ -143,6 +143,20 @@
 - `App` 을 그리는 킷 시험은 `test/helpers/app_block_fakes.dart` 의 `noAppBlockScreen` 을 넘긴다 — 새로 `App` 을 그리는 시험도 같다.
 - 덮개 구조(`lib/features/app_block/presentation/app_block_overlay.dart` · `lib/app.dart` 의 `builder:`)를 바꾸면 `test/features/app_block/` 시험 전부를 함께 본다.
 
+## 프로필 사진
+
+| 동작 | 가드 시험 파일 | 시험 ID |
+|---|---|---|
+| 올린 파일에 촬영 위치 · 기종 · 설명 글이 없고 방향 · 색 · 그림은 그대로다 | `test/features/settings/data/profile_photo_repository_test.dart` | T-41-REPO-02 |
+| JPEG · PNG · GIF 마다 메타데이터 조각이 사라지고 그림 조각은 바이트까지 같다 | `test/features/settings/data/photo_metadata_stripper_test.dart` | T-41-STRIP-01 · T-41-STRIP-02 · T-41-STRIP-03 · T-41-BYTES-01 |
+| 방향이 기본값이 아니면 방향만 든 정보를 다시 넣는다 | `test/features/settings/data/photo_metadata_stripper_test.dart` | T-41-ORIENT-01 |
+| 쓸 수 없는 사진(셋 밖의 형식 · 읽지 못한 파일 · 5MB 초과)은 Storage · Firestore 를 부르지 않고 오류 보고도 남기지 않는다 | `test/features/settings/data/profile_photo_repository_test.dart` | T-41-REPO-01 · T-17-PHOTO-06 |
+| 쓸 수 없는 사진과 올리기 실패의 안내 문구가 다르다 | `test/features/settings/presentation/profile_photo_tile_test.dart` | T-41-COPY-01 · T-41-COPY-02 |
+
+- 시험용 디코더는 ICC 를 빼도 같은 픽셀을 낸다 — 색 조각을 다루는 코드를 고치면 픽셀이 아니라 바이트를 보는 T-41-COLOR-01 로 확인한다.
+- `lib/` 는 dev 의존인 `image` 패키지를 import 하지 않는다 — import 하면 `fvm flutter analyze` 가 `depend_on_referenced_packages` 로 실패한다.
+- `image_picker` 나 Flutter 판을 올리면 고른 사진이 어떤 형식으로 넘어오는지 두 플랫폼에서 다시 본다 — JPEG · PNG · GIF 밖의 형식으로 넘어온 사진은 거부된다.
+
 ## 디자인 토큰
 
 | 동작 | 가드 시험 파일 | 시험 ID |
