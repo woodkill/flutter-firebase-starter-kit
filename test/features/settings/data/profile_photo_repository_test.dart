@@ -10,6 +10,8 @@
 //   상수 = storage.rules 값.
 // - T-41-REPO-01~04: 쓸 수 없는 사진은 올리지 않음 · 올린 바이트에 촬영 위치
 //   없음 · 예상 못 한 오류도 올리지 않고 기록 1회 · 크기는 읽기 전에 본다.
+// - T-41-REPO-05: guide 가 바꾸라고 한 줄이 코드에 있고, 그 결과가 크기 검사와
+//   지우기를 거친다(유지보수자 트리 전용).
 import 'dart:async';
 import 'dart:typed_data';
 
@@ -24,6 +26,7 @@ import 'package:image_picker/image_picker.dart';
 import 'package:mocktail/mocktail.dart';
 
 import '../../../helpers/photo_samples.dart';
+import '../../../helpers/planning_docs.dart';
 import '../../../helpers/source_text.dart';
 
 class _MockCrashlyticsService extends Mock implements CrashlyticsService {}
@@ -124,10 +127,16 @@ class _ReadCountingFile extends Fake implements XFile {
     () => reference.putData(captureAny(), captureAny()),
   ).captured;
   expect(captured, hasLength(2), reason: '올리기는 한 번이다');
-  return (
-    captured[0] as Uint8List,
-    (captured[1] as SettableMetadata).contentType,
+  final metadata = captured[1] as SettableMetadata;
+  expect(
+    [
+      for (final MapEntry(:key, :value) in metadata.asMap().entries)
+        if (value != null) key,
+    ],
+    ['contentType'],
+    reason: '사진 바이트가 아닌 칸으로 정보가 가지 않는다',
   );
+  return (captured[0] as Uint8List, metadata.contentType);
 }
 
 void main() {
@@ -306,6 +315,30 @@ void main() {
       expect(exception, isA<ProfilePhotoUploadException>());
       expect(exception, isNot(isA<ProfilePhotoRejectedException>()));
       verify(() => reference.putData(any(), any())).called(1);
+      verifyNever(
+        () => crashlytics.recordError(
+          any<Object>(),
+          any<StackTrace?>(),
+          reason: any(named: 'reason'),
+          fatal: any(named: 'fatal'),
+        ),
+      );
+    });
+
+    test('T-17-PHOTO-02: 올린 뒤 주소 받기 FirebaseException → '
+        'Failure(ProfilePhotoUploadException) · 기록 0 · set 0', () async {
+      stubPick(_pickedFile(_jpeg));
+      when(() => reference.getDownloadURL()).thenThrow(
+        FirebaseException(plugin: 'firebase_storage', code: 'unknown'),
+      );
+
+      final result = await repository.pickAndUpload('u1');
+
+      final exception = (result as Failure<String?>).exception;
+      expect(exception, isA<ProfilePhotoUploadException>());
+      expect(exception, isNot(isA<ProfilePhotoRejectedException>()));
+      verify(() => reference.putData(any(), any())).called(1);
+      verifyNever(() => userDoc.set(any(), any()));
       verifyNever(
         () => crashlytics.recordError(
           any<Object>(),
@@ -548,4 +581,44 @@ void main() {
       expect(atLimit.readCount, 1);
     });
   });
+
+  // guide 대로 이 줄을 바꾼 앱이나 자기 문서를 고친 앱에서는 돌지 않는다.
+  group('guide 가 바꾸라고 한 줄 (T-41-REPO)', () {
+    test('T-41-REPO-05: guide 가 인용한 줄이 코드에 하나 있고, 그 뒤는 바꾼 결과만 '
+        '크기 검사 → 지우기로 쓴다', () {
+      final quoted = RegExp(
+        r'`final\s+edited\s*=\s*picked;`\s*를\s*'
+        r'`final\s+edited\s*=\s*await\s+cropPhoto\(picked\);`',
+      );
+      expect(quoted.allMatches(readTrackedFile('docs/guide.md')), hasLength(1));
+
+      final source = stripSlashComments(
+        readTrackedFile(
+          'lib/features/settings/data/profile_photo_repository.dart',
+        ),
+      );
+      final lines = RegExp(
+        r'final\s+edited\s*=\s*picked\s*;',
+      ).allMatches(source).toList();
+      expect(lines, hasLength(1));
+
+      // 바꾸는 줄부터 올리기까지 — 올리기가 없으면 자르다가 실패한다.
+      final checks = source.substring(
+        lines.single.end,
+        source.indexOf('.putData('),
+      );
+      expect(checks, isNot(matches(RegExp(r'\bpicked\b'))));
+      final sizeAt = checks.indexOf(
+        RegExp(r'await\s+edited\s*\.\s*length\(\s*\)'),
+      );
+      final stripAt = checks.indexOf(
+        RegExp(
+          r'stripPhotoMetadata\(\s*await\s+edited\s*\.\s*'
+          r'readAsBytes\(\s*\)\s*,?\s*\)',
+        ),
+      );
+      expect(sizeAt, isNonNegative, reason: '크기 검사');
+      expect(stripAt, greaterThan(sizeAt), reason: '크기 검사 다음 지우기');
+    });
+  }, skip: skipUnlessMaintainerTree());
 }

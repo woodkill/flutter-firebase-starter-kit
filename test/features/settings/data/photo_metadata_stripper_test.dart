@@ -1,17 +1,18 @@
 // 올릴 사진에서 메타데이터를 떼어 내는 코드의 시험.
 //
-// - T-41-STRIP-01~07: 형식마다 심은 촬영 위치 · 기종 · 글이 사라지고 남는 조각이
-//   정해져 있다.
+// - T-41-STRIP-01~08: 형식마다 심은 촬영 위치 · 기종 · 글이 사라지고 남는 조각이
+//   정해져 있다. 그림 데이터 뒤에 있는 것도 사라진다.
 // - T-41-BYTES-01~03 · T-41-PIXEL-01: 그림 조각의 바이트와 화면에 그린 결과가 같다.
 // - T-41-COLOR-01~03: 색 정보가 남는다. 시험용 디코더는 ICC 를 빼도 같은 픽셀을
 //   내므로 색 조각은 바이트로 본다.
 // - T-41-ORIENT-01~04: 방향이 기본값이 아닐 때만 그 값 하나를 다시 넣는다.
 // - T-41-TRAIL-01: 끝 표시 뒤에 붙은 것이 사라진다.
-// - T-41-REJECT-01~07: 셋 밖의 형식 · 잘린 파일 · 모르는 필수 조각은 null 이고
+// - T-41-REJECT-01~08: 셋 밖의 형식 · 잘린 파일 · 모르는 필수 조각은 null 이고
 //   예외가 새지 않는다.
 //
 // 견본과 검사 코드(`photo_samples.dart`)는 지우는 코드를 import 하지 않는다.
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter_starter_kit/features/settings/data/photo_metadata_stripper.dart';
@@ -51,6 +52,22 @@ List<Uint8List> _listPictureParts(Uint8List bytes) => <Uint8List>[
   for (final part in readPhotoLayout(bytes).parts)
     if (_pictureParts.contains(part.name)) part.bytes,
 ];
+
+/// [bytes] 의 끝 표시 바로 앞(그림 데이터 뒤)에 [parts] 를 끼운다.
+Uint8List _insertBeforeEnd(Uint8List bytes, List<List<int>> parts) {
+  // 끝 표시 길이 — JPEG 2 · PNG 12 · GIF 1바이트.
+  final endLength = switch (bytes[0]) {
+    0xFF => 2,
+    0x89 => 12,
+    _ => 1,
+  };
+  final at = bytes.length - endLength;
+  return Uint8List.fromList([
+    ...bytes.sublist(0, at),
+    for (final part in parts) ...part,
+    ...bytes.sublist(at),
+  ]);
+}
 
 void main() {
   group('메타데이터가 사라진다 (T-41-STRIP)', () {
@@ -189,6 +206,63 @@ void main() {
       ]);
       expect(findPlantedMarks(sample), {'note'});
       expect(_strip(sample), plain);
+    });
+
+    test('T-41-STRIP-08: 그림 데이터 뒤에 있는 메타데이터도 사라지고, 거기 있는 '
+        '방향은 남는다 — JPEG · PNG · GIF', () {
+      final note = utf8.encode(kPlantedNote);
+      final xmp = utf8.encode('exif:GPSLatitude="11,22.5N" $kPlantedNote');
+      List<List<int>> jpegParts(int orientation) => [
+        buildExifSegment(buildExif(orientation: orientation)),
+        buildJpegSegment(0xE1, [
+          ...utf8.encode('http://ns.adobe.com/xap/1.0/\u0000'),
+          ...xmp,
+        ]),
+        buildJpegSegment(0xED, utf8.encode('Photoshop 3.0\u0000$kPlantedNote')),
+        buildJpegSegment(0xFE, note),
+      ];
+      List<List<int>> pngParts(int orientation) => [
+        buildPngChunk('eXIf', buildExif(orientation: orientation)),
+        buildPngChunk('tEXt', utf8.encode('Comment\u0000$kPlantedNote')),
+        buildPngChunk('zTXt', [
+          ...utf8.encode('Comment\u0000\u0000'),
+          ...zlib.encode(note),
+        ]),
+        buildPngChunk('iTXt', [
+          ...utf8.encode('XML:com.adobe.xmp\u0000\u0000\u0000\u0000\u0000'),
+          ...xmp,
+        ]),
+        buildPngChunk('tIME', const [7, 232, 1, 2, 3, 4, 5]),
+      ];
+      final gifParts = [
+        buildGifExtension(0xFE, [note]),
+        buildGifExtension(0xFF, [utf8.encode('XMP DataXMP'), xmp]),
+        buildGifExtension(0x01, [
+          const [0, 0, 0, 0, 8, 0, 6, 0, 8, 8, 1, 2],
+          note,
+        ]),
+      ];
+      const allMarks = {'gps', 'model', 'gpsText', 'note'};
+      final cases = <String, (Uint8List, List<List<int>>, Set<String>)>{
+        'JPEG': (buildPlainJpeg(), jpegParts(1), allMarks),
+        'PNG': (buildPlainPng(), pngParts(1), allMarks),
+        'GIF': (buildPlainGif(), gifParts, const {'gpsText', 'note'}),
+      };
+      for (final MapEntry(key: name, value: (plain, parts, marks))
+          in cases.entries) {
+        final sample = _insertBeforeEnd(plain, parts);
+        expect(findPlantedMarks(sample), marks, reason: '$name 견본');
+        expect(_strip(sample), plain, reason: name);
+      }
+
+      for (final sample in [
+        _insertBeforeEnd(buildPlainJpeg(), jpegParts(6)),
+        _insertBeforeEnd(buildPlainPng(), pngParts(6)),
+      ]) {
+        expect(listExifTags(_strip(sample)), [
+          {0x0112: 6},
+        ]);
+      }
     });
   });
 
@@ -647,6 +721,18 @@ void main() {
         ...plain.sublist(restart),
       ]);
       expect(_strip(filled), filled);
+    });
+
+    test('T-41-REJECT-08: 그림 데이터 뒤에 뜻을 모르는 필수 조각이 있어도 null '
+        '이다 — PNG · JPEG', () {
+      final png = _insertBeforeEnd(buildPlainPng(), [
+        buildPngChunk('ABCD', const [0]),
+      ]);
+      expect(stripPhotoMetadata(png), isNull, reason: 'PNG');
+      final jpeg = _insertBeforeEnd(buildPlainJpeg(), [
+        buildJpegSegment(0xF0, const [0, 0]),
+      ]);
+      expect(stripPhotoMetadata(jpeg), isNull, reason: 'JPEG');
     });
   });
 }
