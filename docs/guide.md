@@ -4226,7 +4226,7 @@ bash scripts/deploy_functions.sh dev --apply
 | 모든 화면 위에 막는 화면 덮기(예: 최소 지원 버전 안내) | `lib/features/app_block/presentation/app_block_screen.dart` 의 `buildAppBlockScreen` 이 막을 화면을 돌려준다(킷 판은 막지 않는다) — 단계와 최소 지원 버전 안내 예시는 위 [막는 화면 끼우기](#막는-화면-끼우기) |
 | App Check 를 요구하지 않는 내 함수 두기(예: App Check 토큰을 받을 수 없는 운영 도구에서 부르는 함수) | `functions/test/app_check_exemptions.ts` 의 `APP_CHECK_EXEMPTIONS` 에 그 함수 파일 · 까닭 · 대신 지키는 것을 적는다(킷 판은 빈 목록) — 단계와 권한 검사 예시는 위 [App Check 를 요구하지 않는 함수 두기](#app-check-를-요구하지-않는-함수-두기) |
 | Storage 경로 · 크기 · 형식 | `storage.rules` 의 그 줄(예: 5MB = `5 * 1024 * 1024`) + rules 시험 경계 경우 → `pnpm test:rules`. 크기를 바꾸면 `kProfilePhotoMaxBytes` 도, 경로를 바꾸면 `profilePhotoPath` 도 고친다 |
-| 올리는 사진 크기 | `profile_photo_repository.dart` 의 `pickImage` 인자(`maxWidth` · `imageQuality`) |
+| 올리는 사진 크기 | `profile_photo_repository.dart` 의 `pickImage` 인자(`maxWidth` · `imageQuality`) — `maxWidth` 를 남기거나 `imageQuality` 를 100 보다 작게 둔다. 줄이기도 품질 낮추기도 없으면 Android 는 고른 파일을 바꾸지 않고 넘겨, HEIC · WebP 로 저장된 사진이 거부된다 |
 | 사진 고르는 중 앱이 종료되면 | 킷은 되찾지 않는다 — Android 는 갤러리가 떠 있는 동안 메모리가 모자라 앱이 종료되면 고른 사진이 사라진다. 필요하면 계정 정보 화면에 들어올 때 `ImagePicker.retrieveLostData()`(Android 전용)를 한 번 보고, 파일이 있으면 `ProfilePhotoRepository.pickAndUpload` 처럼 크기 검사 → `stripPhotoMetadata` → `putData` 차례로 올린다(되찾은 파일에도 촬영 위치가 남아 있을 수 있다) |
 | 보이는 사진 · 이름의 순서 | `lib/features/auth/domain/profile_display.dart` 의 `resolveProfileValue` 한 곳 |
 | 오류 표시 모양 | `lib/shared/widgets/error_banner.dart` · `error_snack_bar.dart` · `async_value_view.dart` — 모든 화면이 이 셋을 거친다 |
