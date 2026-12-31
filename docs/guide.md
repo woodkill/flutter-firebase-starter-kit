@@ -3053,6 +3053,8 @@ gcloud firestore fields ttls list --collection-group=fcmTokens --project <your-p
 - **쓰는 법(앱 사용자):** 설정 → 계정 정보 화면 「프로필」 의 첫 행(프로필 사진)을 누르면 시트가 뜬다.
   - 「갤러리에서 사진 선택」 으로 고른 사진은 올리기 전에 줄여(`maxWidth: 1024` · `imageQuality: 85`) 올리고, 설정 계정 행 · 계정 정보 화면이 다시 시작하지 않아도 새 사진을 보인다.
   - 「올린 사진 삭제」 는 확인 창 없이 지우고 소셜 계정 사진(없으면 기본 아바타)으로 돌아간다.
+  - JPEG · PNG · GIF 가 아닌 파일, 끝까지 읽을 수 없는 파일, 5MB 를 넘는 파일은 올리지 않고 「이 사진은 사용할 수 없습니다. 다른 사진을 선택해 주세요.」 를 보인다.
+  - 폰에 HEIC · WebP 로 저장된 사진은 `image_picker` 가 JPEG 나 PNG 로 바꿔 넘기므로 올라간다. HEIC 를 열지 못하는 옛 Android 폰에서는 바뀌지 않은 채 넘어와 올리지 않는다.
   - 게스트에게는 사진 행이 없다.
 - **권한 창이 없다:** Android 는 Photo Picker, iOS 는 PHPicker 를 쓴다 — 저장소 · 사진 권한 창이 뜨지 않는다.
   - 카메라 촬영은 없다.
@@ -3060,6 +3062,9 @@ gcloud firestore fields ttls list --collection-group=fcmTokens --project <your-p
 - **rules:** `storage.rules` 는 본인 `users/{uid}/` 아래만 읽고 쓰게 하고, 쓰기는 게스트가 아닌 사용자 · 5MB 이하 · `image/` 형식만 허용한다.
   - 본인 경로 아래는 어떤 경로 · 몇 개든 쓸 수 있다 — 사진 한 장만 쓸 거면 match 를 `match /users/{userId}/profile/avatar.jpg` 로 좁히고 rules 시험의 경계 경우를 함께 고친다.
   - 앱도 올리기 전에 같은 상한(`kProfilePhotoMaxBytes`)으로 크기를 본다 — 상한을 바꾸면 두 곳을 함께 고친다.
+- **메타데이터는 올리기 전에 지운다:** 촬영 위치 · 기종 · 촬영 시각 · 설명 글을 지우고 방향과 색 정보만 남긴다(`stripPhotoMetadata` · `lib/features/settings/data/photo_metadata_stripper.dart`).
+  - 다시 압축하지 않으므로 화질은 그대로다.
+  - 사진을 Storage 에 올리는 코드를 더하면 그 코드도 원본이 아니라 `stripPhotoMetadata` 가 돌려준 `bytes` 를 `putData` 로 올린다. 돌려준 값이 null 이면 올리지 않는다.
 - **보이는 사진 · 이름의 순서:** 설정 계정 행 · 계정 정보 화면이 같은 규칙을 쓴다(`lib/features/auth/domain/profile_display.dart`).
 
 | 순서 | 사진 | 이름 |
@@ -3070,8 +3075,10 @@ gcloud firestore fields ttls list --collection-group=fcmTokens --project <your-p
 | 4 | 기본 아바타 | — |
 
 - **자르기 화면은 없다:** 사진은 원형 40 dp 에 가운데를 맞춰 그린다.
-  - 자르기 · 필터를 넣으려면 패키지를 고르기 전에 [iOS 의존성 관리 (SPM)](#ios-의존성-관리-spm) ③ 대로 SPM 지원부터 확인하고, `profile_photo_repository.dart` 의 `pickImage` 뒤 · `putFile` 앞에 끼운다.
-  - 올릴 때 넣는 `contentType` 은 자른 결과 형식에 맞춘다.
+  - 자르기 · 필터를 넣으려면 패키지를 고르기 전에 [iOS 의존성 관리 (SPM)](#ios-의존성-관리-spm) ③ 대로 SPM 지원부터 확인한다.
+  - 고른 사진(`XFile`)을 받아 자른 사진(`XFile`)을 돌려주는 함수(예: `cropPhoto`)를 만들고, `profile_photo_repository.dart` 의 `final edited = picked;` 를 `final edited = await cropPhoto(picked);` 로 바꾼다.
+  - 함수가 취소를 null 로 알리면(`XFile?`) 바로 다음 줄에 `if (edited == null) return null;` 을 더한다.
+  - 이 줄은 크기 검사와 메타데이터 지우기보다 앞이다 — 자른 결과도 5MB 검사를 거치고, 자르기 패키지가 붙인 메타데이터도 지워지고, `contentType` 은 자른 결과의 형식대로 정해진다.
 - **탈퇴하면:** 서버가 `users/{uid}/` 아래 Storage 파일을 계정 삭제보다 먼저 모두 지운다.
   - 본인 경로 아래 파일이 많을수록 탈퇴가 오래 걸린다.
   - Firebase 콘솔이나 Admin SDK 단건 삭제(`deleteUser`)로 계정을 지우면 계정 삭제 정리 함수가 삭제 뒤에 같은 파일을 지운다 — 지우는 길마다의 정리는 [알아 둘 동작](#알아-둘-동작) 의 「회원탈퇴」 에 있다.
@@ -3327,6 +3334,7 @@ App Check 토큰을 받을 수 없는 곳(예: 운영자가 쓰는 도구)에서
 2. **편집할 값의 원본을 옮긴다.**
    - 공개 프로필을 더하면 `customPhotoUrl` 과 이름 필드(더했다면)의 원본을 공개 문서로 옮긴다.
    - 두 문서에 사본을 두지 않는다 — 사본은 어긋난다.
+   - 이미 쓰는 사람이 있는 앱은 올라가 있는 사진 파일에 촬영 위치가 남아 있을 수 있다 — 서버에서 그 파일들의 메타데이터를 지운 뒤에 남에게 보인다. 업데이트하지 않은 앱은 그 뒤에도 위치가 든 사진을 올릴 수 있으므로, 새로 올라온 파일도 지운 뒤에 보인다.
 3. **공개 문서 규칙:** 이메일을 넣지 않는다.
    - 공개 여부 필드를 두고 rules 에서 그 값(또는 본인)으로 읽기를 판정한다.
    - 쓰기는 본인 + 키 허용 목록(`users/{uid}` 의 `clientKeys()` 와 같은 방식)으로 한다.
@@ -4215,7 +4223,7 @@ bash scripts/deploy_functions.sh dev --apply
 | App Check 를 요구하지 않는 내 함수 두기(예: App Check 토큰을 받을 수 없는 운영 도구에서 부르는 함수) | `functions/test/app_check_exemptions.ts` 의 `APP_CHECK_EXEMPTIONS` 에 그 함수 파일 · 까닭 · 대신 지키는 것을 적는다(킷 판은 빈 목록) — 단계와 권한 검사 예시는 위 [App Check 를 요구하지 않는 함수 두기](#app-check-를-요구하지-않는-함수-두기) |
 | Storage 경로 · 크기 · 형식 | `storage.rules` 의 그 줄(예: 5MB = `5 * 1024 * 1024`) + rules 시험 경계 경우 → `pnpm test:rules`. 크기를 바꾸면 `kProfilePhotoMaxBytes` 도, 경로를 바꾸면 `profilePhotoPath` 도 고친다 |
 | 올리는 사진 크기 | `profile_photo_repository.dart` 의 `pickImage` 인자(`maxWidth` · `imageQuality`) |
-| 사진 고르는 중 앱이 종료되면 | 킷은 되찾지 않는다 — Android 는 갤러리가 떠 있는 동안 메모리가 모자라 앱이 종료되면 고른 사진이 사라진다. 필요하면 계정 정보 화면에 들어올 때 `ImagePicker.retrieveLostData()`(Android 전용)를 한 번 보고, 파일이 있으면 `ProfilePhotoRepository` 의 올리기 단계를 이어 간다 |
+| 사진 고르는 중 앱이 종료되면 | 킷은 되찾지 않는다 — Android 는 갤러리가 떠 있는 동안 메모리가 모자라 앱이 종료되면 고른 사진이 사라진다. 필요하면 계정 정보 화면에 들어올 때 `ImagePicker.retrieveLostData()`(Android 전용)를 한 번 보고, 파일이 있으면 `ProfilePhotoRepository.pickAndUpload` 처럼 크기 검사 → `stripPhotoMetadata` → `putData` 차례로 올린다(되찾은 파일에도 촬영 위치가 남아 있을 수 있다) |
 | 보이는 사진 · 이름의 순서 | `lib/features/auth/domain/profile_display.dart` 의 `resolveProfileValue` 한 곳 |
 | 오류 표시 모양 | `lib/shared/widgets/error_banner.dart` · `error_snack_bar.dart` · `async_value_view.dart` — 모든 화면이 이 셋을 거친다 |
 | 아래 시트 모양(손잡이 · 위 모서리 · 배경) | `lib/core/theme/app_theme.dart` 의 `bottomSheetTheme` — [디자인 토큰 바꾸기](#디자인-토큰-바꾸기) 의 7번 |
