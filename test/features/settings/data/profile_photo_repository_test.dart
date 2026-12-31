@@ -1,15 +1,16 @@
 // Phase 17 Plan 17-17 — ProfilePhotoRepository 단위 테스트 (T-17-PHOTO).
 //
-// - T-17-PHOTO-01: 갤러리 선택 → putFile(image/jpeg) → downloadURL(+v) →
+// - T-17-PHOTO-01: 갤러리 선택 → putData(image/jpeg) → downloadURL(+v) →
 //   customPhotoUrl set-merge · 취소 = 호출 0 · 리사이즈 인자.
 // - T-17-PHOTO-02: Firebase 실패 = ProfilePhotoUploadException(기록 0) ·
 //   예상치 못한 오류 = UnknownException(기록 1 · reason 상수).
 // - T-17-PHOTO-04: 삭제 = Storage delete → customPhotoUrl null merge ·
 //   object-not-found 무시 · 그 밖 실패 = ProfilePhotoRemoveException · 필드 write 0.
-// - T-17-PHOTO-05~07 (리뷰 IN-18): contentType = 앞 바이트 판정 · 업로드 전
-//   크기 검사 · 상한 상수 = storage.rules 값.
+// - T-17-PHOTO-05~07: contentType = 앞 바이트 판정 · 업로드 전 크기 검사 · 상한
+//   상수 = storage.rules 값.
+// - T-41-REPO-01~04: 쓸 수 없는 사진은 올리지 않음 · 올린 바이트에 촬영 위치
+//   없음 · 예상 못 한 오류도 올리지 않고 기록 1회 · 크기는 읽기 전에 본다.
 import 'dart:async';
-import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
@@ -22,6 +23,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:mocktail/mocktail.dart';
 
+import '../../../helpers/photo_samples.dart';
 import '../../../helpers/source_text.dart';
 
 class _MockCrashlyticsService extends Mock implements CrashlyticsService {}
@@ -72,40 +74,67 @@ const String _kDownloadUrl =
 /// 업로드 시각 fixture — 버전 쿼리 값.
 final DateTime _kNow = DateTime.utc(2026, 10, 1, 9);
 
-/// 파일 머리 바이트 fixture (매직 넘버 + 여분).
-const List<int> _kJpegHeader = [0xFF, 0xD8, 0xFF, 0xE0, 0x00, 0x10, 0x4A, 0x46];
-const List<int> _kPngHeader = [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A];
-const List<int> _kGifHeader = [0x47, 0x49, 0x46, 0x38, 0x39, 0x61, 0x01, 0x00];
+/// 메타데이터가 든 JPEG fixture — 세로로 보이는(방향 6) 실제 구조의 사진이다.
+final Uint8List _jpeg = buildJpegSample();
 
-/// [header] 바이트를 가진 선택 결과 — 경로는 실제 picker 와 같은 모양이다.
+/// [bytes] 를 가진 선택 결과 — 경로는 실제 picker 와 같은 모양이다.
 ///
 /// [length] 를 주면 실제 바이트 대신 그 크기로 보고한다(5MB 를 만들지 않고
 /// 상한을 검사하기 위해).
 XFile _pickedFile(
-  List<int> header, {
+  List<int> bytes, {
   int? length,
   String? mimeType,
   String path = '/tmp/picked.jpg',
 }) => XFile.fromData(
-  Uint8List.fromList(header),
+  Uint8List.fromList(bytes),
   path: path,
   length: length,
   mimeType: mimeType,
 );
 
-/// putFile 에 넘긴 contentType 을 돌려준다.
-String? Function() _capturedContentType(_MockReference reference) => () {
+/// 읽은 횟수를 세는 선택 결과 — [reportedLength] 를 크기로 알리고, [readError] 가
+/// 있으면 읽을 때 던진다.
+class _ReadCountingFile extends Fake implements XFile {
+  _ReadCountingFile(this.reportedLength, {this.readError});
+
+  /// [length] 가 돌려주는 크기.
+  final int reportedLength;
+
+  /// [readAsBytes] 가 던지는 오류.
+  final StateError? readError;
+
+  /// [readAsBytes] 를 부른 횟수.
+  int readCount = 0;
+
+  @override
+  Future<int> length() async => reportedLength;
+
+  @override
+  Future<Uint8List> readAsBytes() async {
+    readCount++;
+    if (readError case final StateError error) throw error;
+    return _jpeg;
+  }
+}
+
+/// 한 번 올린 바이트와 contentType 을 돌려준다.
+(Uint8List, String?) _captureUpload(_MockReference reference) {
   final captured = verify(
-    () => reference.putFile(any(), captureAny()),
+    () => reference.putData(captureAny(), captureAny()),
   ).captured;
-  return (captured.single as SettableMetadata).contentType;
-};
+  expect(captured, hasLength(2), reason: '올리기는 한 번이다');
+  return (
+    captured[0] as Uint8List,
+    (captured[1] as SettableMetadata).contentType,
+  );
+}
 
 void main() {
   setUpAll(() {
     registerFallbackValue(_FakeSetOptions());
     registerFallbackValue(_FakeStackTrace());
-    registerFallbackValue(File('fallback.jpg'));
+    registerFallbackValue(Uint8List(0));
     registerFallbackValue(SettableMetadata());
     registerFallbackValue(ImageSource.gallery);
   });
@@ -149,7 +178,7 @@ void main() {
     ).thenAnswer((_) async {});
     when(() => storage.ref(any())).thenReturn(reference);
     when(
-      () => reference.putFile(any(), any()),
+      () => reference.putData(any(), any()),
     ).thenAnswer((_) => _FakeUploadTask(Future.value(_FakeTaskSnapshot())));
     when(
       () => reference.getDownloadURL(),
@@ -167,10 +196,25 @@ void main() {
     );
   });
 
+  /// Storage · Firestore 를 부르지 않았고 오류 보고도 없음을 확인한다.
+  void verifyNothingSent() {
+    verifyNever(() => storage.ref(any()));
+    verifyNever(() => reference.putData(any(), any()));
+    verifyNever(() => userDoc.set(any(), any()));
+    verifyNever(
+      () => crashlytics.recordError(
+        any<Object>(),
+        any<StackTrace?>(),
+        reason: any(named: 'reason'),
+        fatal: any(named: 'fatal'),
+      ),
+    );
+  }
+
   group('Phase 17 프로필 사진 (T-17-PHOTO)', () {
-    test('T-17-PHOTO-01: 선택 → putFile(image/jpeg) → downloadURL(+v) → '
+    test('T-17-PHOTO-01: 선택 → putData(image/jpeg) → downloadURL(+v) → '
         'customPhotoUrl set-merge · Success(url)', () async {
-      stubPick(_pickedFile(_kJpegHeader));
+      stubPick(_pickedFile(_jpeg));
 
       final result = await repository.pickAndUpload('u1');
 
@@ -188,11 +232,7 @@ void main() {
       ).called(1);
       // 경로 = 사용자당 단일 객체.
       verify(() => storage.ref('users/u1/profile/avatar.jpg')).called(1);
-      final captured = verify(
-        () => reference.putFile(captureAny(), captureAny()),
-      ).captured;
-      expect((captured[0] as File).path, '/tmp/picked.jpg');
-      expect((captured[1] as SettableMetadata).contentType, 'image/jpeg');
+      expect(_captureUpload(reference).$2, 'image/jpeg');
       verify(() => reference.getDownloadURL()).called(1);
       // users/u1 에 customPhotoUrl 만 merge set 1회.
       verify(() => users.doc('u1')).called(1);
@@ -211,7 +251,7 @@ void main() {
       );
     });
 
-    test('T-17-PHOTO-01: 선택 취소 — putFile · set 0 · Success(null)', () async {
+    test('T-17-PHOTO-01: 선택 취소 — putData · set 0 · Success(null)', () async {
       stubPick(null);
 
       final result = await repository.pickAndUpload('u1');
@@ -219,14 +259,14 @@ void main() {
       expect(result, isA<Success<String?>>());
       expect((result as Success<String?>).data, isNull);
       verifyNever(() => storage.ref(any()));
-      verifyNever(() => reference.putFile(any(), any()));
+      verifyNever(() => reference.putData(any(), any()));
       verifyNever(() => userDoc.set(any(), any()));
     });
 
-    test('T-17-PHOTO-02: putFile FirebaseException → '
+    test('T-17-PHOTO-02: putData FirebaseException → '
         'Failure(ProfilePhotoUploadException) · 기록 0 · set 0', () async {
-      stubPick(_pickedFile(_kJpegHeader));
-      when(() => reference.putFile(any(), any())).thenAnswer(
+      stubPick(_pickedFile(_jpeg));
+      when(() => reference.putData(any(), any())).thenAnswer(
         (_) => _FakeUploadTask(
           Future<TaskSnapshot>.error(
             FirebaseException(plugin: 'firebase_storage', code: 'unauthorized'),
@@ -253,7 +293,7 @@ void main() {
 
     test('T-17-PHOTO-02: 예상치 못한 StateError → Failure(UnknownException) · '
         '기록 1회(reason profile_photo_repository_upload)', () async {
-      stubPick(_pickedFile(_kJpegHeader));
+      stubPick(_pickedFile(_jpeg));
       when(() => reference.getDownloadURL()).thenThrow(StateError('boom'));
 
       final result = await repository.pickAndUpload('u1');
@@ -357,44 +397,25 @@ void main() {
     });
 
     test('T-17-PHOTO-05: contentType 은 파일 앞 바이트로 판정 — PNG · GIF · '
-        'JPEG (확장자 · XFile.mimeType 무관 · 리뷰 IN-18)', () async {
+        'JPEG (확장자 · XFile.mimeType 무관)', () async {
       // Android 리사이즈는 알파가 있으면 PNG 로 쓰면서 확장자는 .jpg 그대로다.
-      final cases = <List<int>, String>{
-        _kPngHeader: 'image/png',
-        _kGifHeader: 'image/gif',
-        _kJpegHeader: 'image/jpeg',
+      final cases = <Uint8List, String>{
+        buildPngSample(): 'image/png',
+        buildGifSample(): 'image/gif',
+        _jpeg: 'image/jpeg',
       };
       for (final entry in cases.entries) {
         clearInteractions(reference);
         stubPick(_pickedFile(entry.key, mimeType: 'image/heic'));
 
         expect(await repository.pickAndUpload('u1'), isA<Success<String?>>());
-        expect(_capturedContentType(reference)(), entry.value);
+        expect(_captureUpload(reference).$2, entry.value);
       }
     });
 
-    test('T-17-PHOTO-05: 모르는 형식 → XFile.mimeType → 없으면 image/jpeg · '
-        '빈 파일도 안전', () async {
-      stubPick(
-        _pickedFile(const [0x52, 0x49, 0x46, 0x46], mimeType: 'image/webp'),
-      );
-      await repository.pickAndUpload('u1');
-      expect(_capturedContentType(reference)(), 'image/webp');
-
-      clearInteractions(reference);
-      stubPick(_pickedFile(const [0x00, 0x01]));
-      await repository.pickAndUpload('u1');
-      expect(_capturedContentType(reference)(), 'image/jpeg');
-
-      clearInteractions(reference);
-      stubPick(_pickedFile(const <int>[]));
-      expect(await repository.pickAndUpload('u1'), isA<Success<String?>>());
-      expect(_capturedContentType(reference)(), 'image/jpeg');
-    });
-
-    test('T-17-PHOTO-06: 상한 초과 → 전송 없이 Failure(ProfilePhotoUploadException) '
-        '· 기록 0 · 상한 그대로는 업로드', () async {
-      stubPick(_pickedFile(_kJpegHeader, length: kProfilePhotoMaxBytes + 1));
+    test('T-17-PHOTO-06: 상한 초과 → 전송 없이 ProfilePhotoUploadException · '
+        '기록 0 · 상한 그대로는 업로드', () async {
+      stubPick(_pickedFile(_jpeg, length: kProfilePhotoMaxBytes + 1));
 
       final result = await repository.pickAndUpload('u1');
 
@@ -403,21 +424,11 @@ void main() {
         (result as Failure<String?>).exception,
         isA<ProfilePhotoUploadException>(),
       );
-      verifyNever(() => storage.ref(any()));
-      verifyNever(() => reference.putFile(any(), any()));
-      verifyNever(() => userDoc.set(any(), any()));
-      verifyNever(
-        () => crashlytics.recordError(
-          any<Object>(),
-          any<StackTrace?>(),
-          reason: any(named: 'reason'),
-          fatal: any(named: 'fatal'),
-        ),
-      );
+      verifyNothingSent();
 
-      stubPick(_pickedFile(_kJpegHeader, length: kProfilePhotoMaxBytes));
+      stubPick(_pickedFile(_jpeg, length: kProfilePhotoMaxBytes));
       expect(await repository.pickAndUpload('u1'), isA<Success<String?>>());
-      verify(() => reference.putFile(any(), any())).called(1);
+      verify(() => reference.putData(any(), any())).called(1);
     });
 
     test('T-17-PHOTO-07: kProfilePhotoMaxBytes = storage.rules 의 크기 상한', () {
@@ -433,6 +444,83 @@ void main() {
           int.parse(cap.group(2)!) *
           int.parse(cap.group(3)!);
       expect(kProfilePhotoMaxBytes, bytes);
+    });
+  });
+
+  group('올리기 전 메타데이터 지우기 (T-41-REPO)', () {
+    test('T-41-REPO-01: 쓸 수 없는 사진 → 호출 0 · 기록 0 · '
+        'ProfilePhotoUploadException', () async {
+      final cases = <String, Uint8List>{
+        '빈 파일': Uint8List(0),
+        'WebP 머리': Uint8List.fromList('RIFF0000WEBPVP8 '.codeUnits),
+        '머리 8바이트만 든 JPEG': _jpeg.sublist(0, 8),
+        '중간에서 잘린 JPEG': _jpeg.sublist(0, _jpeg.length ~/ 2),
+        '중간에서 잘린 PNG': buildPngSample().sublist(0, 200),
+        '끝 표시가 없는 GIF': buildPlainGif().sublist(0, 143),
+      };
+      for (final MapEntry(key: name, value: bytes) in cases.entries) {
+        stubPick(_pickedFile(bytes, mimeType: 'image/jpeg'));
+
+        final result = await repository.pickAndUpload('u1');
+
+        expect(
+          (result as Failure<String?>).exception,
+          isA<ProfilePhotoUploadException>(),
+          reason: name,
+        );
+      }
+      verifyNothingSent();
+
+      // 같은 가짜가 쓸 수 있는 사진에서는 한 번 올린다.
+      stubPick(_pickedFile(_jpeg));
+      expect(await repository.pickAndUpload('u1'), isA<Success<String?>>());
+      verify(() => reference.putData(any(), any())).called(1);
+    });
+
+    test('T-41-REPO-02: 올린 파일에 심은 촬영 위치 · 기종 · 글이 없고 방향은 '
+        '그대로다', () async {
+      expect(findPlantedMarks(_jpeg), {'gps', 'model', 'gpsText', 'note'});
+      stubPick(_pickedFile(_jpeg));
+
+      expect(await repository.pickAndUpload('u1'), isA<Success<String?>>());
+
+      final (Uint8List bytes, String? contentType) = _captureUpload(reference);
+      expect(contentType, 'image/jpeg');
+      expect(findPlantedMarks(bytes), isEmpty);
+      final DrawnPhoto before = await drawPhoto(_jpeg);
+      final DrawnPhoto after = await drawPhoto(bytes);
+      expect(before.shape, contains('32x48'), reason: '48x32 를 세워 그린다');
+      expect(after.shape, before.shape);
+      expect(after.frames, before.frames);
+    });
+
+    test('T-41-REPO-03: 파일을 읽다 난 예상 못 한 오류 → UnknownException · 기록 '
+        '1회 · 올리기 0', () async {
+      stubPick(_ReadCountingFile(1024, readError: StateError('읽기 실패')));
+
+      final result = await repository.pickAndUpload('u1');
+
+      expect((result as Failure<String?>).exception, isA<UnknownException>());
+      verify(
+        () => crashlytics.recordError(
+          any<Object>(),
+          any<StackTrace?>(),
+          reason: 'profile_photo_repository_upload',
+        ),
+      ).called(1);
+      verifyNothingSent();
+    });
+
+    test('T-41-REPO-04: 크기는 파일을 읽기 전에 본다 — 상한 초과면 읽기 0', () async {
+      final tooBig = _ReadCountingFile(kProfilePhotoMaxBytes + 1);
+      stubPick(tooBig);
+      expect(await repository.pickAndUpload('u1'), isA<Failure<String?>>());
+      expect(tooBig.readCount, 0);
+
+      final atLimit = _ReadCountingFile(kProfilePhotoMaxBytes);
+      stubPick(atLimit);
+      expect(await repository.pickAndUpload('u1'), isA<Success<String?>>());
+      expect(atLimit.readCount, 1);
     });
   });
 }

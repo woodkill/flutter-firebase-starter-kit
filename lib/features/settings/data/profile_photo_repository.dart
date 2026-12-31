@@ -1,15 +1,13 @@
 // Phase 17 D-15 · D-17 · D-20 · D-41 — 프로필 사진 업로드 · 삭제 repository.
 //
-// 업로드 = 갤러리 1장 선택(리사이즈만 · 자르기 화면 없음) → Storage 단일 객체
+// 업로드 = 갤러리 1장 선택(리사이즈만 · 자르기 화면 없음) → 메타데이터 지우기
+// (`photo_metadata_stripper.dart` — 방향 · 색 정보만 남긴다) → Storage 단일 객체
 // `users/{uid}/profile/avatar.jpg` 덮어쓰기 → downloadURL(+버전 쿼리) →
 // Firestore `users/{uid}.customPhotoUrl` set-merge. 삭제 = Storage 객체 삭제
 // (없으면 무시) → 필드 null. 표시 우선순위 합성은 `currentUserProvider`
 // (plan 14)가 같은 문서 stream 으로 맡는다.
-import 'dart:io';
-
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_storage/firebase_storage.dart';
-import 'package:flutter/foundation.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:image_picker_android/image_picker_android.dart';
 import 'package:image_picker_platform_interface/image_picker_platform_interface.dart';
@@ -20,6 +18,7 @@ import '../../../core/error/app_exception.dart';
 import '../../../core/error/guard_result.dart';
 import '../../../core/error/result.dart';
 import '../../../core/providers/firebase_providers.dart';
+import 'photo_metadata_stripper.dart';
 
 part 'profile_photo_repository.g.dart';
 
@@ -35,36 +34,6 @@ String profilePhotoPath(String uid) => 'users/$uid/profile/avatar.jpg';
 /// 업로드 전에 이 값으로 먼저 걸러 전송 뒤 거부되는 왕복을 없앤다. 규칙을
 /// 바꾸면 이 값도 같이 고친다(T-17-PHOTO-07 이 두 값을 대조한다).
 const int kProfilePhotoMaxBytes = 5 * 1024 * 1024;
-
-/// 이미지 파일 앞 [header] 바이트(매직 넘버)로 MIME 타입을 판정한다
-/// (리뷰 IN-18). JPEG · PNG · GIF 만 알아보고 그 밖은 `null` 이다.
-///
-/// image_picker 1.2.3 이 돌려주는 [XFile] 은 Android · iOS 모두 `XFile(path)`
-/// 로 만들어져 [XFile.mimeType] 이 항상 `null` 이고(cross_file `io.dart` —
-/// 경로에서 추론하지 않는다), Android 리사이즈는 알파가 있으면 PNG 로 다시
-/// 쓰면서 파일 이름 확장자는 원본 그대로 둔다(image_picker_android
-/// `ImageResizer.java`). 그래서 확장자 · `mimeType` 대신 바이트로 본다. 리사이즈
-/// 결과는 Android = JPEG · PNG, iOS = JPEG · PNG · GIF 다.
-@visibleForTesting
-String? sniffImageContentType(List<int> header) {
-  bool startsWith(List<int> magic) {
-    if (header.length < magic.length) return false;
-    for (var i = 0; i < magic.length; i++) {
-      if (header[i] != magic[i]) return false;
-    }
-    return true;
-  }
-
-  if (startsWith(const [0xFF, 0xD8, 0xFF])) return 'image/jpeg';
-  if (startsWith(const [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A])) {
-    return 'image/png';
-  }
-  if (startsWith(const [0x47, 0x49, 0x46, 0x38])) return 'image/gif';
-  return null;
-}
-
-/// [sniffImageContentType] 에 넘길 머리 바이트 수 (PNG 서명 8바이트).
-const int _kImageHeaderLength = 8;
 
 /// 프로필 사진 업로드 · 삭제 repository (Phase 17 D-15 · D-17 · D-20 ①).
 ///
@@ -104,15 +73,15 @@ class ProfilePhotoRepository {
   /// - 성공: `Success(<기록한 URL>)` — downloadURL 뒤에 `&v=<업로드 millis>`
   ///   를 붙여 저장한다. 같은 객체를 덮어써도 URL(캐시 키)이 바뀌어 설정 ·
   ///   홈이 재시작 없이 새 사진을 보인다(Pitfall 8).
-  /// - `contentType` 명시 — 미지정이면 rules 의 `image/.*` 검사를 통과하지
-  ///   못할 수 있다(Pitfall 7). 값은 파일 앞 바이트로 판정한다(JPEG · PNG ·
-  ///   GIF → [XFile.mimeType] → `image/jpeg` 순 · [sniffImageContentType] ·
-  ///   리뷰 IN-18).
-  /// - 크기 상한([kProfilePhotoMaxBytes] = 5MB)을 업로드 **전에** 검사한다 —
-  ///   넘으면 Storage · Firestore 호출 없이 [ProfilePhotoUploadException]
-  ///   (기록 0). rules 도 같은 상한을 검사한다.
+  /// - 올리는 바이트는 [stripPhotoMetadata] 가 돌려준 것뿐이다 — 촬영 위치 ·
+  ///   기종 · 시각 · 설명 글이 서버에 가지 않는다. `contentType` 도 그 결과가
+  ///   정한다(미지정이면 rules 의 `image/.*` 검사를 통과하지 못할 수 있다).
+  /// - 쓸 수 없는 사진은 Storage · Firestore 호출 없이
+  ///   [ProfilePhotoUploadException] 이다(기록 0): 크기 상한
+  ///   ([kProfilePhotoMaxBytes] = 5MB · rules 도 같은 상한을 검사한다)을
+  ///   넘었거나, JPEG · PNG · GIF 가 아니거나, 끝까지 읽지 못한 파일이다.
   ///
-  /// **부분 실패 (리뷰 IN-19):** `putFile` 은 성공했는데 `getDownloadURL` 또는
+  /// **부분 실패:** 올리기(`putData`)는 성공했는데 `getDownloadURL` 또는
   /// 필드 `set` 이 실패하면 Storage 에는 새 사진, Firestore 에는 옛 URL(또는
   /// null)이 남는다. 보상 처리는 하지 않는다 — 객체가 사용자당 1개 덮어쓰기
   /// (D-15)라 다음 업로드가 두 쪽을 다시 맞추고(재업로드로 수렴), 탈퇴
@@ -124,8 +93,9 @@ class ProfilePhotoRepository {
   /// 회수된다(image_picker 1.2.3 `pickImage` 문서). 킷은 이를 회수하지 않아
   /// 사용자는 피드백 없이 「없음」 으로 돌아온다. 필요하면 계정 정보
   /// 화면(`AccountScreen`) 진입 때 `retrieveLostData()` 를 1회 확인해
-  /// `file != null` 이면 업로드를 이어간다 (docs/guide.md 「바꿀 수 있는 지점」 의
-  /// 「사진 고르는 중 앱이 종료되면」 행).
+  /// `file != null` 이면 이 메서드의 크기 검사부터 이어 간다 — 되찾은 파일에도
+  /// 촬영 위치가 남아 있을 수 있어 [stripPhotoMetadata] 를 거쳐야 한다
+  /// (docs/guide.md 「바꿀 수 있는 지점」 의 「사진 고르는 중 앱이 종료되면」 행).
   Future<Result<String?>> pickAndUpload(String uid) {
     return guardResult<String?>('profile_photo_repository_upload', () async {
       // D-41 — 자르기 없이 업로드 전 리사이즈만(가로 1024 px · JPEG 품질 85).
@@ -135,16 +105,20 @@ class ProfilePhotoRepository {
         imageQuality: 85,
       );
       if (picked == null) return null;
-      final size = await picked.length();
-      if (size > kProfilePhotoMaxBytes) {
+      // 자르기 · 필터는 이 줄에 끼운다 — 결과가 아래 크기 검사와 지우기를 거친다.
+      final edited = picked;
+      // 크기는 파일을 메모리에 올리기 전에 본다.
+      if (await edited.length() > kProfilePhotoMaxBytes) {
         throw const ProfilePhotoUploadException();
       }
-      final contentType = await _resolveContentType(picked, size);
+      // 올리기 바로 앞 마지막 단계다 — 이 뒤에 사진을 다시 만들지 않는다.
+      final photo = stripPhotoMetadata(await edited.readAsBytes());
+      if (photo == null) throw const ProfilePhotoUploadException();
       try {
         final ref = _storage.ref(profilePhotoPath(uid));
-        await ref.putFile(
-          File(picked.path),
-          SettableMetadata(contentType: contentType),
+        await ref.putData(
+          photo.bytes,
+          SettableMetadata(contentType: photo.contentType),
         );
         final downloadUrl = await ref.getDownloadURL();
         final url = '$downloadUrl&v=${_now().millisecondsSinceEpoch}';
@@ -186,19 +160,6 @@ class ProfilePhotoRepository {
         throw ProfilePhotoRemoveException(cause: e);
       }
     }, crashlytics: _crashlytics);
-  }
-
-  /// [picked] 의 업로드 contentType 을 정한다 — 앞 바이트 판정 →
-  /// [XFile.mimeType] → `image/jpeg` 순 (리뷰 IN-18).
-  Future<String> _resolveContentType(XFile picked, int size) async {
-    final headerLength = size < _kImageHeaderLength
-        ? size
-        : _kImageHeaderLength;
-    final header = <int>[];
-    if (headerLength > 0) {
-      await picked.openRead(0, headerLength).forEach(header.addAll);
-    }
-    return sniffImageContentType(header) ?? picked.mimeType ?? 'image/jpeg';
   }
 
   /// `users/{uid}` 문서 참조.
