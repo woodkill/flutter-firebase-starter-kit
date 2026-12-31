@@ -3162,6 +3162,9 @@ firebase deploy --only storage --project <your-project-id>
 - 로그는 메시지를 먼저 · 필드 객체를 마지막에 넘긴다(`logger.info("메시지", {event: "…", uid})`).
   - 마지막 인자 객체만 Cloud Logging `jsonPayload` 필드가 되어 `jsonPayload.event="my_function_invoked"` 로 로그를 거를 수 있고, 필드 객체를 먼저 넘긴 호출은 `pnpm run lint` 가 거부한다.
 - region 은 `functions/src/index.ts` 의 전역 설정을 따른다.
+- 함수에 npm 패키지가 필요하면 저장소 루트에서 `pnpm -C functions add <패키지>` 로 더하고(예: `pnpm -C functions add sharp`), 바뀐 `functions/package.json` 과 `functions/pnpm-lock.yaml` 을 함께 커밋한다.
+  - 위저드의 「Cloud Functions 배포」 단계는 커밋된 `functions/pnpm-lock.yaml` 그대로 설치하므로, `functions/package.json` 만 커밋하면 그 설치가 실패한다.
+  - 킷 업데이트가 두 파일과 충돌하면 [사용자 소유 표면](#사용자-소유-표면) 표의 51 · 52행대로 푼다.
 - 예시처럼 callable 은 App Check 를 요구한다(`enforceAppCheck: true`) — 일부러 요구하지 않는 함수는 [App Check 를 요구하지 않는 함수 두기](#app-check-를-요구하지-않는-함수-두기) 를 본다.
 
 ```typescript
@@ -5200,6 +5203,8 @@ merge 뒤 사용자가 손봐야 하는 판은 MAJOR 다 — 사용자 소유 �
 | 48 | `lib/features/app_block/presentation/app_block_screen.dart` | 모든 화면 위에 덮을 막는 화면(`buildAppBlockScreen` — 지금 막을 화면을 돌려주고, 막지 않으면 null) | 없음 | 충돌 없음(킷 판은 막지 않는다) |
 | 49 | `functions/test/app_check_exemptions.ts` | App Check 를 요구하지 않는 내 callable 파일 목록(`APP_CHECK_EXEMPTIONS` — 파일 · 이유 · 대신 지키는 것) | 없음 | 충돌 없음(킷 판은 빈 목록) |
 | 50 | `lib/features/notifications/application/app_foreground_notification.dart` | 앱이 보이는 동안 온 푸시를 띄울지 정하는 함수(`shouldShowAppForegroundNotification` — 띄우면 true, 띄우지 않으면 false) | 없음 | 충돌 없음(킷 판은 모두 띄운다) |
+| 51 | `functions/package.json` 의 `dependencies` · `devDependencies` | 내 함수가 쓰는 npm 패키지 추가 | 중간 (의존성 상향) | 다른 줄은 자동 병합 · 충돌하면 내가 더한 패키지 줄은 남기고 킷이 더하거나 올린 줄은 킷 값을 받는다(목록의 마지막 줄만 끝에 쉼표가 없다) · 이어서 52행 |
+| 52 | `functions/pnpm-lock.yaml` | `pnpm -C functions add` 결과 | 중간 (의존성 상향) | 51행의 충돌을 먼저 푼다 · 이 파일도 충돌했으면 킷 판(`git checkout --theirs -- functions/pnpm-lock.yaml`)을 받는다 · 두 파일 가운데 하나라도 충돌했으면 `pnpm -C functions install` 로 내 패키지를 다시 넣고 `git add functions/package.json functions/pnpm-lock.yaml` |
 
 ### 확인 방법
 
