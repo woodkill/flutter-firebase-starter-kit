@@ -12,6 +12,8 @@
 // - T-17-PHOTO-10: Notifier 층 안전망(D-20 ②) — repository 밖 throw 는 기록 1회 ·
 //   결과 failed · busy 해제, repository Failure 는 기록 0.
 // - T-41-COPY-01~03: 쓸 수 없는 사진과 올리기 실패의 SnackBar 문구가 다르다.
+// - 1YG-*: 사진 메뉴를 열기 전에 사용자 파일의 함수에 먼저 묻는다. 킷 시험은 그
+//   함수 대신 시험용 함수를 넣는다(`_pumpAccount(decider:)` · 기본 = 늘 연다).
 import 'dart:async';
 
 import 'package:firebase_auth/firebase_auth.dart' as fb;
@@ -32,6 +34,9 @@ import 'package:flutter_starter_kit/features/settings/data/profile_photo_reposit
 import 'package:flutter_starter_kit/features/settings/presentation/_widgets/profile_photo_sheet.dart';
 import 'package:flutter_starter_kit/features/settings/presentation/_widgets/profile_photo_tile.dart';
 import 'package:flutter_starter_kit/features/settings/presentation/account_screen.dart';
+import 'package:flutter_starter_kit/features/settings/presentation/app_profile_photo_menu.dart';
+import 'package:flutter_starter_kit/features/settings/presentation/app_profile_photo_menu_slot.dart';
+import 'package:flutter_starter_kit/features/settings/presentation/profile_photo_menu_decider.dart';
 import 'package:flutter_starter_kit/l10n/generated/app_localizations.dart';
 import 'package:flutter_starter_kit/shared/widgets/error_banner.dart';
 import 'package:flutter_starter_kit/shared/widgets/keep_hangul_words_text.dart';
@@ -39,6 +44,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
 
 import '../../../helpers/keep_hangul_words_finder.dart';
+import '../../../helpers/recording_crashlytics.dart';
 import 'settings_golden_harness.dart' show kGoldenSixStrategies;
 
 class _MockCrashlyticsService extends Mock implements CrashlyticsService {}
@@ -117,24 +123,39 @@ fb.User _regularFbUser() {
   return user;
 }
 
+/// 사진 메뉴를 늘 여는 시험용 함수 — 킷 판과 같은 답이다.
+bool _openAlways(AppProfilePhotoMenuInput input) => true;
+
 /// production [AccountScreen] 을 pump 한다 (기본 ko · 800×600 viewport).
 ///
 /// Phase 17.1 D-02 — 사진 행은 정식 사용자 계정 화면의 첫 행이다(17 D-18 정정).
 ///
 /// [records] 는 사진 출처 stream (기본 = 업로드 사진 없음 data 1회). 재시도는
 /// 끈다 — error 상태가 재구독으로 흔들리지 않게 한다.
+///
+/// [decider] 는 사진 메뉴를 열지 정하는 함수다(기본 = 늘 연다). 사용자 파일의
+/// 함수를 쓰지 않으므로 그 함수가 늘 막는 앱에서도 결과가 같다. [readUser] 는
+/// 화면이 떠 있는 동안 사용자를 바꾸는 시험이 쓴다([user] 보다 먼저다).
 Future<void> _pumpAccount(
   WidgetTester tester, {
   required ProfilePhotoRepository repository,
   User? user,
+  User? Function()? readUser,
   Stream<UserProviderRecord> Function()? records,
   Locale locale = const Locale('ko'),
+  AppProfilePhotoMenuDecider decider = _openAlways,
+  CrashlyticsService? crashlytics,
 }) async {
   await tester.pumpWidget(
     ProviderScope(
       retry: (_, _) => null,
       overrides: [
-        currentUserProvider.overrideWith((ref) => user ?? _user),
+        currentUserProvider.overrideWith(
+          (ref) => readUser == null ? user ?? _user : readUser(),
+        ),
+        profilePhotoMenuDeciderProvider.overrideWithValue(decider),
+        if (crashlytics != null)
+          crashlyticsServiceProvider.overrideWithValue(crashlytics),
         activeStrategiesProvider.overrideWithValue(kGoldenSixStrategies),
         notificationSettingsProvider.overrideWithBuild(
           (ref, notifier) => false,
@@ -161,6 +182,42 @@ Future<void> _pumpAccount(
 Finder _photoRow() => find.descendant(
   of: find.byType(ProfilePhotoTile),
   matching: find.byType(ListTile),
+);
+
+/// 열려 있는 사진 메뉴.
+Finder _photoSheet() => find.byType(ProfilePhotoSheet);
+
+/// 열려 있는 사진 메뉴를 「취소」 로 닫는다.
+Future<void> _closeSheet(WidgetTester tester) async {
+  await tester.tap(findKeepHangulWordsText('취소'));
+  await tester.pumpAndSettle();
+  expect(_photoSheet(), findsNothing);
+}
+
+/// 계정 화면 위에 다른 화면을 올린다 — [isReplacing] 이면 계정 화면을 없앤다.
+void _openOtherScreen(WidgetTester tester, {required bool isReplacing}) {
+  final navigator = tester.state<NavigatorState>(find.byType(Navigator));
+  final route = MaterialPageRoute<void>(
+    builder: (_) => const Scaffold(body: Text('다른 화면')),
+  );
+  unawaited(
+    isReplacing ? navigator.pushReplacement(route) : navigator.push(route),
+  );
+}
+
+/// 읽으면 던지는 provider 가 쓰는 스택.
+final StackTrace _thrownStack = StackTrace.current;
+
+/// 읽으면 던지는 provider 와, 그것을 지켜보는 바깥 provider — 겹으로 감싼 오류를
+/// 만든다.
+final Provider<bool> _throwingProvider = Provider<bool>(
+  (ref) => Error.throwWithStackTrace(
+    const FormatException('secret-1yg'),
+    _thrownStack,
+  ),
+);
+final Provider<bool> _chainedProvider = Provider<bool>(
+  (ref) => ref.watch(_throwingProvider),
 );
 
 /// 사진을 골랐는데 repository 가 [exception] 으로 실패한 화면을 만든다.
@@ -565,6 +622,400 @@ void main() {
       expect(_lineCountOf(tester, removeItem), 2);
       expect(tester.takeException(), isNull);
     });
+  });
+
+  group('사진 메뉴를 열기 전에 앱이 먼저 판정하는 자리', () {
+    late _FakeProfilePhotoRepository repository;
+    late RecordingCrashlytics crashlytics;
+
+    setUp(() {
+      repository = _FakeProfilePhotoRepository(
+        onUpload: () async => const Result.success(_kCustomUrl),
+      );
+      crashlytics = RecordingCrashlytics();
+    });
+
+    /// 계정 화면을 [decider] 로 그린다.
+    Future<void> pumpWith(
+      WidgetTester tester,
+      AppProfilePhotoMenuDecider decider, {
+      User? Function()? readUser,
+    }) => _pumpAccount(
+      tester,
+      repository: repository,
+      readUser: readUser,
+      decider: decider,
+      crashlytics: crashlytics,
+    );
+
+    test('1YG-WIRE-01: 사진 행은 사용자 파일의 함수에 묻는다', () {
+      final container = ProviderContainer.test();
+
+      expect(
+        container.read(profilePhotoMenuDeciderProvider),
+        same(shouldOpenAppProfilePhotoMenu),
+      );
+    });
+
+    testWidgets('1YG-OPEN-01: 곧바로 열라고 답하면 탭한 다음 프레임에 메뉴가 뜨고, '
+        '함수는 메뉴보다 먼저 탭마다 한 번 불린다', (tester) async {
+      // 불린 순간 계정 화면이 맨 앞이었는지 — 메뉴가 먼저 열렸으면 false 다.
+      final wasFrontAtCall = <bool?>[];
+      await pumpWith(tester, (input) {
+        wasFrontAtCall.add(ModalRoute.isCurrentOf(input.context));
+        return true;
+      });
+      expect(wasFrontAtCall, isEmpty);
+
+      await tester.tap(_photoRow());
+      await tester.pump();
+      expect(_photoSheet(), findsOneWidget);
+      await tester.pumpAndSettle();
+      expect(wasFrontAtCall, <bool>[true]);
+
+      await _closeSheet(tester);
+      await tester.tap(_photoRow());
+      await tester.pumpAndSettle();
+      expect(wasFrontAtCall, <bool>[true, true]);
+      expect(_photoSheet(), findsOneWidget);
+    });
+
+    testWidgets('1YG-STOP-01: 멈추라고 답하면 메뉴 · 업로드 · 삭제 · SnackBar 가 '
+        '없고, 다음 탭에 다시 묻는다', (tester) async {
+      var calls = 0;
+      var shouldOpen = false;
+      await pumpWith(tester, (input) {
+        calls++;
+        return shouldOpen;
+      });
+
+      await tester.tap(_photoRow());
+      await tester.pumpAndSettle();
+      expect(calls, 1);
+      expect(_photoSheet(), findsNothing);
+      expect(find.byType(SnackBar), findsNothing);
+      expect(repository.uploadUids, isEmpty);
+      expect(repository.removeUids, isEmpty);
+      expect(crashlytics.errors, isEmpty);
+
+      // 양성 대조 — 같은 화면에서 열라고 답하면 메뉴가 뜬다.
+      shouldOpen = true;
+      await tester.tap(_photoRow());
+      await tester.pumpAndSettle();
+      expect(calls, 2);
+      expect(_photoSheet(), findsOneWidget);
+    });
+
+    testWidgets('1YG-DIALOG-01: 함수가 input.context 로 띄우는 창은 연달아 눌러도 '
+        '하나이고, 닫은 뒤 멈춤이면 아무것도 뜨지 않는다', (tester) async {
+      await pumpWith(tester, (input) async {
+        await Future<void>.delayed(const Duration(milliseconds: 100));
+        if (!input.context.mounted) return false;
+        await showDialog<void>(
+          context: input.context,
+          builder: (context) => AlertDialog(
+            title: const Text('까닭'),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.of(context).pop(),
+                child: const Text('닫는다'),
+              ),
+            ],
+          ),
+        );
+        return false;
+      });
+
+      await tester.tap(_photoRow());
+      await tester.pump(const Duration(milliseconds: 50));
+      await tester.tap(_photoRow());
+      await tester.pump(const Duration(milliseconds: 50));
+      await tester.pump(const Duration(milliseconds: 100));
+      await tester.pumpAndSettle();
+      expect(find.text('까닭'), findsOneWidget);
+      expect(_photoSheet(), findsNothing);
+
+      await tester.tap(find.text('닫는다'));
+      await tester.pumpAndSettle();
+      expect(find.byType(AlertDialog), findsNothing);
+      expect(_photoSheet(), findsNothing);
+      expect(find.byType(SnackBar), findsNothing);
+    });
+
+    testWidgets('1YG-DIALOG-02: 함수가 띄운 창을 닫은 뒤 열라고 답하면 메뉴가 뜬다', (tester) async {
+      await pumpWith(
+        tester,
+        (input) async =>
+            await showDialog<bool>(
+              context: input.context,
+              builder: (context) => AlertDialog(
+                actions: [
+                  TextButton(
+                    onPressed: () => Navigator.of(context).pop(true),
+                    child: const Text('계속'),
+                  ),
+                ],
+              ),
+            ) ??
+            false,
+      );
+
+      await tester.tap(_photoRow());
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('계속'));
+      await tester.pumpAndSettle();
+      expect(_photoSheet(), findsOneWidget);
+    });
+
+    for (final (String label, void Function(Completer<bool>) finish, int sheets)
+        in <(String, void Function(Completer<bool>), int)>[
+          ('멈춤', (gate) => gate.complete(false), 0),
+          ('진행', (gate) => gate.complete(true), 1),
+          ('던짐', (gate) => gate.completeError(StateError('x')), 1),
+        ]) {
+      testWidgets('1YG-WAIT-01: 답을 기다리는 동안의 탭은 무시하고, 답이 오면 다시 '
+          '눌린다 — $label', (tester) async {
+        final gates = <Completer<bool>>[];
+        await pumpWith(tester, (input) {
+          gates.add(Completer<bool>());
+          return gates.last.future;
+        });
+
+        for (var i = 0; i < 3; i++) {
+          await tester.tap(_photoRow());
+          await tester.pumpAndSettle();
+        }
+        expect(gates, hasLength(1));
+        expect(_photoSheet(), findsNothing);
+
+        finish(gates.single);
+        await tester.pumpAndSettle();
+        expect(_photoSheet(), findsNWidgets(sheets));
+        if (sheets > 0) await _closeSheet(tester);
+
+        await tester.tap(_photoRow());
+        await tester.pumpAndSettle();
+        expect(gates, hasLength(2));
+      });
+    }
+
+    for (final (String label, AppProfilePhotoMenuDecider decider)
+        in <(String, AppProfilePhotoMenuDecider)>[
+          ('곧바로 던짐', (input) => throw const FormatException('secret-1yg')),
+          (
+            '기다린 뒤 던짐',
+            (input) async {
+              await Future<void>.delayed(const Duration(milliseconds: 10));
+              throw const FormatException('secret-1yg');
+            },
+          ),
+          ('읽은 provider 가 던짐', (input) => input.read(_chainedProvider)),
+        ]) {
+      testWidgets('1YG-THROW-01: 함수가 던지면 메뉴를 열고 오류 보고에는 원인 타입만 '
+          '남는다 — $label', (tester) async {
+        final printed = <String>[];
+        final saved = debugPrint;
+        debugPrint = (String? message, {int? wrapWidth}) =>
+            printed.add(message ?? '');
+        try {
+          await pumpWith(tester, decider);
+          await tester.tap(_photoRow());
+          await tester.pumpAndSettle();
+        } finally {
+          debugPrint = saved;
+        }
+
+        expect(_photoSheet(), findsOneWidget);
+        expect(tester.takeException(), isNull);
+        expect(crashlytics.reasons, <String?>[
+          'app_profile_photo_menu_decider',
+        ]);
+        expect(crashlytics.fatals, <bool>[false]);
+        expect(
+          crashlytics.errors.single.toString(),
+          'Bad state: profile photo menu decider failed: FormatException',
+        );
+        expect(printed, <String>[
+          'profile photo menu decider failed: FormatException',
+        ]);
+      });
+    }
+
+    testWidgets('1YG-THROW-02: 읽은 provider 가 겹으로 감싼 오류는 가장 안쪽 원인의 '
+        '스택을 남긴다', (tester) async {
+      await pumpWith(tester, (input) => input.read(_chainedProvider));
+      await tester.tap(_photoRow());
+      await tester.pumpAndSettle();
+
+      expect(crashlytics.stacks.single, same(_thrownStack));
+    });
+
+    for (final (String label, bool isReplacing, bool isSettled, bool isThrowing)
+        in <(String, bool, bool, bool)>[
+          ('화면을 떠남', true, true, false),
+          ('화면을 떠나는 전환 중', true, false, false),
+          ('다른 화면이 덮음', false, true, false),
+          ('다른 화면이 덮은 채 던짐', false, true, true),
+        ]) {
+      testWidgets('1YG-LEAVE-01: 답이 왔을 때 계정 화면이 맨 앞이 아니면 메뉴를 열지 '
+          '않는다 — $label', (tester) async {
+        final gate = Completer<bool>();
+        await pumpWith(tester, (input) => gate.future);
+        await tester.tap(_photoRow());
+        await tester.pump();
+
+        _openOtherScreen(tester, isReplacing: isReplacing);
+        if (isSettled) {
+          await tester.pumpAndSettle();
+        } else {
+          await tester.pump();
+          await tester.pump(const Duration(milliseconds: 50));
+        }
+        expect(
+          find.byType(ProfilePhotoTile, skipOffstage: false),
+          isReplacing && isSettled ? findsNothing : findsOneWidget,
+        );
+
+        if (isThrowing) {
+          gate.completeError(StateError('x'));
+        } else {
+          gate.complete(true);
+        }
+        await tester.pumpAndSettle();
+        expect(_photoSheet(), findsNothing);
+        expect(find.text('다른 화면'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+        expect(crashlytics.errors, hasLength(isThrowing ? 1 : 0));
+      });
+    }
+
+    testWidgets('1YG-LEAVE-02: 화면을 떠난 뒤 함수가 provider 를 읽어도 오류가 없고, '
+        '그 뒤 던지면 타입만 보고한다', (tester) async {
+      final gate = Completer<void>();
+      final userProvider = Provider<String>((ref) => 'read-after-leave');
+      final reads = <String>[];
+      await pumpWith(tester, (input) async {
+        await gate.future;
+        reads.add(input.read(userProvider));
+        throw const FormatException('secret-1yg');
+      });
+      await tester.tap(_photoRow());
+      _openOtherScreen(tester, isReplacing: true);
+      await tester.pumpAndSettle();
+      expect(find.byType(ProfilePhotoTile, skipOffstage: false), findsNothing);
+
+      gate.complete();
+      await tester.pumpAndSettle();
+      expect(reads, <String>['read-after-leave']);
+      expect(_photoSheet(), findsNothing);
+      expect(tester.takeException(), isNull);
+      expect(
+        crashlytics.errors.single.toString(),
+        contains('decider failed: FormatException'),
+      );
+    });
+
+    for (final (String label, bool isWaiting) in <(String, bool)>[
+      ('창을 띄우고 곧바로 던짐', false),
+      ('창을 띄우고 기다린 뒤 던짐', true),
+    ]) {
+      testWidgets('1YG-LEAVE-03: 함수가 띄운 창이 아직 떠 있을 때 던지면 메뉴를 열지 '
+          '않는다 — $label', (tester) async {
+        await pumpWith(tester, (input) {
+          unawaited(
+            showDialog<void>(
+              context: input.context,
+              builder: (_) => const AlertDialog(title: Text('까닭')),
+            ),
+          );
+          if (!isWaiting) throw StateError('x');
+          return Future<bool>.delayed(
+            const Duration(milliseconds: 100),
+            () => throw StateError('x'),
+          );
+        });
+
+        await tester.tap(_photoRow());
+        await tester.pumpAndSettle();
+        expect(crashlytics.errors, hasLength(1));
+        expect(find.text('까닭'), findsOneWidget);
+        expect(_photoSheet(), findsNothing);
+
+        // 창을 닫아도 뒤늦게 메뉴가 뜨지 않는다.
+        tester.state<NavigatorState>(find.byType(Navigator)).pop();
+        await tester.pumpAndSettle();
+        expect(find.text('까닭'), findsNothing);
+        expect(_photoSheet(), findsNothing);
+        expect(tester.takeException(), isNull);
+      });
+    }
+
+    testWidgets('1YG-BUSY-01: 답이 왔을 때 사진을 올리는 중이면 메뉴를 열지 않고, '
+        '끝난 뒤에는 다시 열린다', (tester) async {
+      final upload = Completer<Result<String?>>();
+      repository.onUpload = () => upload.future;
+      final gate = Completer<bool>();
+      var calls = 0;
+      await pumpWith(tester, (input) => ++calls == 1 ? gate.future : true);
+      await tester.tap(_photoRow());
+      await tester.pump();
+
+      unawaited(
+        ProviderScope.containerOf(
+          tester.element(find.byType(AccountScreen)),
+        ).read(profilePhotoProvider.notifier).pickAndUpload(),
+      );
+      await tester.pump();
+      expect(repository.uploadUids, <String>['u1']);
+      gate.complete(true);
+      // 진행 링이 계속 돌아 settle 하지 않는다 — 시트가 뜰 시간만 흘린다.
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 500));
+      expect(find.byType(CircularProgressIndicator), findsOneWidget);
+      expect(_photoSheet(), findsNothing);
+
+      // 양성 대조 — 올리기가 끝나면 같은 행에서 메뉴가 뜬다.
+      upload.complete(const Result.success(_kCustomUrl));
+      await tester.pumpAndSettle();
+      await tester.tap(_photoRow());
+      await tester.pumpAndSettle();
+      expect(_photoSheet(), findsOneWidget);
+    });
+
+    for (final (String label, User? next, int sheets, int items)
+        in <(String, User?, int, int)>[
+          ('사진이 생겼으면 「올린 사진 삭제」 도 있다', _customUser, 1, 3),
+          ('로그아웃했으면 열지 않는다', null, 0, 0),
+        ]) {
+      testWidgets('1YG-FRESH-01: 메뉴는 답이 온 때의 사용자로 정한다 — $label', (
+        tester,
+      ) async {
+        final gate = Completer<bool>();
+        User? liveUser = _user;
+        await pumpWith(
+          tester,
+          (input) => gate.future,
+          readUser: () => liveUser,
+        );
+        await tester.tap(_photoRow());
+        await tester.pumpAndSettle();
+
+        liveUser = next;
+        ProviderScope.containerOf(
+          tester.element(find.byType(AccountScreen)),
+        ).invalidate(currentUserProvider);
+        await tester.pumpAndSettle();
+        gate.complete(true);
+        await tester.pumpAndSettle();
+
+        expect(_photoSheet(), findsNWidgets(sheets));
+        expect(
+          find.descendant(of: _photoSheet(), matching: find.byType(ListTile)),
+          findsNWidgets(items),
+        );
+        expect(tester.takeException(), isNull);
+      });
+    }
   });
 
   group('Phase 17 프로필 사진 Notifier 층 안전망 (D-20 ②)', () {
