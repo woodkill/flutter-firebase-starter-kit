@@ -74,6 +74,8 @@ const List<AppException> _kAllMappedExceptions = <AppException>[
   // Phase 17 D-15 · D-21 — 프로필 사진 업로드 · 삭제 실패.
   ProfilePhotoUploadException(),
   ProfilePhotoRemoveException(),
+  // 고른 사진을 쓸 수 없음(올리기 실패의 하위 타입).
+  ProfilePhotoRejectedException(),
   UnknownException(),
 ];
 

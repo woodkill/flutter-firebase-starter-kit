@@ -11,6 +11,7 @@
 //   overflow 0.
 // - T-17-PHOTO-10: Notifier 층 안전망(D-20 ②) — repository 밖 throw 는 기록 1회 ·
 //   결과 failed · busy 해제, repository Failure 는 기록 0.
+// - T-41-COPY-01~03: 쓸 수 없는 사진과 올리기 실패의 SnackBar 문구가 다르다.
 import 'dart:async';
 
 import 'package:firebase_auth/firebase_auth.dart' as fb;
@@ -78,6 +79,12 @@ class _FakeProfilePhotoRepository implements ProfilePhotoRepository {
 
 /// 업로드 사진 URL fixture — 합성 값.
 const String _kCustomUrl = 'https://example.com/avatar.jpg?alt=media&v=1';
+
+/// 쓸 수 없는 사진을 골랐을 때의 문구.
+const String _kUnusableCopy = '이 사진은 사용할 수 없습니다. 다른 사진을 선택해 주세요.';
+
+/// 올리기가 실패했을 때의 문구.
+const String _kUploadFailedCopy = '사진을 올리지 못했습니다. 잠시 후 다시 시도해 주세요.';
 
 /// 업로드 사진 · 소셜 사진 없는 정식 사용자 fixture.
 final User _user = User(
@@ -155,6 +162,26 @@ Finder _photoRow() => find.descendant(
   of: find.byType(ProfilePhotoTile),
   matching: find.byType(ListTile),
 );
+
+/// 사진을 골랐는데 repository 가 [exception] 으로 실패한 화면을 만든다.
+Future<void> _pickAndFail(WidgetTester tester, AppException exception) async {
+  await _pumpAccount(
+    tester,
+    repository: _FakeProfilePhotoRepository(
+      onUpload: () async => Result<String?>.failure(exception),
+    ),
+  );
+  await tester.tap(_photoRow());
+  await tester.pumpAndSettle();
+  await tester.tap(findKeepHangulWordsText('갤러리에서 사진 선택'));
+  await tester.pumpAndSettle();
+}
+
+/// 화면에 보이는 사진 실패 문구를 돌려준다.
+List<String> _listShownFailureCopies() => <String>[
+  for (final copy in const <String>[_kUnusableCopy, _kUploadFailedCopy])
+    if (findKeepHangulWordsText(copy).evaluate().isNotEmpty) copy,
+];
 
 /// [finder] 문단의 렌더 줄 수 — 같은 폭 · maxLines · ellipsis 로 재배치해 센다.
 int _lineCountOf(WidgetTester tester, Finder finder) {
@@ -491,6 +518,20 @@ void main() {
       expect(tester.widget<ListTile>(_photoRow()).onTap, isNotNull);
     });
 
+    testWidgets('T-41-COPY-01: 쓸 수 없는 사진 → 「다른 사진을 선택해 주세요」 SnackBar '
+        '하나만 보인다', (tester) async {
+      await _pickAndFail(tester, const ProfilePhotoRejectedException());
+
+      expect(_listShownFailureCopies(), [_kUnusableCopy]);
+    });
+
+    testWidgets('T-41-COPY-02: 올리기 실패 → 「잠시 후 다시 시도해 주세요」 SnackBar '
+        '하나만 보인다', (tester) async {
+      await _pickAndFail(tester, const ProfilePhotoUploadException());
+
+      expect(_listShownFailureCopies(), [_kUploadFailedCopy]);
+    });
+
     testWidgets('T-17-PHOTO-07: ja 280 — 값 「アップロードした写真」 2줄 · 삭제 항목 '
         '2줄 · overflow 0', (tester) async {
       tester.view.physicalSize = const Size(280, 800);
@@ -589,6 +630,31 @@ void main() {
           .pickAndUpload();
 
       expect(result, ProfilePhotoActionResult.failed);
+      expect(container.read(profilePhotoProvider), isFalse);
+      verifyNever(
+        () => crashlytics.recordError(
+          any<Object>(),
+          any<StackTrace?>(),
+          reason: any(named: 'reason'),
+          fatal: any(named: 'fatal'),
+        ),
+      );
+    });
+
+    test('T-41-COPY-03: repository Failure(ProfilePhotoRejectedException) → '
+        'rejected · notifier 층 기록 0', () async {
+      final container = createContainer(
+        _FakeProfilePhotoRepository(
+          onUpload: () async =>
+              const Result<String?>.failure(ProfilePhotoRejectedException()),
+        ),
+      );
+
+      final result = await container
+          .read(profilePhotoProvider.notifier)
+          .pickAndUpload();
+
+      expect(result, ProfilePhotoActionResult.rejected);
       expect(container.read(profilePhotoProvider), isFalse);
       verifyNever(
         () => crashlytics.recordError(

@@ -341,6 +341,7 @@
   "settingsProfilePhotoRemoved": "アップロードした写真を削除しました。",
   "errorProfilePhotoUploadFailed": "写真をアップロードできませんでした。しばらくしてからもう一度お試しください。",
   "errorProfilePhotoRemoveFailed": "写真を削除できませんでした。しばらくしてからもう一度お試しください。",
+  "errorProfilePhotoUnusable": "この写真は使用できません。別の写真を選択してください。",
   "devToolsSendTestPush": "自分にテスト通知を送る",
   "devToolsSendTestPushDone": "テスト通知を{count}台の端末に送りました。",
   "devToolsSendTestPushNoDevice": "通知を受け取る端末がありません。設定で「通知を受け取る」をオンにしてください。",

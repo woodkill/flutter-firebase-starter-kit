@@ -124,11 +124,12 @@ void main() {
         (const InvalidInput(), AppLoginFailure.other),
         (const NotificationSettingsUpdateException(), AppLoginFailure.other),
         (const ProfilePhotoUploadException(), AppLoginFailure.other),
+        (const ProfilePhotoRejectedException(), AppLoginFailure.other),
         (const ProfilePhotoRemoveException(), AppLoginFailure.other),
         (const UnknownException(), AppLoginFailure.credentialRejected),
       ];
-      // 킷 오류 29종 + 계정 충돌의 기존 수단 있음 1행.
-      expect(rows, hasLength(30));
+      // 킷 오류 30종 + 계정 충돌의 기존 수단 있음 1행.
+      expect(rows, hasLength(31));
       for (final (AppException error, AppLoginFailure expected) in rows) {
         expect(
           classifyAppLoginFailure(error),

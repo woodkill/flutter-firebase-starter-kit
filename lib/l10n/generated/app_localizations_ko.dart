@@ -919,6 +919,9 @@ class AppLocalizationsKo extends AppLocalizations {
       '사진을 삭제하지 못했습니다. 잠시 후 다시 시도해 주세요.';
 
   @override
+  String get errorProfilePhotoUnusable => '이 사진은 사용할 수 없습니다. 다른 사진을 선택해 주세요.';
+
+  @override
   String get devToolsSendTestPush => '나에게 테스트 알림 보내기';
 
   @override

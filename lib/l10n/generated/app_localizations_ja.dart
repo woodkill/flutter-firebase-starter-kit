@@ -920,6 +920,9 @@ class AppLocalizationsJa extends AppLocalizations {
       '写真を削除できませんでした。しばらくしてからもう一度お試しください。';
 
   @override
+  String get errorProfilePhotoUnusable => 'この写真は使用できません。別の写真を選択してください。';
+
+  @override
   String get devToolsSendTestPush => '自分にテスト通知を送る';
 
   @override

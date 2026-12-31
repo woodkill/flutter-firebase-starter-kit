@@ -222,6 +222,16 @@ void main() {
       expect(ex.toString(), contains('upstream 503'));
     });
 
+    test('T-41-TYPE-01: 쓸 수 없는 사진 예외는 올리기 실패의 하위이지만 이름과 문구 '
+        '키는 자기 것이다', () {
+      const ProfilePhotoUploadException rejected =
+          ProfilePhotoRejectedException();
+      expect(
+        rejected.toString(),
+        'ProfilePhotoRejectedException(errorProfilePhotoUnusable)',
+      );
+    });
+
     test('모든 서브타입이 Instance of 대신 진단 문자열을 반환한다', () {
       const all = <AppException>[
         ConnectionTimeout(),
@@ -246,6 +256,8 @@ void main() {
         ServiceUnavailable(),
         ProviderMisconfigured(),
         InvalidInput(),
+        ProfilePhotoUploadException(),
+        ProfilePhotoRejectedException(),
         UnknownException(),
       ];
       for (final ex in all) {

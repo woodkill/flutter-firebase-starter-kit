@@ -59,7 +59,9 @@ sealed class AppException implements Exception {
 /// [exception] 의 구체 타입 이름 — [AppException.toString] 의 머리에 쓴다.
 ///
 /// `runtimeType` 문자열 대신 sealed 계층의 exhaustive switch 로 이름을 고른다.
-/// 하위 타입을 더하면 이 switch 가 컴파일 오류로 빈 갈래를 알린다.
+/// 하위 타입을 더하면 이 switch 가 컴파일 오류로 빈 갈래를 알린다. 다른 갈래의
+/// 하위 타입([ProfilePhotoRejectedException])은 그 갈래가 덮어 오류가 나지
+/// 않으므로, 상위 갈래보다 앞에 둔다.
 String _typeNameOf(AppException exception) => switch (exception) {
   ConnectionTimeout() => 'ConnectionTimeout',
   NoInternetConnection() => 'NoInternetConnection',
@@ -89,6 +91,7 @@ String _typeNameOf(AppException exception) => switch (exception) {
   InvalidInput() => 'InvalidInput',
   NotificationSettingsUpdateException() =>
     'NotificationSettingsUpdateException',
+  ProfilePhotoRejectedException() => 'ProfilePhotoRejectedException',
   ProfilePhotoUploadException() => 'ProfilePhotoUploadException',
   ProfilePhotoRemoveException() => 'ProfilePhotoRemoveException',
   UnknownException() => 'UnknownException',
@@ -540,11 +543,26 @@ final class NotificationSettingsUpdateException extends AppException {
 /// Phase 17 — see ROADMAP.md (D-15 · D-21). 생성처는 계정 정보 화면 프로필
 /// 사진 메뉴 「갤러리에서 사진 선택」(plan 17) — Storage 업로드 또는 프로필 갱신이
 /// 실패했을 때 `showErrorSnackBar` 가 이 문구를 쓴다. 사용자가 고르기를
-/// 취소한 것은 실패가 아니다. toString 을 오버라이드하지 않는다.
+/// 취소한 것은 실패가 아니고, 고른 사진을 쓸 수 없는 것은
+/// [ProfilePhotoRejectedException] 이다. toString 을 오버라이드하지 않는다.
 final class ProfilePhotoUploadException extends AppException {
   /// [ProfilePhotoUploadException]을 생성한다.
   const ProfilePhotoUploadException({super.cause})
     : super(userMessage: 'errorProfilePhotoUploadFailed');
+
+  /// 문구만 다른 하위 타입이 쓰는 생성자.
+  const ProfilePhotoUploadException._({required super.userMessage});
+}
+
+/// 고른 사진을 쓸 수 없어 올리지 않음 — 같은 사진은 다시 시도해도 거부된다.
+///
+/// JPEG · PNG · GIF 가 아닌 파일, 끝까지 읽지 못한 파일, 크기 상한을 넘은 파일이
+/// 이 타입이다. [ProfilePhotoUploadException] 의 하위라 예외 종류를 모두 나열한
+/// `switch` 는 그대로 컴파일된다. toString 을 오버라이드하지 않는다.
+final class ProfilePhotoRejectedException extends ProfilePhotoUploadException {
+  /// [ProfilePhotoRejectedException]을 생성한다.
+  const ProfilePhotoRejectedException()
+    : super._(userMessage: 'errorProfilePhotoUnusable');
 }
 
 /// 직접 올린 프로필 사진을 삭제하지 못함.

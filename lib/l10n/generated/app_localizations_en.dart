@@ -947,6 +947,10 @@ class AppLocalizationsEn extends AppLocalizations {
       'Couldn\'t remove the photo. Please try again later.';
 
   @override
+  String get errorProfilePhotoUnusable =>
+      'This photo can\'t be used. Please choose a different one.';
+
+  @override
   String get devToolsSendTestPush => 'Send me a test notification';
 
   @override

@@ -1541,6 +1541,11 @@
     "description": "Phase 17 D-15 · D-21 — profile photo removal failure SnackBar (ProfilePhotoRemoveException)."
   },
 
+  "errorProfilePhotoUnusable": "This photo can't be used. Please choose a different one.",
+  "@errorProfilePhotoUnusable": {
+    "description": "Profile photo rejected before upload SnackBar - unsupported format, unreadable file, or over the size limit (ProfilePhotoRejectedException)."
+  },
+
   "devToolsSendTestPush": "Send me a test notification",
   "@devToolsSendTestPush": {
     "description": "Phase 17 D-05 · D-34 · D-35 — Dev Tools button that calls sendTestPush for the signed-in user."

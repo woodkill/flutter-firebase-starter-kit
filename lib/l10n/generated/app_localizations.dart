@@ -1744,6 +1744,12 @@ abstract class AppLocalizations {
   /// **'Couldn\'t remove the photo. Please try again later.'**
   String get errorProfilePhotoRemoveFailed;
 
+  /// Profile photo rejected before upload SnackBar - unsupported format, unreadable file, or over the size limit (ProfilePhotoRejectedException).
+  ///
+  /// In en, this message translates to:
+  /// **'This photo can\'t be used. Please choose a different one.'**
+  String get errorProfilePhotoUnusable;
+
   /// Phase 17 D-05 · D-34 · D-35 — Dev Tools button that calls sendTestPush for the signed-in user.
   ///
   /// In en, this message translates to:

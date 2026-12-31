@@ -75,6 +75,8 @@ String resolveExceptionMessage(BuildContext context, AppException exception) {
     // 실패 (Phase 17 D-15 · D-21).
     'errorProfilePhotoUploadFailed' => l10n.errorProfilePhotoUploadFailed,
     'errorProfilePhotoRemoveFailed' => l10n.errorProfilePhotoRemoveFailed,
+    // ProfilePhotoRejectedException — 고른 사진을 쓸 수 없음.
+    'errorProfilePhotoUnusable' => l10n.errorProfilePhotoUnusable,
     final other => _resolveUnmappedFallback(l10n, other),
   };
 }

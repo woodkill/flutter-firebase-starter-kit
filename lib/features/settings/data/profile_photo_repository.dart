@@ -77,7 +77,7 @@ class ProfilePhotoRepository {
   ///   기종 · 시각 · 설명 글이 서버에 가지 않는다. `contentType` 도 그 결과가
   ///   정한다(미지정이면 rules 의 `image/.*` 검사를 통과하지 못할 수 있다).
   /// - 쓸 수 없는 사진은 Storage · Firestore 호출 없이
-  ///   [ProfilePhotoUploadException] 이다(기록 0): 크기 상한
+  ///   [ProfilePhotoRejectedException] 이다(기록 0): 크기 상한
   ///   ([kProfilePhotoMaxBytes] = 5MB · rules 도 같은 상한을 검사한다)을
   ///   넘었거나, JPEG · PNG · GIF 가 아니거나, 끝까지 읽지 못한 파일이다.
   ///
@@ -109,11 +109,11 @@ class ProfilePhotoRepository {
       final edited = picked;
       // 크기는 파일을 메모리에 올리기 전에 본다.
       if (await edited.length() > kProfilePhotoMaxBytes) {
-        throw const ProfilePhotoUploadException();
+        throw const ProfilePhotoRejectedException();
       }
       // 올리기 바로 앞 마지막 단계다 — 이 뒤에 사진을 다시 만들지 않는다.
       final photo = stripPhotoMetadata(await edited.readAsBytes());
-      if (photo == null) throw const ProfilePhotoUploadException();
+      if (photo == null) throw const ProfilePhotoRejectedException();
       try {
         final ref = _storage.ref(profilePhotoPath(uid));
         await ref.putData(

@@ -126,6 +126,8 @@ class ProfilePhotoTile extends ConsumerWidget {
         _showSuccessSnackBar(context, action);
       case ProfilePhotoActionResult.cancelled:
         break;
+      case ProfilePhotoActionResult.rejected:
+        showErrorSnackBar(context, const ProfilePhotoRejectedException());
       case ProfilePhotoActionResult.failed:
         showErrorSnackBar(context, switch (action) {
           ProfilePhotoSheetAction.pick => const ProfilePhotoUploadException(),

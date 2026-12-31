@@ -49,7 +49,7 @@ AppLoginFailure classifyAppLoginFailure(Object error) => error is AppException
 /// 킷 오류 계층을 하나씩 실패 묶음으로 나눈다.
 ///
 /// 와일드카드 갈래가 없다 — 킷이 하위 타입을 더하면 이 switch 가 컴파일
-/// 오류로 빈 갈래를 알린다.
+/// 오류로 빈 갈래를 알린다. 다른 갈래의 하위 타입은 그 갈래의 묶음이다.
 AppLoginFailure _classifyAppException(AppException error) => switch (error) {
   ConnectionTimeout() => AppLoginFailure.network,
   NoInternetConnection() => AppLoginFailure.network,

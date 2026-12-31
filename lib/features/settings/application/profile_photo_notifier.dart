@@ -7,6 +7,7 @@ import 'package:firebase_auth/firebase_auth.dart' as fb;
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
 import '../../../core/crashlytics/crashlytics_service.dart';
+import '../../../core/error/app_exception.dart';
 import '../../../core/error/guard_result.dart';
 import '../../../core/error/result.dart';
 import '../../../core/providers/firebase_providers.dart';
@@ -21,6 +22,9 @@ enum ProfilePhotoActionResult {
 
   /// 사용자가 갤러리 선택을 취소했거나 이미 진행 중 — 아무 표시 없음.
   cancelled,
+
+  /// 고른 사진을 쓸 수 없음 — 다른 사진을 고르라는 SnackBar · 행은 이전 상태.
+  rejected,
 
   /// 실패 — 실패 SnackBar · 행은 이전 상태.
   failed,
@@ -51,6 +55,8 @@ class ProfilePhotoNotifier extends _$ProfilePhotoNotifier {
         return switch (outcome) {
           Success(data: null) => ProfilePhotoActionResult.cancelled,
           Success() => ProfilePhotoActionResult.success,
+          Failure(exception: ProfilePhotoRejectedException()) =>
+            ProfilePhotoActionResult.rejected,
           Failure() => ProfilePhotoActionResult.failed,
         };
       },

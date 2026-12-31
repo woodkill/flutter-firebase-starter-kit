@@ -279,6 +279,8 @@ void main() {
       expect(result, isA<Failure<String?>>());
       final exception = (result as Failure<String?>).exception;
       expect(exception, isA<ProfilePhotoUploadException>());
+      // 다시 시도하면 될 수 있는 실패다 — 사진을 쓸 수 없다는 뜻이 아니다.
+      expect(exception, isNot(isA<ProfilePhotoRejectedException>()));
       expect(exception.cause, isA<FirebaseException>());
       verifyNever(() => userDoc.set(any(), any()));
       verifyNever(
@@ -413,7 +415,7 @@ void main() {
       }
     });
 
-    test('T-17-PHOTO-06: 상한 초과 → 전송 없이 ProfilePhotoUploadException · '
+    test('T-17-PHOTO-06: 상한 초과 → 전송 없이 ProfilePhotoRejectedException · '
         '기록 0 · 상한 그대로는 업로드', () async {
       stubPick(_pickedFile(_jpeg, length: kProfilePhotoMaxBytes + 1));
 
@@ -422,7 +424,7 @@ void main() {
       expect(result, isA<Failure<String?>>());
       expect(
         (result as Failure<String?>).exception,
-        isA<ProfilePhotoUploadException>(),
+        isA<ProfilePhotoRejectedException>(),
       );
       verifyNothingSent();
 
@@ -449,7 +451,7 @@ void main() {
 
   group('올리기 전 메타데이터 지우기 (T-41-REPO)', () {
     test('T-41-REPO-01: 쓸 수 없는 사진 → 호출 0 · 기록 0 · '
-        'ProfilePhotoUploadException', () async {
+        'ProfilePhotoRejectedException', () async {
       final cases = <String, Uint8List>{
         '빈 파일': Uint8List(0),
         'WebP 머리': Uint8List.fromList('RIFF0000WEBPVP8 '.codeUnits),
@@ -465,7 +467,7 @@ void main() {
 
         expect(
           (result as Failure<String?>).exception,
-          isA<ProfilePhotoUploadException>(),
+          isA<ProfilePhotoRejectedException>(),
           reason: name,
         );
       }
