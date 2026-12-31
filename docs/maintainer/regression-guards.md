@@ -152,10 +152,15 @@
 | 방향이 기본값이 아니면 방향만 든 정보를 다시 넣는다 | `test/features/settings/data/photo_metadata_stripper_test.dart` | T-41-ORIENT-01 |
 | 쓸 수 없는 사진(셋 밖의 형식 · 읽지 못한 파일 · 5MB 초과)은 Storage · Firestore 를 부르지 않고 오류 보고도 남기지 않는다 | `test/features/settings/data/profile_photo_repository_test.dart` | T-41-REPO-01 · T-17-PHOTO-06 |
 | 쓸 수 없는 사진과 올리기 실패의 안내 문구가 다르다 | `test/features/settings/presentation/profile_photo_tile_test.dart` | T-41-COPY-01 · T-41-COPY-02 |
+| 프로필 사진 행은 사진 메뉴를 열기 전에 사용자 파일의 함수(`shouldOpenAppProfilePhotoMenu`)에 탭마다 한 번 묻고, 멈추라고 답하면 메뉴도 안내도 띄우지 않는다 | `test/features/settings/presentation/profile_photo_tile_test.dart` | 없음 — 시험 `1YG-WIRE-01:` · `1YG-OPEN-01:` · `1YG-STOP-01:` · `1YG-DIALOG-01:` |
+| 그 함수의 답을 기다리는 동안의 탭은 무시하고, 멈춤 · 진행 · 던짐 어느 답 뒤에도 행이 다시 눌린다 | `test/features/settings/presentation/profile_photo_tile_test.dart` | 없음 — 시험 `1YG-WAIT-01:` |
+| 그 함수가 던지면(곧바로든 기다린 뒤든) 열라고 답한 것으로 보고 오류 보고에 원인 타입만 남긴다 | `test/features/settings/presentation/profile_photo_tile_test.dart` | 없음 — 시험 `1YG-THROW-01:` · `1YG-THROW-02:` |
+| 열라고 답하거나 던졌어도 그때 계정 정보 화면이 맨 앞이 아니거나 로그아웃했거나 사진을 바꾸는 중이면 메뉴를 열지 않고, 메뉴의 「올린 사진 삭제」 는 그때의 사진 유무로 정한다 | `test/features/settings/presentation/profile_photo_tile_test.dart` | 없음 — 시험 `1YG-LEAVE-01:` · `1YG-LEAVE-02:` · `1YG-LEAVE-03:` · `1YG-FRESH-01:` · `1YG-BUSY-01:` |
 
 - 시험용 디코더는 ICC 를 빼도 같은 픽셀을 낸다 — 색 조각을 다루는 코드를 고치면 픽셀이 아니라 바이트를 보는 T-41-COLOR-01 로 확인한다.
 - `lib/` 는 dev 의존인 `image` 패키지를 import 하지 않는다 — import 하면 `fvm flutter analyze` 가 `depend_on_referenced_packages` 로 실패한다.
 - `image_picker` 나 Flutter 판을 올리면 고른 사진이 어떤 형식으로 넘어오는지 두 플랫폼에서 다시 본다 — JPEG · PNG · GIF 밖의 형식으로 넘어온 사진은 거부된다.
+- 계정 정보 화면의 프로필 사진 행을 누르는 킷 시험은 `profilePhotoMenuDeciderProvider` 를 시험용 함수로 override 한다 — 사용자 파일의 함수가 늘 멈추는 앱에서도 킷 시험이 통과한다.
 
 ## 디자인 토큰
 

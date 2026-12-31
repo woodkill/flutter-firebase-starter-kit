@@ -3056,6 +3056,7 @@ gcloud firestore fields ttls list --collection-group=fcmTokens --project <your-p
   - JPEG · PNG · GIF 가 아닌 파일, 끝까지 읽을 수 없는 파일, 5MB 를 넘는 파일은 올리지 않고 「이 사진은 사용할 수 없습니다. 다른 사진을 선택해 주세요.」 를 보인다.
   - 폰에 HEIC · WebP 로 저장된 사진은 `image_picker` 가 JPEG 나 PNG 로 바꿔 넘기므로 올라간다. HEIC 를 열지 못하는 옛 Android 폰에서는 바뀌지 않은 채 넘어와 올리지 않는다.
   - 게스트에게는 사진 행이 없다.
+  - 지금 사진을 바꿀 수 없는 사용자에게 시트 대신 까닭을 보이는 법은 [프로필 사진 바꾸기를 막고 까닭 알리기](#프로필-사진-바꾸기를-막고-까닭-알리기) 에 있다.
 - **권한 창이 없다:** Android 는 Photo Picker, iOS 는 PHPicker 를 쓴다 — 저장소 · 사진 권한 창이 뜨지 않는다.
   - 카메라 촬영은 없다.
   - iOS 의 `ios/Runner/Info.plist` `NSPhotoLibraryUsageDescription` 은 영어 한 문장이다.
@@ -3082,6 +3083,120 @@ gcloud firestore fields ttls list --collection-group=fcmTokens --project <your-p
 - **탈퇴하면:** 서버가 `users/{uid}/` 아래 Storage 파일을 계정 삭제보다 먼저 모두 지운다.
   - 본인 경로 아래 파일이 많을수록 탈퇴가 오래 걸린다.
   - Firebase 콘솔이나 Admin SDK 단건 삭제(`deleteUser`)로 계정을 지우면 계정 삭제 정리 함수가 삭제 뒤에 같은 파일을 지운다 — 지우는 길마다의 정리는 [알아 둘 동작](#알아-둘-동작) 의 「회원탈퇴」 에 있다.
+
+### 프로필 사진 바꾸기를 막고 까닭 알리기
+
+이용이 정지된 사용자처럼 지금 프로필 사진을 바꿀 수 없는 사람에게, 사진 메뉴 대신 까닭을 보여 줄 때 보는 절이다.
+- 킷은 계정 정보 화면의 프로필 사진 행을 누르면 사진 메뉴를 열기 전에 `lib/features/settings/presentation/app_profile_photo_menu.dart` 의 `shouldOpenAppProfilePhotoMenu` 에 열지 묻고, 이 파일은 내 파일이다(킷 판은 늘 연다).
+- 함수는 창을 띄울 context(`input.context`)와 내 provider 를 읽는 함수(`input.read`)를 받아, 메뉴를 열면 `true` 를, 열지 않으면 `false` 를 돌려준다.
+- `false` 면 킷은 메뉴를 열지 않고 아무것도 보이지 않는다 — 까닭을 알리는 창은 이 함수 안에서 띄운다.
+
+알아 둘 동작:
+- 알려 주는 자리이고 쓰기를 막는 장치가 아니다 — 실제로 막으려면 `storage.rules` 의 쓰기 규칙과 `firestore.rules` 의 `customPhotoUrl` 규칙에 그 조건을 더한다([Firestore 저장소 · 보안 규칙](#firestore-저장소--보안-규칙)).
+- 함수가 답할 때까지 행을 다시 눌러도 아무 일이 없다 — 메뉴도 내 창도 두 번 열리지 않는다.
+  - 함수가 끝나지 않으면 화면을 나갔다 들어올 때까지 행이 눌리지 않으므로, 서버에 물어보는 일에는 시간 제한을 둔다.
+- 함수가 오류를 던지면 킷은 `true` 로 답한 것으로 보고 오류 보고(Crashlytics)에 남긴다 — 보고에는 오류 타입만 남는다.
+- `true` 여도 그때 계정 정보 화면이 맨 앞이 아니거나 로그아웃했거나 사진을 바꾸는 중이면 메뉴를 열지 않는다.
+  - 다른 화면으로 옮겨 갔거나 내 창이 아직 떠 있으면 맨 앞이 아니다 — 내 창은 닫힌 뒤에 답한다.
+- 계정 정보 화면의 프로필 사진 행에만 묻는다 — 내가 만든 화면에서 사진을 바꾸는 길은 그 화면에서 막는다.
+
+1. **창 문구 키를 ARB 세 파일에 더하고 `fvm flutter gen-l10n` 을 돌린다.**
+   - 넣는 자리와 설명(`@` 키) 규칙은 [⑦ ARB 세 언어](#-arb-세-언어) 와 같다.
+
+   `lib/l10n/app_en.arb`:
+
+   ```json
+     "profilePhotoLockedTitle": "Photo can't be changed",
+     "@profilePhotoLockedTitle": {
+       "description": "Title of the dialog shown when the profile photo can't be changed"
+     },
+
+     "profilePhotoLockedBody": "You can't change your profile photo while your account is restricted.",
+     "@profilePhotoLockedBody": {
+       "description": "Body of the dialog shown when the profile photo can't be changed"
+     }
+   ```
+
+   `lib/l10n/app_ko.arb`:
+
+   ```json
+     "profilePhotoLockedTitle": "사진을 바꿀 수 없습니다",
+     "profilePhotoLockedBody": "이용이 제한된 동안에는 프로필 사진을 바꿀 수 없습니다."
+   ```
+
+   `lib/l10n/app_ja.arb`:
+
+   ```json
+     "profilePhotoLockedTitle": "写真を変更できません",
+     "profilePhotoLockedBody": "ご利用が制限されている間は、プロフィール写真を変更できません。"
+   ```
+
+   ```bash
+   fvm flutter gen-l10n
+   ```
+
+2. **`app_profile_photo_menu.dart` 의 import 와 함수를 바꾼다.**
+   - 파일의 import 두 줄(`import 'dart:async';` · `import 'app_profile_photo_menu_slot.dart';`)을 아래 import 로 바꾼다.
+
+   ```dart
+   import 'package:flutter/material.dart';
+
+   import '../../../core/l10n/l10n_extensions.dart';
+   import '../../../shared/widgets/keep_hangul_words_text.dart';
+   import 'app_profile_photo_menu_slot.dart';
+   ```
+
+   - 킷 판 함수 두 줄(`FutureOr<bool> shouldOpenAppProfilePhotoMenu(` 로 시작하는 줄과 `true;` 줄)을 아래 함수로 바꾼다.
+
+   ```dart
+   Future<bool> shouldOpenAppProfilePhotoMenu(
+     AppProfilePhotoMenuInput input,
+   ) async {
+     if (!input.read(isRestrictedProvider)) return true;
+     await showDialog<void>(
+       context: input.context,
+       builder: (context) => AlertDialog(
+         title: KeepHangulWordsText(context.l10n.profilePhotoLockedTitle),
+         content: KeepHangulWordsText(context.l10n.profilePhotoLockedBody),
+         actions: [
+           TextButton(
+             onPressed: () => Navigator.of(context).pop(),
+             child: KeepHangulWordsText(context.l10n.commonOk),
+           ),
+         ],
+       ),
+     );
+     return false;
+   }
+   ```
+
+   - `isRestrictedProvider` 는 예시 이름이고, 내 앱의 `bool` provider 로 바꾼 뒤 그 파일을 import 한다.
+   - `input.read` 는 누른 순간의 값을 읽는다 — 서버에서 받아 오는 값이면 앱이 그 provider 를 미리 지켜보고 있어야 한다.
+   - 창을 띄우기 전에 `await` 로 기다리는 일이 있으면 그 바로 뒤에 아래 줄을 둔다 — 기다리는 동안 화면을 떠났으면 창을 띄우지 않는다.
+
+   ```dart
+   if (!input.context.mounted) return false;
+   ```
+
+3. **분석 · 시험을 돌린다.**
+   - 킷 시험은 이 함수 대신 시험용 함수를 넣으므로 함수를 바꿔도 그대로 통과한다.
+
+   ```bash
+   fvm dart analyze
+   fvm flutter test
+   ```
+
+**확인 방법:** 막을 계정으로 계정 정보 화면의 프로필 사진 행을 누르면 까닭 창만 뜨고, 「확인」 으로 닫아도 사진 메뉴가 뜨지 않는다.
+- 다른 계정으로 누르면 사진 메뉴가 바로 뜬다.
+
+**문제 해결:**
+- **막을 계정인데 사진 메뉴가 뜬다.**
+  - debug 빌드 로그에 `profile photo menu decider failed: <오류 타입>` 이 보이면 함수가 오류를 던진 것이다.
+  - 로그에 없으면 함수가 읽은 값이 누른 순간에 참이었는지 본다.
+- **행을 눌러도 아무 일이 없다.**
+  - 함수가 창을 띄우지 않고 `false` 를 돌려줬거나, 아직 끝나지 않은 것이다.
+
+**되돌리기:** 함수를 킷 판처럼 늘 `true` 를 돌려주게 되돌린다 — 모든 계정에서 사진 메뉴가 바로 뜬다.
 
 ### Firestore 저장소 · 보안 규칙
 
@@ -4225,6 +4340,7 @@ bash scripts/deploy_functions.sh dev --apply
 | 로그인 시트 · 화면 이벤트 받기(예: 어느 수단을 눌렀는지 기록) | `lib/features/auth/presentation/app_login_events.dart` 의 `handleAppLoginEvent` 를 기록 코드로 바꾼다(킷 판은 빈 함수). 킷은 열림 · 누른 수단 · 끝난 방식 · 로그인 없이 닫힘을 고정 문자열 값으로 넘기고 기록은 하지 않는다 — 단계는 위 [로그인 시트 · 화면 이벤트 받기](#로그인-시트--화면-이벤트-받기) |
 | 모든 화면 위에 막는 화면 덮기(예: 최소 지원 버전 안내) | `lib/features/app_block/presentation/app_block_screen.dart` 의 `buildAppBlockScreen` 이 막을 화면을 돌려준다(킷 판은 막지 않는다) — 단계와 최소 지원 버전 안내 예시는 위 [막는 화면 끼우기](#막는-화면-끼우기) |
 | App Check 를 요구하지 않는 내 함수 두기(예: App Check 토큰을 받을 수 없는 운영 도구에서 부르는 함수) | `functions/test/app_check_exemptions.ts` 의 `APP_CHECK_EXEMPTIONS` 에 그 함수 파일 · 까닭 · 대신 지키는 것을 적는다(킷 판은 빈 목록) — 단계와 권한 검사 예시는 위 [App Check 를 요구하지 않는 함수 두기](#app-check-를-요구하지-않는-함수-두기) |
+| 프로필 사진 바꾸기를 막고 까닭 알리기(예: 이용이 정지된 사용자) | `lib/features/settings/presentation/app_profile_photo_menu.dart` 의 `shouldOpenAppProfilePhotoMenu` 가 사진 메뉴를 열지 답한다(킷 판은 늘 연다) — 단계와 까닭 창을 띄우는 예시는 위 [프로필 사진 바꾸기를 막고 까닭 알리기](#프로필-사진-바꾸기를-막고-까닭-알리기) |
 | Storage 경로 · 크기 · 형식 | `storage.rules` 의 그 줄(예: 5MB = `5 * 1024 * 1024`) + rules 시험 경계 경우 → `pnpm test:rules`. 크기를 바꾸면 `kProfilePhotoMaxBytes` 도, 경로를 바꾸면 `profilePhotoPath` 도 고친다 |
 | 올리는 사진 크기 | `profile_photo_repository.dart` 의 `pickImage` 인자(`maxWidth` · `imageQuality`) — `maxWidth` 를 남기거나 `imageQuality` 를 100 보다 작게 둔다. 줄이기도 품질 낮추기도 없으면 Android 는 고른 파일을 바꾸지 않고 넘겨, HEIC · WebP 로 저장된 사진이 거부된다 |
 | 사진 고르는 중 앱이 종료되면 | 킷은 되찾지 않는다 — Android 는 갤러리가 떠 있는 동안 메모리가 모자라 앱이 종료되면 고른 사진이 사라진다. 필요하면 계정 정보 화면에 들어올 때 `ImagePicker.retrieveLostData()`(Android 전용)를 한 번 보고, 파일이 있으면 `ProfilePhotoRepository.pickAndUpload` 처럼 크기 검사 → `stripPhotoMetadata` → `putData` 차례로 올린다(되찾은 파일에도 촬영 위치가 남아 있을 수 있다) |
@@ -5206,6 +5322,7 @@ merge 뒤 사용자가 손봐야 하는 판은 MAJOR 다 — 사용자 소유 �
 | 50 | `lib/features/notifications/application/app_foreground_notification.dart` | 앱이 보이는 동안 온 푸시를 띄울지 정하는 함수(`shouldShowAppForegroundNotification` — 띄우면 true, 띄우지 않으면 false) | 없음 | 충돌 없음(킷 판은 모두 띄운다) |
 | 51 | `functions/package.json` 의 `dependencies` · `devDependencies` | 내 함수가 쓰는 npm 패키지 추가 | 중간 (의존성 상향) | 다른 줄은 자동 병합 · 충돌하면 내가 더한 패키지 줄은 남기고 킷이 더하거나 올린 줄은 킷 값을 받는다(목록의 마지막 줄만 끝에 쉼표가 없다) · 이어서 52행 |
 | 52 | `functions/pnpm-lock.yaml` | `pnpm -C functions add` 결과 | 중간 (의존성 상향) | 51행의 충돌을 먼저 푼다 · 이 파일도 충돌했으면 킷 판(`git checkout --theirs -- functions/pnpm-lock.yaml`)을 받는다 · 두 파일 가운데 하나라도 충돌했으면 `pnpm -C functions install` 로 내 패키지를 다시 넣고 `git add functions/package.json functions/pnpm-lock.yaml` |
+| 53 | `lib/features/settings/presentation/app_profile_photo_menu.dart` | 계정 정보 화면의 프로필 사진 행을 누르면 사진 메뉴를 열지 정하는 함수(`shouldOpenAppProfilePhotoMenu` — 열면 true, 열지 않으면 false) | 없음 | 충돌 없음(킷 판은 늘 연다) |
 
 ### 확인 방법
 
