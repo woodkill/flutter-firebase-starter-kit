@@ -293,6 +293,29 @@ void main() {
       );
     });
 
+    test('T-17-PHOTO-02: 올린 뒤 필드 write FirebaseException → '
+        'Failure(ProfilePhotoUploadException) · 기록 0', () async {
+      stubPick(_pickedFile(_jpeg));
+      when(() => userDoc.set(any(), any())).thenThrow(
+        FirebaseException(plugin: 'cloud_firestore', code: 'unavailable'),
+      );
+
+      final result = await repository.pickAndUpload('u1');
+
+      final exception = (result as Failure<String?>).exception;
+      expect(exception, isA<ProfilePhotoUploadException>());
+      expect(exception, isNot(isA<ProfilePhotoRejectedException>()));
+      verify(() => reference.putData(any(), any())).called(1);
+      verifyNever(
+        () => crashlytics.recordError(
+          any<Object>(),
+          any<StackTrace?>(),
+          reason: any(named: 'reason'),
+          fatal: any(named: 'fatal'),
+        ),
+      );
+    });
+
     test('T-17-PHOTO-02: 예상치 못한 StateError → Failure(UnknownException) · '
         '기록 1회(reason profile_photo_repository_upload)', () async {
       stubPick(_pickedFile(_jpeg));
