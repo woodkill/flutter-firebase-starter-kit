@@ -224,6 +224,7 @@
 
 - 언제든 Ctrl-C 로 끝낼 수 있다.
   - 터미널 상태는 `setup.sh` 가 되돌린다.
+  - Google 로그인을 켠 뒤 「Google — iOS 쪽」 단계를 마치기 전에 끝냈으면, 위저드를 다시 실행해 그 단계까지 마친 뒤 iOS 앱을 빌드한다. 그 전에 빌드한 iOS 앱은 Google 버튼을 누르면 꺼진다.
 - 단계가 실패하면 「다시 시도」 와 「멈춤」 가운데 고른다.
   - 멈추거나 끝낸 뒤에는 같은 명령을 다시 실행하면 이어진다.
 - 위저드 밖에서 할 일(콘솔 작업 · 도구 설치 등)을 안내하고 끝났으면, 그 일을 마친 뒤 `./setup.sh` 를 다시 실행한다.
@@ -390,8 +391,10 @@ Google 로그인을 앱에 둘 때 이 절을 따른다. Google 을 켜지 않�
   - 그 빌드를 서명한 키의 SHA-1 이 Firebase 의 Android 앱에 없는 것이다.
   - debug 빌드면 `./setup.sh` 를 다시 실행해 「Google — Android 쪽」 단계가 등록하게 한다 — JDK 나 디버그 서명 키가 없어 지문을 계산하지 못했으면 [시작 전 준비](#시작-전-준비) 의 「Android 도구 · JDK」 를 먼저 갖춘다.
   - release 빌드면 콘솔 단계 7 의 release 키 SHA-1 을 더한다.
-- **iOS 에서 Google 로그인 뒤 앱으로 돌아오지 않는다.**
-  - `ios/Flutter/<flavor>.xcconfig` 의 `REVERSED_CLIENT_ID` 가 설정 파일과 다를 수 있다.
+- **iOS 에서 Google 버튼을 누르면 앱이 꺼진다.**
+  - iOS 쪽 Google 설정이 덜 된 것이다.
+  - 로그에 `Your app is missing support for the following URL schemes` 가 보이면 `ios/Flutter/<flavor>.xcconfig` 의 `REVERSED_CLIENT_ID` 가 비었거나 설정 파일과 다르다.
+  - 로그에 `No active configuration` 이 보이면 `GoogleService-Info.plist` 에 `CLIENT_ID` 가 없다.
   - `./setup.sh` 를 다시 실행하면 「Google — iOS 쪽」 단계가 설정 파일의 값으로 맞춘다 — 그 뒤 앱을 다시 빌드한다.
 
 #### 되돌리기

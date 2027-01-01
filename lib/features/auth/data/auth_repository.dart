@@ -1786,7 +1786,7 @@ class AuthRepository implements AnonymousSignIn {
   /// NAVER · Kakao · LINE 왕복(수십 초~분) 동안 SDK 가 세션을 끊고 Splash 가
   /// 익명으로 재진입하거나 다른 계정으로 바뀔 수 있다. `User.getIdToken` 은
   /// 캡처한 객체가 아니라 호출 시점의 native current user 토큰을 만들므로
-  /// (firebase_auth 6.7.0 — Android `getCurrentUserFromPigeon` · iOS
+  /// (firebase_auth 7.2.0 — Android `getCurrentUserFromPigeon` · iOS
   /// `getFIRAuthFromPigeon(app).currentUser`),
   /// 왕복 전에 캡처한 객체로 토큰을 받으면 익명 caller 는 서버
   /// `failed-precondition` → transientFailure(WR-06 위반), 다른 계정은 사전
@@ -3717,7 +3717,7 @@ class AuthRepository implements AnonymousSignIn {
   /// (1000) 만 [UnknownException] 으로 분리하고, 나머지는
   /// [_mapSocialAuthException] 에 그대로 위임한다.
   ///
-  /// **판별 신호:** firebase_auth 6.7.0 iOS 플러그인은 1000 을 code `unknown`
+  /// **판별 신호:** firebase_auth 7.2.0 iOS 플러그인은 1000 을 code `unknown`
   /// 으로 넘기고 native code 는 details 에만 담는데, platform interface 가
   /// details 를 버린다. Dart 에 남는 신호는 message 끝의
   /// [_appleAuthorizationUnknownSuffix] 뿐이다 (`AuthErrors.swift`

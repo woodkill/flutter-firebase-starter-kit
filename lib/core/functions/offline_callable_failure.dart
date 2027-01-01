@@ -8,10 +8,10 @@ import 'package:cloud_functions/cloud_functions.dart'
 /// - `'unavailable'` — Android 플러그인이 전송 실패(IOException)를 넘기는 모양.
 /// - `'deadline-exceeded'` — 시간 초과(두 플랫폼).
 /// - `'unknown'` 이면서 `details == null` — iOS 가 오프라인 전송 실패를 넘기는
-///   모양. cloud_functions 6.5.0 의 iOS 플러그인(`FirebaseFunctionsPlugin.swift`
+///   모양. cloud_functions 7.2.0 의 iOS 플러그인(`FirebaseFunctionsPlugin.swift`
 ///   의 `createFlutterError`)은 `com.firebase.functions` 도메인 밖 오류(연결
 ///   없음 · ID 토큰 갱신 실패 등)를 code `'unknown'` · details 없음으로 넘긴다.
-///   cloud_functions 6.5.0 의 Android 플러그인(`FlutterFirebaseFunctionsPlugin.kt`
+///   cloud_functions 7.2.0 의 Android 플러그인(`FlutterFirebaseFunctionsPlugin.kt`
 ///   의 `getExceptionDetails`)도 원인이 Functions 오류가 아닌 실패를 code
 ///   `'unknown'` · details 없음으로 넘긴다.
 ///

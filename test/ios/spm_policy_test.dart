@@ -427,25 +427,25 @@ void main() {
   });
 
   group('Package.resolved 핀 값 (16.3 D-05 · D-07)', () {
-    /// 손으로 값을 바꾸거나 명시 고정한 5개 identity — 16.3-02-SUMMARY.md
-    /// 「② 고정한 identity」 표가 진실원이다. LINE 은 하드코딩하지 않고
-    /// 결정 파일에서 읽으므로 이 표에 없다.
+    /// 기준선으로 고정하는 5개 identity. 패키지를 올려 핀이 바뀌면 그 iOS 빌드가
+    /// 다시 쓴 `Package.resolved` 의 값으로 함께 고친다. LINE 은 하드코딩하지
+    /// 않고 결정 파일에서 읽으므로 이 표에 없다.
     const expectedPins = <String, ({String version, String revision})>{
       'facebook-ios-sdk': (
         version: '18.0.2',
         revision: '32da5bdef917ccd845fcf319c5fb67c654459d27',
       ),
       'googlesignin-ios': (
-        version: '9.1.0',
-        revision: '913b4005ea26aebe1c97d54e35ad82a515924c71',
+        version: '10.1.0',
+        revision: 'bfaebbc04a4d13ed7a89b0fc1fb8ad66b362cc1c',
       ),
       'firebase-ios-sdk': (
-        version: '12.19.0',
-        revision: '27eaab3918e0bf78711cf1abf240577176326432',
+        version: '13.3.0',
+        revision: '5ecd830ad336a187db05d245ac33297ba863942a',
       ),
       'appauth-ios': (
-        version: '2.0.0',
-        revision: '145104f5ea9d58ae21b60add007c33c1cc0c948e',
+        version: '3.1.0',
+        revision: '4f9e72bbebe597420d014e4a24ea154bc45adb77',
       ),
       'naveridlogin-sdk-ios-swift': (
         version: '5.2.1',

@@ -93,7 +93,7 @@ class SettingsRepository {
           ? NoInternetConnection(cause: e)
           : ReauthenticationRequiredException(cause: e);
     }
-    // WR-20: firebase_auth 6.x 의 시그니처는 `Future<String?> getIdToken(...)`
+    // WR-20: firebase_auth 7.x 의 시그니처는 `Future<String?> getIdToken(...)`
     // 다. null 을 그대로 실어 보내면 서버가 `invalid-argument` 로 거절하고
     // 그 코드는 _mapDeleteError 의 default arm (UnknownException) 을 타서
     // "회원탈퇴에 실패했습니다" 로 뭉개진다 — 실제 원인(세션/토큰 부재)과

@@ -65,6 +65,8 @@ class MessagingService {
   Future<String?> getToken() => _runBestEffort<String?>(
     'getToken',
     null,
+    // 설치 ID(FID) 등록으로 옮기려면 네이티브 설정과 발송 서버가 함께 바뀐다.
+    // ignore: deprecated_member_use
     (messaging) => messaging.getToken(),
   );
 
@@ -77,6 +79,8 @@ class MessagingService {
   /// [kFcmDeleteTokenTimeout] 을 넘거나 no-op · 실패면 false.
   Future<bool> deleteToken() =>
       _runBestEffort<bool>('deleteToken', false, (messaging) async {
+        // 설치 ID(FID) 등록으로 옮기려면 네이티브 설정과 발송 서버가 함께 바뀐다.
+        // ignore: deprecated_member_use
         await messaging.deleteToken().timeout(kFcmDeleteTokenTimeout);
         return true;
       });
@@ -87,6 +91,8 @@ class MessagingService {
   /// no-op 이면 즉시 끝나는 빈 스트림.
   Stream<String> get onTokenRefresh => _guardStream(
     'onTokenRefresh',
+    // 설치 ID(FID) 등록으로 옮기려면 네이티브 설정과 발송 서버가 함께 바뀐다.
+    // ignore: deprecated_member_use
     () => _messaging?.onTokenRefresh ?? const Stream<String>.empty(),
   );
 

@@ -14,8 +14,8 @@ import '../error/app_exception.dart';
 /// `lib/common/providers/https.js:441-453` — ID token INVALID · App Check
 /// INVALID(enforceAppCheck) · App Check MISSING(enforceAppCheck) 세 경로가 모두
 /// `new HttpsError("unauthenticated", "Unauthenticated")` 를 details 없이
-/// 던진다. message 는 cloud_functions 6.5.0 플러그인(Android · iOS)과
-/// platform interface 6.0.7 을 거쳐 [FirebaseFunctionsException.message] 로
+/// 던진다. message 는 cloud_functions 7.2.0 플러그인(Android · iOS)과
+/// platform interface 6.2.0 을 거쳐 [FirebaseFunctionsException.message] 로
 /// 그대로 전달된다.
 ///
 /// **IN-04 원칙의 예외 1건.** 킷은 서버 taxonomy message 로 분기하지 않는다

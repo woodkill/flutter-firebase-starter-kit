@@ -100,6 +100,8 @@ void main() {
       when(
         () => messaging.requestPermission(),
       ).thenAnswer((_) async => settings);
+      // 래퍼가 쓰는 토큰 API 를 흉내 낸다.
+      // ignore: deprecated_member_use
       when(() => messaging.getToken()).thenAnswer((_) async => _secretToken);
       when(
         () => messaging.setForegroundNotificationPresentationOptions(
@@ -128,6 +130,8 @@ void main() {
       final leak = StateError('leak $_secretToken');
       when(() => messaging.getNotificationSettings()).thenThrow(leak);
       when(() => messaging.requestPermission()).thenThrow(leak);
+      // 래퍼가 쓰는 토큰 API 를 흉내 낸다.
+      // ignore: deprecated_member_use
       when(() => messaging.getToken()).thenThrow(leak);
       when(() => messaging.getInitialMessage()).thenThrow(leak);
       when(
@@ -137,6 +141,8 @@ void main() {
           sound: any(named: 'sound'),
         ),
       ).thenThrow(leak);
+      // 래퍼가 쓰는 토큰 API 를 흉내 낸다.
+      // ignore: deprecated_member_use
       when(() => messaging.onTokenRefresh).thenThrow(leak);
 
       expect(
@@ -163,6 +169,8 @@ void main() {
     test('T-17-FCM-07: onTokenRefresh 스트림 오류는 흡수하고 값은 그대로 '
         '흘린다', () async {
       final controller = StreamController<String>();
+      // 래퍼가 쓰는 토큰 API 를 흉내 낸다.
+      // ignore: deprecated_member_use
       when(() => messaging.onTokenRefresh).thenAnswer((_) => controller.stream);
 
       final emitted = expectLater(
@@ -183,9 +191,13 @@ void main() {
     // Phase 17 리뷰 WR-03 — 로그아웃 정리가 못 지운 이전 계정 문서를 무효
     // 토큰으로 만드는 폐기 래퍼.
     test('T-17-FCM-08: deleteToken 이 끝나면 true · SDK 1회', () async {
+      // 래퍼가 쓰는 토큰 API 를 흉내 낸다.
+      // ignore: deprecated_member_use
       when(() => messaging.deleteToken()).thenAnswer((_) async {});
 
       expect(await service.deleteToken(), isTrue);
+      // 래퍼가 쓰는 토큰 API 를 흉내 낸다.
+      // ignore: deprecated_member_use
       verify(() => messaging.deleteToken()).called(1);
       expect(logs, isEmpty);
     });
@@ -193,6 +205,8 @@ void main() {
     test('T-17-FCM-08: deleteToken 이 throw 하면 false · 진단 로그는 예외 '
         '타입 이름만', () async {
       when(
+        // 래퍼가 쓰는 토큰 API 를 흉내 낸다.
+        // ignore: deprecated_member_use
         () => messaging.deleteToken(),
       ).thenThrow(StateError('leak $_secretToken'));
 
@@ -206,6 +220,8 @@ void main() {
         'false', () {
       fakeAsync((async) {
         when(
+          // 래퍼가 쓰는 토큰 API 를 흉내 낸다.
+          // ignore: deprecated_member_use
           () => messaging.deleteToken(),
         ).thenAnswer((_) => Completer<void>().future);
         bool? result;

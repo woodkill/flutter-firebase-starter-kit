@@ -5666,14 +5666,10 @@ Flutter 를 올렸거나 킷 업데이트를 merge 한 뒤 Android 빌드 로그
 
 - 지원 종료 경고(`Warning: Flutter support for your project's … will soon be dropped`)는
   나오지 않는다.
-- 대신 모든 Android 빌드에 Kotlin Gradle Plugin 적용 경고 1줄이 나온다.
-  - 그 줄은 다음과 같다(플러그인 목록은 `…` 로 줄였다).
-  ```
-  WARNING: Your app uses the following plugins that apply Kotlin Gradle Plugin (KGP): …
-  ```
-  정상이다 — 목록의 FlutterFire 플러그인 빌드 파일이 Kotlin Gradle Plugin 을 조건에 따라
-  적용하는 줄을 담고 있어 Flutter 도구가 경고한다. 앱 모듈은 AGP 의 내장 Kotlin 을 쓴다.
-  이 경고는 빌드를 멈추지 않는다.
+- Kotlin Gradle Plugin 적용 경고(`WARNING: Your app uses the following plugins that apply Kotlin Gradle Plugin (KGP): …`)도 나오지 않는다.
+  - 이 줄이 보이면 목록에 적힌 플러그인이 아직 내장 Kotlin 으로 옮기지 않은 것이다.
+  - 빌드를 멈추지는 않는다 — 그 플러그인의 새 판이 있는지 본다.
+- `--verbose` 를 붙인 release 빌드 로그에는 플러그인 소스에서 온 `w:` 줄이 여럿 보이는데 정상이다.
 - `--verbose` 를 붙인 release 빌드 로그에는 AGP 안내 1줄 `WARNING: The option setting 'android.newDsl=false' is deprecated.` 도 보인다.
   - 새 DSL 을 아직 끈 상태라서 정상이다(아래 「남은 단계」).
 
@@ -5705,9 +5701,10 @@ Flutter 를 올렸거나 킷 업데이트를 merge 한 뒤 Android 빌드 로그
 fvm flutter build apk --debug --flavor dev --dart-define-from-file=config/dev.json 2>&1 | grep -E 'will soon be dropped|WARNING: Your |✓ Built'
 ```
 
-- `WARNING: Your ` 로 시작하는 줄 1개와 `✓ Built` 줄 1개가 나오면 정상이다.
+- `✓ Built` 줄 1개만 나오면 정상이다.
+- `WARNING: Your ` 로 시작하는 줄이 보이면 위 「정상 출력」 의 둘째 항목을 본다.
 - `will soon be dropped` 가 든 줄이 보이면 위 표의 값이 경고 하한 아래다.
-- `✓ Built` 줄이 없으면 경고 줄이 보여도 빌드가 실패한 것이다(KGP 적용 경고는 빌드 설정 단계에서 먼저 찍힌다).
+- `✓ Built` 줄이 없으면 빌드가 실패한 것이다.
   - 같은 빌드 명령을 파이프 없이 다시 돌려 오류를 본다.
 
 **문제 해결**
@@ -5723,7 +5720,8 @@ fvm flutter build apk --debug --flavor dev --dart-define-from-file=config/dev.js
 
 - 최소 deployment target: 3.47 은 **iOS 15.0**(3.41 은 13.0).
   - 킷은 15.6 이라 여유가 있다.
-- Xcode: 필수 ≥ 15, 권장 ≥ 16.
+- Xcode: **26.2 이상**이 필요하다.
+  - Flutter 가 아니라 킷이 쓰는 Firebase iOS SDK 13 의 요구다 — 그보다 낮은 Xcode 는 이 SDK 의 패키지를 해석하지 못한다(https://firebase.google.com/support/release-notes/ios).
   - 3.47.4 · 3.47.5 에 **Xcode 27 대응 핫픽스**가 들어 있다(흰 화면 hang · iOS 27 실기기 디버깅 간헐 크래시) — 3.47.x 를 쓸 거면 **3.47.5 이상**을 권한다.
 - 번들 `iproxy` 는 3.47.5 에서도 여전히 **x86_64** 다 → Apple Silicon 에서 실기기 실행에 **Rosetta 2 가 필요**하다.
   - macOS major 업그레이드가 Rosetta 를 지울 수 있으니 `arch -x86_64 /usr/bin/true` 로 확인한다.
@@ -5823,9 +5821,9 @@ web 이나 데스크톱 대상을 쓰려면 `pubspec.yaml` 의 `flutter: config:
 
 | Swift package identity | 고정 버전 | 비고 |
 |---|---|---|
-| `firebase-ios-sdk` | 12.19.0 | 플러그인이 `exact` 로 고정 — 값을 손댈 필요가 없다 |
-| `appauth-ios` | 2.0.0 | `GoogleSignIn-iOS` · `GTMAppAuth` 의 전이 의존 — 두 패키지가 `2.0.0 ..< 3.0.0` 을 요구해 핀이 유지된다 |
-| `googlesignin-ios` | 9.1.0 | **명시 고정.** 그래프가 우연히 준 값이다 — 상향 시 `GoogleSignIn-iOS` 가 요구하는 AppAuth 범위와 함께 확인한다 |
+| `firebase-ios-sdk` | 13.3.0 | `firebase_core` 가 `exact` 로 고정 — 값을 손댈 필요가 없다 |
+| `appauth-ios` | 3.1.0 | `GoogleSignIn-iOS` · `GTMAppAuth` 의 전이 의존 — 두 패키지가 `3.0.0 ..< 4.0.0` 을 요구해 핀이 유지된다 |
+| `googlesignin-ios` | 10.1.0 | **명시 고정.** 그래프가 우연히 준 값이다 — 상향 시 `GoogleSignIn-iOS` 가 요구하는 AppAuth 범위와 함께 확인한다 |
 | `facebook-ios-sdk` | 18.0.2 | 선언이 `"18.0.2" ..< "19.0.0"` 이라 고정하지 않으면 18.1.1 로 올라간다 |
 | `line-sdk-ios-swift` | **5.17.0** | `flutter_line_sdk` 3.0.0 의 선언이 `from: "5.17.0"` 이라 고정하지 않으면 5.18 이상으로 올라간다 · 아래 경고 박스 참고 |
 | `naveridlogin-sdk-ios-swift` | 5.2.1 | 선언이 `.upToNextMinor(from: "5.2.0")` |
@@ -5846,11 +5844,11 @@ web 이나 데스크톱 대상을 쓰려면 `pubspec.yaml` 의 `flutter: config:
    ```
    - **디렉터리 이름은 identity 가 아니라 repo 이름이다.**
      - 위 표의 열 제목이 「Swift package identity」(소문자)라 헷갈리기 쉬운데, SPM 은 checkout 디렉터리를 저장소 URL 의 **마지막 경로 요소에서 `.git` 접미사를 뗀 이름**으로 만든다 (`https://github.com/google/GoogleUtilities.git` → `GoogleUtilities`).
-     - 현재 핀 20개 중 **16개의 `location` 이 `.git` 으로 끝나므로 URL 의 마지막 경로 요소를 그대로 쓰면 안 된다** — `.git` 이 붙은 이름으로 `git -C` 를 걸면 `No such file or directory` 가 난다. 재현:
+     - 핀 20개 가운데 **대부분의 `location` 이 `.git` 으로 끝나므로 URL 의 마지막 경로 요소를 그대로 쓰면 안 된다** — `.git` 이 붙은 이름으로 `git -C` 를 걸면 `No such file or directory` 가 난다. 재현:
      ```bash
      R=ios/Runner.xcworkspace/xcshareddata/swiftpm/Package.resolved
      jq '.pins | length' "$R"                             # 20
-     jq -r '.pins[].location' "$R" | grep -c '\.git$'      # 16
+     jq -r '.pins[].location' "$R" | grep -c '\.git$'      # .git 으로 끝나는 수
      ```
      identity(소문자)와도 20개 중 6개가 어긋난다 —
      `appauth-ios` → `AppAuth-iOS`, `googlesignin-ios` → `GoogleSignIn-iOS`,
@@ -5862,9 +5860,8 @@ web 이나 데스크톱 대상을 쓰려면 `pubspec.yaml` 의 `flutter: config:
      `No such file or directory` 가 난다 — 그래서 `ls` 를 먼저 둔다.
 5. 두 파일을 **같은 커밋**에 함께 담는다.
 
-- FlutterFire 계열(`firebase_*` · `cloud_*`)은 플러그인이 `exact` 로 고정하므로 **pub
-  패키지를 올리면 네이티브 SDK 가 따라 올라간다** — `Package.resolved` 는 손으로
-  고치지 않는다.
+- FlutterFire 계열(`firebase_*` · `cloud_*`)은 `firebase_core` 가 네이티브 SDK 를 `exact` 로 고정하고 나머지는 하한(`from:`)만 적는다.
+  - 그래서 **pub 패키지를 올리면 네이티브 SDK 가 따라 올라간다** — `Package.resolved` 는 손으로 고치지 않는다.
 
 > ⚠ **`Package.resolved` 를 지우지 말고, Xcode 의 *Update to Latest Package Versions* 를 누르지 말 것.**
 >
@@ -5906,7 +5903,7 @@ jq -r '.plugins.ios[] | select(.native_build) | "\(.name)\t\(.path)"' .flutter-p
 - 예: LineSDK 5.17.0 의 하한은 iOS 15.0 이고 `flutter_line_sdk` 3.0.0 의 `Package.swift` 도 15.0 이라 맞는다.
   - 플러그인 하한이 의존 SDK 하한보다 낮으면 이 불일치는 **앱의 배포 타겟을 올려도 해소되지 않는다** — Flutter 는 자기가 생성하는 패키지의 하한만 끌어올리고 플러그인 자신의 `Package.swift` 는 건드리지 않기 때문이다.
 
-**(다) FlutterFire 계열은 `firebaseSdkVersion` 이 기존 플러그인들과 같은지 본다.**
+**(다) FlutterFire 계열은 요구하는 `firebase-ios-sdk` 판이 모두 같은지 본다.**
 
 `fvm flutter pub get` 을 먼저 돌린 뒤 실행한다 — `.flutter-plugins-dependencies` 는
 gitignored 생성물이라 fresh clone 에는 없다.
@@ -5918,43 +5915,31 @@ EXPECTED=$(jq -r '[.plugins.ios[] | select(.native_build)
 jq -r '.plugins.ios[] | select(.native_build) | "\(.name)\t\(.path)"' .flutter-plugins-dependencies \
   | while IFS=$'\t' read -r n p; do
       f="${p}ios/$n/Package.swift"; [ -f "$f" ] || f="${p}darwin/$n/Package.swift"
-      [ -f "$f" ] && grep -h '^let firebaseSdkVersion' "$f"
+      [ -f "$f" ] && sed -nE 's/^let firebaseSdkVersion: Version = "([0-9.]+)".*/\1/p; s/.*firebase-ios-sdk", *(from|exact): "([0-9.]+)".*/\2/p' "$f"
     done | sort | uniq -c
 echo "기대 FlutterFire 플러그인 수: $EXPECTED"
 ```
 
-- **합격 기준: 선언 줄이 정확히 1줄이고, 그 줄의 맨 앞 개수가 `$EXPECTED` 와 같다.**
+- **합격 기준: 판이 적힌 줄이 정확히 1줄이고, 그 줄의 맨 앞 개수가 `$EXPECTED` 와 같다.**
   - 현재 킷의 실제 출력은 아래 2줄이다.
   ```
-     8 let firebaseSdkVersion: Version = "12.19.0"
-  기대 FlutterFire 플러그인 수: 8
+    10 13.3.0
+  기대 FlutterFire 플러그인 수: 10
   ```
 - **개수가 `$EXPECTED` 보다 작으면 합격이 아니다.**
   - 이 명령은 플러그인마다 `<path>ios/<name>/Package.swift` 와 `<path>darwin/<name>/Package.swift` **두 경로만** 본다.
-  - 어느 쪽에도 없는 플러그인은 **조용히 건너뛴다** — 8개 중 3개만 읽혀도 출력은 여전히 1줄이라, 「1줄」 조건만으로는 **읽히지 않은 플러그인이 다른 값을 선언하고 있어도 통과한다.**
+  - 어느 쪽에도 없는 플러그인은 **조용히 건너뛴다** — 10개 중 3개만 읽혀도 출력은 여전히 1줄이라, 「1줄」 조건만으로는 **읽히지 않은 플러그인이 다른 값을 선언하고 있어도 통과한다.**
   - 이 명령의 존재 이유가 바로 그 값 불일치 검출이므로, 표본이 빠지면 검출력이 그만큼 조용히 줄어든다.
   - 그래서 「1줄」 과 「개수 = `$EXPECTED`」 를 **함께** 본다.
 - **0줄이면 합격이 아니라 공허한 통과다** — 플러그인을 하나도 읽지 못한 것이다 (`pub get` 미실행, 또는 `.flutter-plugins-dependencies` 의 구조가 바뀌었다).
   - 그래서 `sort -u` 가 아니라 `sort | uniq -c` 로 **개수까지 함께** 본다.
   - 0줄은 위 개수 대조에도 걸리지만 원인이 다르므로 따로 적는다.
 - `$EXPECTED` 는 `firebase_` · `cloud_` **접두사**로 센다.
-  - 이 접두사를 쓰지 않는 FlutterFire 플러그인을 넣거나, `firebaseSdkVersion` 을 선언하지 않는 `firebase_*` 플러그인이 생기면 개수가 어긋난다 — 둘 다 **시끄럽게 실패하는 방향**이므로 그때 필터를 함께 고친다.
-- **2줄 이상이면 충돌이다.**
-  - 킷이 쓰는 `firebase_core` 4.15.0 은 firebase-ios-sdk 를 `exact: firebaseSdkVersion` 으로 고정하므로, 값이 갈리면 `exact` ↔ `exact` 충돌로 **해석 단계에서 즉시 실패**한다.
-  - **버전 조건:** 이 `exact` 서술은 현재 세대 기준이다. 옛 FlutterFire
-    (`firebase_core` **4.7.0 이하**)는 식별자부터 다르고(`firebase_sdk_version`)
-    `from:` 으로 건다 — 위 명령의 `^let firebaseSdkVersion` 패턴이 잡지 못한다.
-    - **「충돌하지도 않는다」 는 조건부로만 참이다.**
-      - `from: X` 와 `exact: Y` 는 **`Y >= X` 일 때만** 함께 해석된다.
-      - 옛 세대가 새 세대보다 **높은 하한**을 걸고 있으면(예: `from: 13.0.0` vs `exact: 12.19.0`) 해석이 실패한다 — 즉 **이 명령이 잡지 못하는 충돌이 존재한다.**
-      - 두 세대를 섞게 되면 옛 쪽 선언을 직접 읽어 값을 비교할 것.
-      ```bash
-      grep -n -e '^let firebase_sdk_version' -e '^let firebaseSdkVersion' \
-        "$(jq -r '.plugins.ios[] | select(.name=="firebase_core") | .path' .flutter-plugins-dependencies)ios/firebase_core/Package.swift"
-      ```
-      `.pub-cache` 원문으로 보면 `firebase_core` **4.7.0** 은
-      `let firebase_sdk_version: Version = "12.12.0"` + `from:`,
-      **4.15.0** 은 `let firebaseSdkVersion: Version = "12.19.0"` + `exact:` 다.
+  - 이 접두사를 쓰지 않는 FlutterFire 플러그인을 넣거나, 판을 다른 꼴로 적는 `firebase_*` 플러그인이 생기면 개수가 어긋난다 — 둘 다 **시끄럽게 실패하는 방향**이므로 그때 필터를 함께 고친다.
+- **2줄 이상이면 판이 섞인 것이다.**
+  - 킷이 쓰는 `firebase_core` 5.3.0 은 firebase-ios-sdk 를 `exact` 로 고정하고, 나머지 플러그인은 `from:` 으로 하한만 적는다.
+  - 하한이 `firebase_core` 의 판보다 **높은** 플러그인이 있으면 **해석 단계에서 즉시 실패**한다.
+  - 하한이 더 **낮은** 플러그인은 해석되지만 옛 판에 머문 것이다 — `pubspec.yaml` 에서 그 패키지를 올린다.
 - ⚠ `grep -h 'firebaseSdkVersion' ~/.pub-cache/…/Package.swift | sort -u` 형태로 pub-cache 를 직접 훑지 말 것.
   - 패턴이 **선언 줄과 사용 줄 양쪽**에 매칭돼 정상 트리에서도 2줄이 나오고(정상 상태를 충돌로 오판한다), 해석되지 않은 옛 버전까지 함께 읽는다.
 

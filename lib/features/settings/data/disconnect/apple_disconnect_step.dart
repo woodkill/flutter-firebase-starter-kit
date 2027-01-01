@@ -5,7 +5,7 @@
 // 양 플랫폼 모두 `reauthenticateWithProvider(AppleAuthProvider)` 1회로 신원
 // 대조(`user-mismatch` · `user-not-found` — D-08) · `auth_time` 갱신(D-07) ·
 // 폐기 토큰 확보를 한 번에 얻는다. 폐기 토큰의 위치는 플랫폼마다 다르다
-// (firebase_auth 6.7.0 pub cache 실측 · RESEARCH OQ4).
+// (firebase_auth 7.2.0 pub cache 실측 · RESEARCH OQ4).
 // - iOS: native `ASAuthorizationController` 가 `authorizationCode` 를
 //   `additionalUserInfo.authorizationCode` 에 싣는다 →
 //   `revokeTokenWithAuthorizationCode`. Apple code 는 5분 · 1회용이라

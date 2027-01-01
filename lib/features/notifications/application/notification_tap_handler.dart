@@ -32,7 +32,7 @@ const String kNotificationsHandledInitialMessageIdsKey =
 
 /// [kNotificationsHandledInitialMessageIdsKey] 에 남기는 최근 id 개수 상한.
 ///
-/// firebase_messaging 16.7.0 Android 저장본 상한(`MAX_SIZE_NOTIFICATIONS`)과
+/// firebase_messaging 17.2.0 Android 저장본 상한(`MAX_SIZE_NOTIFICATIONS`)과
 /// 같은 값이다. 저장본에서 밀려난 메시지는 새 프로세스가 다시 돌려줄 수
 /// 없으므로 더 오래 기억할 필요가 없다. 플러그인을 올릴 때 이 값을 대조한다.
 const int kNotificationsHandledInitialMessageIdsLimit = 100;
@@ -115,7 +115,7 @@ class NotificationTapHandler extends _$NotificationTapHandler {
   /// 이동이 사라진다. 보관 대상 [PendingNotificationRoute] 는 별도 provider 라
   /// 이전 세대가 넣어도 안전하다.
   ///
-  /// 「1회」 는 엔진 단위다. firebase_messaging 16.7.0 Android 는 소비 기록을
+  /// 「1회」 는 엔진 단위다. firebase_messaging 17.2.0 Android 는 소비 기록을
   /// 플러그인 인스턴스 메모리에만 두고, 콜드 탭의 메모리 경로 소비는 디스크
   /// 저장본을 지우지 않는다. 알림 탭으로 연 task 를 홈 버튼으로 내린 뒤
   /// 프로세스가 죽고 최근 앱 카드로 복원하면, Android 는 처음 연 알림
