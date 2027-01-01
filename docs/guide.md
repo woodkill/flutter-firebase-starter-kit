@@ -5633,7 +5633,7 @@ chmod +x .git/hooks/pre-commit
 | 파일 | 원인 | 실제 diff |
 |---|---|---|
 | `lib/l10n/generated/app_localizations.dart` | `gen-l10n` 템플릿 변화(`flutter pub get` 이 호출) | 번역 대리자 세 줄이 `...GlobalMaterialLocalizations.delegates,` 한 줄이 된다 |
-| `pubspec.lock` | SDK 가 고정하는 pub 핀 변화 | transitive 5건 |
+| `pubspec.lock` | SDK 가 고정하는 pub 핀 변화 | 직접 의존성은 `test` 하나, transitive 4건(`clock` · `stack_trace` · `test_api` · `test_core`) |
 
 - `lib/l10n/generated/*.dart`(tracked) 는 SDK 템플릿이 바뀌면 재생성된다 — 재생성되면 함께 커밋한다.
 - SPM 통합은 **이미 적용돼 있다.**
