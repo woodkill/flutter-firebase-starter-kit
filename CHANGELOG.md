@@ -14,6 +14,8 @@
 
 ## [Unreleased]
 
+## [1.0.0-rc.26] - 2027-01-01
+
 ### 사용자 조치
 
 - `docs/guide.md` 「Cloud Storage · 프로필 사진」 대로 `lib/features/settings/data/profile_photo_repository.dart` 에 자르기 · 필터를 끼운 저장소는 merge 가 충돌 없이 끝났어도 자르기가 `stripPhotoMetadata` 를 부르는 줄보다 위에 있는지 본다 — `try {` 바로 뒤에 끼운 자르기는 충돌 없이 합쳐질 수 있고, 그러면 자른 결과가 올라가지 않는다. 자르기가 그 줄보다 아래에 있거나 `CONFLICT (content)` 가 났다면, 충돌 블록은 킷 쪽을 받고 옛 자르기 줄을 지운 뒤 `final edited = picked;` 를 `final edited = await <내 함수>(picked);` 로 바꾼다(내 함수는 `XFile` 을 받아 `XFile` 을 돌려준다 · 자르기 import 가 충돌 블록과 함께 빠졌으면 다시 더한다). 자르기 말고 다른 고침(고정한 `contentType` · 따로 뺀 올리기 메서드 등) 때문에 이 파일에 `CONFLICT (content)` 가 났을 때도 충돌 블록은 킷 쪽을 받고, 그 고침을 다시 넣는다면 `stripPhotoMetadata` 가 돌려준 `bytes` 와 `contentType` 을 올리게 한다. 끼우지 않았고 이 파일에 충돌도 없다면 할 일이 없다.
@@ -451,7 +453,8 @@
 - 앱 ID 변경 도구(`bin/rename.dart`)가 Android 앱 ID · iOS 번들 ID · 앱 이름 · Firebase 프로젝트 ID 접두어를 새 값으로 바꾼다(미리 보기가 기본).
 - 정적 분석: woody_lints · riverpod_lint 규칙으로 코드를 검사한다.
 
-[Unreleased]: https://github.com/woodkill/flutter-firebase-starter-kit/compare/v1.0.0-rc.25...HEAD
+[Unreleased]: https://github.com/woodkill/flutter-firebase-starter-kit/compare/v1.0.0-rc.26...HEAD
+[1.0.0-rc.26]: https://github.com/woodkill/flutter-firebase-starter-kit/releases/tag/v1.0.0-rc.26
 [1.0.0-rc.25]: https://github.com/woodkill/flutter-firebase-starter-kit/releases/tag/v1.0.0-rc.25
 [1.0.0-rc.24]: https://github.com/woodkill/flutter-firebase-starter-kit/releases/tag/v1.0.0-rc.24
 [1.0.0-rc.23]: https://github.com/woodkill/flutter-firebase-starter-kit/releases/tag/v1.0.0-rc.23
