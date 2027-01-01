@@ -150,7 +150,7 @@ paths:
 - 무시 주석은 바로 윗줄에 이유 주석을 둔다(`document_ignores`) · plugin 진단은 `riverpod_lint/<규칙>` 접두사
 - 자동 수정: `fvm dart fix --apply` (riverpod_lint 진단은 고치지 않음)
 - lint 규칙 자체를 수정하려면 `woody_lints` 저장소에서 새 tag → 킷 `ref:` 를 그 tag 로 → `fvm flutter pub get` → `pubspec.lock` 과 함께 커밋
-- 검사: `fvm flutter analyze` 와 `fvm dart analyze` 둘 다 0 — riverpod_lint 진단은 `fvm dart analyze` 에만 나온다
+- 검사: `fvm flutter analyze` 와 `fvm dart analyze` 둘 다 0 — `fvm dart analyze` 는 info 가 있어도 종료 코드가 0 이므로 `No issues found!` 줄로 판정한다
 
 ## FlutterFire CLI
 - `flutterfire` 명령을 직접 실행하지 않는다 — PATH에 `~/.pub-cache/bin`을 추가하지 않음

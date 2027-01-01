@@ -302,7 +302,7 @@ Kakao(OIDC ID token) · Naver(access token / REST) · LINE(OIDC ID token)의 통
 
    ```bash
    fvm dart run build_runner build --delete-conflicting-outputs
-   fvm flutter analyze && fvm dart analyze     # riverpod_lint 진단은 dart analyze 만
+   fvm flutter analyze && fvm dart analyze     # 둘 다 No issues found! — dart analyze 는 info 가 있어도 0 으로 끝난다
    fvm flutter test --no-pub <범위>             # ② 이후는 full suite
    fvm dart format --output=none --set-exit-if-changed lib test
    cd functions && pnpm run lint && pnpm build && pnpm test   # ⑦ — deploy_manifest 대조 포함

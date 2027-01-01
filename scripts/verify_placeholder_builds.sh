@@ -39,7 +39,7 @@
 #     거기서 만든 케이스 JSON 뿐이다.
 #   - iOS 는 xcconfig 키 8개를 전부 FLUTTER_XCODE_* 환경변수 override 로 넣는다 — 파일 교체가 아니다
 #     (Flutter tool 이 이 접두어 환경변수를 xcodebuild 빌드 설정으로 넘기고, 명령행 빌드 설정은
-#      xcconfig 보다 우선한다 — 3.47.5 packages/flutter_tools/lib/src/ios/xcodeproj.dart:516).
+#      xcconfig 보다 우선한다 — 3.50.4 packages/flutter_tools/lib/src/ios/xcodeproj.dart:568).
 #     빈 값 override 도 유효하므로 실 xcconfig 값이 산출물에 섞이지 않는다.
 #   - ios/Flutter/<flavor>.xcconfig 는 "없을 때만" example 에서 복사한다. 이미 있으면 절대 건드리지 않는다.
 #   - 빌드 성공만으로 통과시키지 않는다 — 산출물의 Naver 값과 URL scheme 목록을 케이스 기대값과 함께 단언한다.

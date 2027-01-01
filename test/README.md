@@ -179,8 +179,7 @@ fvm flutter test
   「golden 갱신」 의 iOS 명령으로 먼저 만든다.
 - 첫 명령은 포맷이 어긋난 파일이 있으면 0 이 아닌 값으로 끝난다. `fvm dart format <파일>`
   로 고친 뒤 다시 돌린다.
-- riverpod_lint 진단은 `fvm dart analyze` 에만 나온다. `fvm flutter analyze` 만 돌리면
-  놓친다.
+- `fvm dart analyze` 는 info 진단이 있어도 0 으로 끝난다 — 출력의 `No issues found!` 를 본다.
 
 선택으로 git pre-commit hook(`scripts/git-hooks/pre-commit`)을 켤 수 있다. hook 은 가드 넷만
 돌린다 — 실제 Firebase 키가 커밋되는 것을 막는 셋(FlutterFire 가 만든 Firebase 옵션 파일,

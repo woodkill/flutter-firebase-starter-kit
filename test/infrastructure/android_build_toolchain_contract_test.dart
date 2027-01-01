@@ -63,7 +63,7 @@ void main() {
       expect(
         countOccurrences(gradle, 'compilerOptions {'),
         1,
-        reason: 'Flutter 3.47.5 템플릿과 같은 compilerOptions DSL',
+        reason: 'Flutter 3.50.4 템플릿과 같은 compilerOptions DSL',
       );
       expect(
         countOccurrences(gradle, legacyKotlinBlock),
@@ -119,8 +119,8 @@ void main() {
           ),
           1,
           reason:
-              '지우면 AGP 번들 KGP 가 Flutter 오류 하한 미만이 된다 '
-              '(flutter/flutter#192167)',
+              '내장 Kotlin 이 쓸 컴파일러 판을 정한다 — 지우면 Flutter 가 함께 '
+              '가져오는 판으로 컴파일된다',
         );
       },
     );

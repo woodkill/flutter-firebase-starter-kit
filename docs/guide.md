@@ -1139,7 +1139,7 @@ fvm flutter test --update-goldens test/features/home/home_announcement_golden_te
 ```
 
 분석 두 가지와 전체 시험, rules 시험을 돌린다.
-- 분석은 둘 다 `No issues found!` 여야 한다 — Riverpod 규칙 진단은 `fvm dart analyze` 에만 나온다.
+- 분석은 둘 다 `No issues found!` 여야 한다 — `fvm dart analyze` 는 info 진단이 있어도 종료 코드가 0 이므로 출력 줄로 본다.
 
 ```bash
 fvm flutter analyze
@@ -5425,7 +5425,8 @@ fvm dart analyze
 ```
 
 - `fvm flutter analyze` 는 info 진단도 실패로 친다.
-- riverpod_lint 진단은 `fvm dart analyze` 에만 나온다.
+- `fvm dart analyze` 는 info 진단이 있어도 종료 코드가 0 이다 — 출력의 `No issues found!` 로 판정한다.
+- riverpod_lint 진단은 Flutter 3.50 부터 두 명령에 모두 나온다.
 
 plugin 준비가 실패하면 출력에 `An error occurred while executing an analyzer plugin:`
 머리말이 보인다(첫 줄이 아닐 수 있다). 이때도 종료 코드는 남은 진단대로 나오므로
@@ -5523,7 +5524,7 @@ plugins:
 ### 문제 해결
 
 - riverpod_lint 진단이 보이지 않는다:
-  - `fvm flutter analyze` 로 보고 있다 → `fvm dart analyze` 로 본다.
+  - 3.50 보다 낮은 Flutter 의 `flutter analyze` 로 보고 있다 → `fvm dart analyze` 로 본다.
   - 출력에 `An error occurred while executing an analyzer plugin:` 이 있다 →
     pub.dev 에 닿는지 네트워크를 확인하고 다시 분석한다.
   - 끄는 설정이 듣지 않는다 → `plugins:` 의 `riverpod_lint:` 아래에 `version`
@@ -5576,13 +5577,13 @@ chmod +x .git/hooks/pre-commit
 ## Flutter SDK 상향 (FVM)
 
 **내 프로젝트의 Flutter 를 올릴 때** 보는 절이다 — 절차 · 도구가 자동으로 고치는
-파일 · 함정을 정리한다. 킷의 지금 Flutter 는 **3.47.5(Dart 3.13.4)** 다.
+파일 · 함정을 정리한다. 킷의 지금 Flutter 는 **3.50.4(Dart 3.14.4)** 다.
 
 ### ① 버전 pin 의 진실원
 
 | 대상 | 값 | 비고 |
 |---|---|---|
-| `.fvmrc` | `{"flutter": "3.47.5"}` | **유일한 추적 pin.** 여기만 바꾸면 된다 |
+| `.fvmrc` | `{"flutter": "3.50.4"}` | **유일한 추적 pin.** 여기만 바꾸면 된다 |
 | `.fvm/flutter_sdk` | `~/fvm/versions/<버전>` 심볼릭 링크 | 추적하지 않는다 |
 | `.vscode/settings.json` | `"dart.flutterSdkPath": ".fvm/flutter_sdk"` | **심볼릭 링크 경로로 고정** |
 | `.mcp.json` dart 서버 | `.fvm/flutter_sdk/bin/dart` | 링크를 따라가므로 수정 불필요 |
@@ -5594,7 +5595,7 @@ chmod +x .git/hooks/pre-commit
 
 ### ② 상향 절차
 
-1. **같은 HEAD 에서 현재 SDK 기준선을 먼저 잰다** — `pub get` → `build_runner` → `flutter analyze` → `dart analyze` → `dart format --output=none --set-exit-if-changed lib test bin` → **전체 test**.
+1. **같은 HEAD 에서 현재 SDK 기준선을 먼저 잰다** — `pub get` → `build_runner` → `flutter analyze` → `dart analyze` → `dart format --output=none --set-exit-if-changed lib test bin tool` → **전체 test**.
    - 이 수치가 유일한 비교 기준이다.
    - 여기서 이미 실패가 있으면 상향하지 말고 그것부터 해결한다.
 2. **iOS 네이티브 SDK 의 고정 상태를 먼저 확인한다** — 두 `Package.resolved` 가
@@ -5606,10 +5607,10 @@ chmod +x .git/hooks/pre-commit
 5. `fvm flutter pub get` — **`pub upgrade` 는 쓰지 않는다.** 원인 분리가 깨진다
    (SDK 변화와 패키지 변화가 섞여 실패 원인을 좁힐 수 없게 된다)
 6. `fvm dart run build_runner build --delete-conflicting-outputs`
-7. `fvm flutter analyze` **그리고** `fvm dart analyze` — 둘 다 필요하다.
-   Flutter 3.47.5 의 `flutter analyze` 는 analyzer plugin(riverpod_lint) 진단을
-   **표시하지 않는다**(「정적 분석」 절 참고)
-8. `fvm dart format --output=none --set-exit-if-changed lib test bin`
+7. `fvm flutter analyze` **그리고** `fvm dart analyze` — 둘 다 `No issues found!` 인지 본다.
+   `dart analyze` 는 info 진단이 있어도 종료 코드가 0 이므로 출력 줄로 판정한다
+   (「정적 분석」 절 참고)
+8. `fvm dart format --output=none --set-exit-if-changed lib test bin tool`
 9. 전체 `fvm flutter test` — 기준선과 pass/skip/fail 수를 비교
 10. iOS `fvm flutter build ios --no-codesign --flavor dev
     --dart-define-from-file=config/dev.json` · Android `fvm flutter build apk
@@ -5627,7 +5628,14 @@ chmod +x .git/hooks/pre-commit
 | `android/gradle.properties` | 3.47 `DisableBuiltInKotlin` · `DisableNewDsl` migrator(**모든 Android 빌드 직전** 실행) | `android.builtInKotlin=false` · `android.newDsl=false` + 각 설명 주석 **4줄 append** |
 | `pubspec.lock` | SDK 가 고정하는 pub 핀 변화 | 직접 의존성은 `test` · `intl` 둘뿐, transitive 5건(`matcher` · `meta` · `test_api` · `test_core` · `vector_math`). codegen 스택은 불변 |
 
-- `lib/l10n/generated/*.dart`(tracked) 도 SDK 템플릿이 바뀌면 재생성된다 — 재생성되면 함께 커밋한다.
+3.47.5 → 3.50.4 에서는 2개가 바뀐다.
+
+| 파일 | 원인 | 실제 diff |
+|---|---|---|
+| `lib/l10n/generated/app_localizations.dart` | `gen-l10n` 템플릿 변화(`flutter pub get` 이 호출) | 번역 대리자 세 줄이 `...GlobalMaterialLocalizations.delegates,` 한 줄이 된다 |
+| `pubspec.lock` | SDK 가 고정하는 pub 핀 변화 | transitive 5건 |
+
+- `lib/l10n/generated/*.dart`(tracked) 는 SDK 템플릿이 바뀌면 재생성된다 — 재생성되면 함께 커밋한다.
 - SPM 통합은 **이미 적용돼 있다.**
   - `ios/Runner.xcodeproj/project.pbxproj` · `ios/Runner.xcodeproj/xcshareddata/xcschemes/*.xcscheme` · `Package.resolved` 가 바뀌면 **diff 를 읽고 원인을 확인한다** — 도구의 새 migration, 아직 빌드한 적 없는 scheme 의 첫 빌드, 또는 **SPM 미지원 플러그인의 유입**(「iOS 의존성 관리 (SPM)」 ④) 셋 중 하나다.
 
@@ -5640,7 +5648,7 @@ chmod +x .git/hooks/pre-commit
   존재 · `ios/Podfile` 부재.
 - 해석 우선순위는 **pubspec `flutter: config:` → 전역 `flutter config` → 환경변수** 다.
   - `flutter config --list` 는 전역 설정이라 이 프로젝트의 판정 근거가 못 된다.
-- 옛 키 `disable-swift-package-manager: true` 는 3.47 에서 **manifest 오류**다.
+- 옛 키 `disable-swift-package-manager: true` 는 3.47 이상에서 **manifest 오류**다.
 - iOS 네이티브 의존성의 운영(버전 고정 · 새 플러그인 확인 · 배포 타겟 · 미지원
   플러그인 증상)은 **「iOS 의존성 관리 (SPM)」**(`#ios-의존성-관리-spm`) 절에 있다.
 
@@ -5651,15 +5659,16 @@ Flutter 를 올렸거나 킷 업데이트를 merge 한 뒤 Android 빌드 로그
 
 **지금 값**
 
-| 항목 | 킷 값 | 어디에 있나 | 3.47.5 오류 하한 | 3.47.5 경고 하한 |
+| 항목 | 킷 값 | 어디에 있나 | 3.50.4 오류 하한 | 3.50.4 경고 하한 |
 |---|---|---|---|---|
-| Gradle | `9.3.1` | `android/gradle/wrapper/gradle-wrapper.properties` 의 `distributionUrl` | 8.14.0 | 9.1.0 |
-| Android Gradle Plugin (AGP) | `9.1.0` | `android/settings.gradle.kts` 의 `id("com.android.application")` | 8.11.1 | 9.0.1 |
-| Kotlin Gradle Plugin (KGP) | `2.4.0` | `android/settings.gradle.kts` 의 `id("org.jetbrains.kotlin.android")` | 2.2.20 | 2.3.20 |
+| Gradle | `9.5.0` | `android/gradle/wrapper/gradle-wrapper.properties` 의 `distributionUrl` | 9.3.1 | 9.5.0 |
+| Android Gradle Plugin (AGP) | `9.3.3` | `android/settings.gradle.kts` 의 `id("com.android.application")` | 9.1.1 | 9.3.1 |
+| Kotlin Gradle Plugin (KGP) | `2.4.20` | `android/settings.gradle.kts` 의 `id("org.jetbrains.kotlin.android")` | 2.4.10 | 2.4.20 |
 | google-services Gradle 플러그인 | `4.5.0` | `android/settings.gradle.kts` 의 `id("com.google.gms.google-services")` | 없음 | 없음 |
 | Crashlytics Gradle 플러그인 | `3.0.8` | `android/settings.gradle.kts` 의 `id("com.google.firebase.crashlytics")` | 없음 | 없음 |
 
-- Flutter 는 Gradle · AGP · KGP 가 오류 하한보다 낮으면 빌드를 멈추고, 경고 하한보다 낮으면 지원 종료 경고를 낸다.
+- Flutter 는 Gradle · AGP 가 오류 하한보다 낮으면 빌드를 멈추고, 경고 하한보다 낮으면 지원 종료 경고를 낸다.
+  - KGP 하한은 앱이 내장 Kotlin 을 쓰지 않을 때만 검사한다. 킷은 내장 Kotlin 을 쓴다.
   - 킷 값은 셋 모두 경고 하한 이상이다.
 
 **정상 출력**
@@ -5679,7 +5688,7 @@ Flutter 를 올렸거나 킷 업데이트를 merge 한 뒤 Android 빌드 로그
 |---|---|---|
 | `android.builtInKotlin=true` | `android/gradle.properties` | 앱 모듈이 AGP 의 내장 Kotlin 을 쓴다. `false` 로 되돌리지 않는다 — 끄는 옵션은 AGP 10.0 에서 사라진다 |
 | `android.newDsl=false` | `android/gradle.properties` | 옛 DSL 을 쓴다. 켜는 조건은 아래 「남은 단계」 |
-| `id("org.jetbrains.kotlin.android") version "2.4.0" apply false` | `android/settings.gradle.kts` | 지우면 AGP 가 함께 가져오는 KGP 2.2.10 이 쓰이고, Flutter 3.47.x 오류 하한 2.2.20 보다 낮아 빌드가 멈춘다(https://github.com/flutter/flutter/issues/192167) |
+| `id("org.jetbrains.kotlin.android") version "2.4.20" apply false` | `android/settings.gradle.kts` | 내장 Kotlin 이 쓸 컴파일러 판을 정한다. 지우면 Flutter 가 함께 가져오는 판(3.50.4 는 2.4.10)으로 컴파일된다 |
 | `resValues = true` | `android/app/build.gradle.kts` | AGP 9 는 리소스 값 기능이 기본으로 꺼져 있다. 지우면 그 아래 `resValue(...)` 7곳 때문에 설정 단계에서 빌드가 멈춘다(아래 「문제 해결」 첫 항목) |
 
 **남은 단계가 필요해지는 조건**
@@ -5713,18 +5722,16 @@ fvm flutter build apk --debug --flavor dev --dart-define-from-file=config/dev.js
   - 되살린다 — 그 아래 `resValue(...)` 7곳이 Facebook · Naver 값과 앱 이름(`app_name`) · 알림 색(`notification_color`)을 리소스로 넣는데, AGP 9 는 이 기능이 기본으로 꺼져 있다.
 - 스크립트 컴파일 오류 `'var jvmTarget: String' is deprecated. Please migrate to the compilerOptions DSL.` → 옛 Kotlin 옵션 블록(`kotlinOptions { jvmTarget = … }`)이 들어왔다.
   - 지우고 `flutter {}` 앞에 `kotlin { compilerOptions { jvmTarget = org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17 } }` 를 둔다.
-- Android Studio 로 `android/` 를 열 때 AGP 9.1 을 지원하지 않는다는 안내가 나온다 →
-  Android Studio 2025.3.2 이상으로 올린다.
+- Android Studio 로 `android/` 를 열 때 AGP 9.3 을 지원하지 않는다는 안내가 나온다 →
+  Android Studio 2026.1.2 이상으로 올린다.
 
 ### ⑥ iOS 환경 요구치
 
-- 최소 deployment target: 3.47 은 **iOS 15.0**(3.41 은 13.0).
+- 최소 deployment target: Flutter 3.50 은 **iOS 15.0** 이다.
   - 킷은 15.6 이라 여유가 있다.
 - Xcode: **26.2 이상**이 필요하다.
   - Flutter 가 아니라 킷이 쓰는 Firebase iOS SDK 13 의 요구다 — 그보다 낮은 Xcode 는 이 SDK 의 패키지를 해석하지 못한다(https://firebase.google.com/support/release-notes/ios).
-  - 3.47.4 · 3.47.5 에 **Xcode 27 대응 핫픽스**가 들어 있다(흰 화면 hang · iOS 27 실기기 디버깅 간헐 크래시) — 3.47.x 를 쓸 거면 **3.47.5 이상**을 권한다.
-- 번들 `iproxy` 는 3.47.5 에서도 여전히 **x86_64** 다 → Apple Silicon 에서 실기기 실행에 **Rosetta 2 가 필요**하다.
-  - macOS major 업그레이드가 Rosetta 를 지울 수 있으니 `arch -x86_64 /usr/bin/true` 로 확인한다.
+  - Xcode 27 대응 핫픽스(흰 화면 hang · iOS 27 실기기 디버깅 간헐 크래시)가 Flutter 3.47.4 · 3.47.5 에 들어 있다 — Flutter 를 그보다 낮은 판으로 내리지 않는다.
 - 실기기 debug 실행은 **USB 연결이 필수**다(무선은 디버거 미부착 → JIT 불가).
 - **CocoaPods 는 iOS 빌드에 필요하지 않다**(iOS 네이티브 의존성은 SPM 이 관리한다 — [iOS 의존성 관리 (SPM)](#ios-의존성-관리-spm)).
   - 이 킷에는 `macos/` 디렉터리가 없다.
@@ -5791,9 +5798,9 @@ web 이나 데스크톱 대상을 쓰려면 `pubspec.yaml` 의 `flutter: config:
   (https://docs.flutter.dev/packages-and-plugins/swift-package-manager/for-app-developers).
 
 **Flutter 가 「SPM 비활성화」 와 CocoaPods fallback 을 막는 시점은 미공개다.**
-- 도구는 예고만 한다 — 아래 두 문장이 Flutter 3.47.5 소스의 원문이다.
+- 도구는 예고만 한다 — 아래 두 문장이 Flutter 3.50.4 소스의 원문이다.
 
-- `Disabling Swift Package Manager will not be allowed in a future version of Flutter.`
+- `Enabling Swift Package Manager will be required in a future version of Flutter.`
 - `This will become an error in a future version of Flutter. Please contact the plugin maintainers to request Swift Package Manager adoption.`
 
 - 특정 Flutter 버전 · 날짜를 추정해 계획을 세우지 않는다.
@@ -5979,7 +5986,7 @@ The following plugins do not support Swift Package Manager for ios: <플러그�
   - 같은 test 가 「12개 일치」와 함께 **15.0 미만을 금지**한다(`_minSupportedIosTarget`).
   - 14.0 으로 내리려 하면 빌드가 아니라 `fvm flutter test` 가 먼저 red 가 된다.
   - 근거는 진실원의 복제가 아니라 **외부 의존이 부과하는 독립 제약**이다 —
-    Flutter 3.47 이 지원하는 iOS 최소 버전이자 킷이 고정한 LineSDK 5.17.0 의
+    Flutter 3.50 이 지원하는 iOS 최소 버전이자 킷이 고정한 LineSDK 5.17.0 의
     `platforms` 하한이 둘 다 15.0 이다. 그래서 15.6 → 15.7 같은 정상 상향은
     그대로 통과한다.
   - 하한 자체를 올리거나 내리려면 test 의 `_minSupportedIosTarget` 과 이 bullet 을
@@ -6012,10 +6019,10 @@ SPM 빌드에서 **자주 겪는** 증상과, 킷이 **손으로 넣은 패치**
   - `fvm flutter test` 가 이 패치를 지킨다 — 패치가 사라지면 시험이 red 가 된다.
   - 빌드 로그에 `error: firebase-ios-sdk Crashlytics/run not found. Probed: …` 이 찍히면 두 후보 경로가 모두 없다는 뜻이다.
     - Xcode 의 build location 을 custom/relative 로 바꿔 `BUILD_ROOT` 에 `DerivedData` 문자열이 없는 머신에서 일어난다 — 한 번 `fvm flutter build ios` 를 돌려 `build/ios/SourcePackages` 를 채우거나, build location 을 기본값으로 되돌린다.
-- **SDK 버전을 고친 뒤 첫 빌드가 헤더 불일치로 실패한다** — 에러는 `A precompiled file has been changed since last built. Please run "flutter clean"` 이고 직전 줄이 `File '…/FBSDKCoreKit.framework/Headers/….h' has been modified since the module file '…/SwiftExplicitPrecompiledModules/….pcm' was built` 다.
+- **Flutter 나 네이티브 SDK 판을 바꾼 뒤 첫 빌드가 헤더 불일치로 실패한다** — 에러는 `A precompiled file has been changed since last built. Please run "flutter clean --include-xcode-workspace" to clear the cache.` 이고 직전 줄이 `File '…/FBSDKCoreKit.framework/Headers/….h' has been modified since the module file '…/SwiftExplicitPrecompiledModules/….pcm' was built` 다.
   - Xcode 의 explicit module 캐시(`.pcm`)가 **옛 버전 헤더로** 만들어져 있어서 그렇다.
-  - 도구가 권하는 `flutter clean` 을 그대로 따르지 말고 **에러가 지목한 그 프로젝트의 DerivedData 디렉터리 하나만** 지운다.
-    - `flutter clean` 은 `build/ios/SourcePackages` (수백 MB)까지 함께 날린다.
+  - 도구가 권하는 명령을 그대로 따르지 말고 **에러가 지목한 그 프로젝트의 DerivedData 디렉터리 하나만** 지운다.
+    - 그 명령은 `build/ios/SourcePackages` (수백 MB)까지 함께 지운다.
     - checkout 은 DerivedData 밑에 없다 — Flutter 가 `-clonedSourcePackagesDirPath build/ios/SourcePackages` 를 붙이기 때문이다.
 - **`Xcode build done` 은 성공 마커가 아니다** — `** BUILD FAILED **` 로 끝난 로그에도 `Xcode build done. 84.1s` 가 찍힌다(Flutter 가 경과 시간 status 를 성패와 무관하게 닫는다).
   - 빌드 성패는 **`✓ Built` 와 종료 코드**로 판정한다.

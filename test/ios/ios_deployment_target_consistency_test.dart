@@ -39,7 +39,7 @@ const String _pbxprojPath = 'ios/Runner.xcodeproj/project.pbxproj';
 
 /// iOS 최소 배포 타겟이 내려갈 수 없는 하한.
 ///
-/// Flutter 3.47 이 지원하는 iOS 최소 버전(15.0)이자, 킷이 고정한 LineSDK 5.17.0 의
+/// Flutter 3.50 이 지원하는 iOS 최소 버전(15.0)이자, 킷이 고정한 LineSDK 5.17.0 의
 /// `platforms` 하한과 같은 값이다. 이보다 낮추면 SPM 이 타깃 그래프 구성 단계에서
 /// 빌드를 막는다 (`docs/guide.md` 「iOS 의존성 관리 (SPM)」 ③ (나) · ⑤).
 const String _minSupportedIosTarget = '15.0';
@@ -131,7 +131,7 @@ void main() {
         isFalse,
         reason:
             '배포 타겟이 $_minSupportedIosTarget 미만(현재 ${targets.first})이면 '
-            'Flutter 3.47 의 iOS 최소 지원과 LineSDK 5.17.0 의 platforms 하한에 '
+            'Flutter 3.50 의 iOS 최소 지원과 LineSDK 5.17.0 의 platforms 하한에 '
             '어긋나 iOS 빌드가 멈춘다 (헤더 「결함 사례」 재발). '
             '$_pbxprojPath 의 IPHONEOS_DEPLOYMENT_TARGET 12개를 함께 올리세요.',
       );

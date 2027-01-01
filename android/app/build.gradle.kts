@@ -177,7 +177,7 @@ dependencies {
 }
 
 // Phase 17.6 — see ROADMAP.md · KGP 2.3 이상은 android 블록 안의 옛 Kotlin 옵션 DSL 을
-// 스크립트 컴파일 오류로 만든다 → Flutter 3.47.5 템플릿과 같은 top-level compilerOptions.
+// 스크립트 컴파일 오류로 만든다 → Flutter 3.50.4 템플릿과 같은 top-level compilerOptions.
 kotlin {
     compilerOptions {
         jvmTarget = org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17
