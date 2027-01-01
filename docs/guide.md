@@ -5706,28 +5706,37 @@ Flutter 를 올렸거나 킷 업데이트를 merge 한 뒤 Android 빌드 로그
   - 이 줄이 보이면 목록에 적힌 플러그인이 아직 내장 Kotlin 으로 옮기지 않은 것이다.
   - 빌드를 멈추지는 않는다 — 그 플러그인의 새 판이 있는지 본다.
 - `--verbose` 를 붙인 release 빌드 로그에는 플러그인 소스에서 온 `w:` 줄이 여럿 보이는데 정상이다.
-- `--verbose` 를 붙인 release 빌드 로그에는 AGP 안내 1줄 `WARNING: The option setting 'android.newDsl=false' is deprecated.` 도 보인다.
-  - 새 DSL 을 아직 끈 상태라서 정상이다(아래 「남은 단계」).
 
 **지우지 말 것**
 
 | 줄 | 파일 | 이유 |
 |---|---|---|
 | `android.builtInKotlin=true` | `android/gradle.properties` | 앱 모듈이 AGP 의 내장 Kotlin 을 쓴다. `false` 로 되돌리지 않는다 — 끄는 옵션은 AGP 10.0 에서 사라진다 |
-| `android.newDsl=false` | `android/gradle.properties` | 옛 DSL 을 쓴다. 켜는 조건은 아래 「남은 단계」 |
+| `android.newDsl=true` | `android/gradle.properties` | AGP 의 새 DSL 을 쓴다. 지우면 다음 Android 빌드 때 Flutter 도구가 `android.newDsl=false` 를 다시 넣는다 |
 | `id("org.jetbrains.kotlin.android") version "2.4.20" apply false` | `android/settings.gradle.kts` | 내장 Kotlin 이 쓸 컴파일러 판을 정한다. 지우면 Flutter 가 함께 가져오는 판(3.50.4 는 2.4.10)으로 컴파일된다 |
 | `resValues = true` | `android/app/build.gradle.kts` | AGP 9 는 리소스 값 기능이 기본으로 꺼져 있다. 지우면 그 아래 `resValue(...)` 7곳 때문에 설정 단계에서 빌드가 멈춘다(아래 「문제 해결」 첫 항목) |
 
-**남은 단계가 필요해지는 조건**
+Android 빌드 설비 계약 시험은 `android/app/build.gradle.kts` 에 Kotlin Gradle Plugin 적용 줄이
+없음과 `android.builtInKotlin=true` · `android.newDsl=true` 를 고정한다.
 
-- **새 DSL 켜기** — `android.newDsl=true` 로 바꾼다.
-  - Flutter Gradle 플러그인이 새 DSL 을 지원할 때 한다(https://github.com/flutter/flutter/issues/180137).
-- Flutter 상향과 **별도 작업**으로 한다 — ② 의 원인 분리와 같은 이유다.
-- 이 단계는 Android 빌드 설비 계약 시험이 고정한 줄을 바꾼다.
-  - 줄을 바꾸면 `fvm flutter test` 가 실패하므로, 실패한 시험의 기대값 `android.newDsl=false` 를 `android.newDsl=true` 로 고치고 `fvm flutter test` 를 다시 돌린다.
+**플러그인을 더할 때 — 새 DSL 검사**
 
-  같은 계약 시험은 `android/app/build.gradle.kts` 에 Kotlin Gradle Plugin 적용 줄이
-  없음과 `android.builtInKotlin=true` 도 고정한다.
+새 DSL 에는 옛 variant API(`applicationVariants` 등)가 없다 — 앱이나 플러그인의 빌드 스크립트가 그 API 를 쓰면 Android 빌드가 멈춘다.
+`fvm flutter pub get` 을 돌린 뒤 저장소 루트에서 찾는다.
+
+```bash
+OLD='applicationVariants|libraryVariants|testVariants|unitTestVariants|variantFilter|BaseExtension|AppExtension|BaseAppModuleExtension|TestedExtension|com\.android\.build\.gradle\.(internal|api)|versionCodeOverride|outputFileName'
+SCRIPTS=$({ echo android; jq -r '.plugins.android[] | select(.native_build) | "\(.path)android"' .flutter-plugins-dependencies; } \
+  | while IFS= read -r d; do find "$d" -maxdepth 2 -type f \( -name '*.gradle' -o -name '*.gradle.kts' \); done)
+printf '%s\n' "$SCRIPTS" | tr '\n' '\0' | xargs -0 grep -nE "$OLD" /dev/null | grep -vE ':[0-9]+:[[:space:]]*(//|\*|/\*)'
+echo "읽은 빌드 스크립트: $(printf '%s\n' "$SCRIPTS" | grep -c .)개"
+```
+
+- 마지막 줄만 나오고 개수가 1 이상이면 옛 API 를 쓰는 곳이 없다.
+  - 0개면 검사가 되지 않은 것이다.
+- 파일 이름과 줄이 나오면 그 플러그인을 새 DSL 을 지원하는 판으로 올린다.
+  - 내 앱의 스크립트면 `androidComponents` 로 옮긴다(https://docs.flutter.dev/release/breaking-changes/flutter-gradle-plugin-variant-api).
+- 글자로 찾는 검사라 최종 판정은 Android 빌드다.
 
 **확인 방법**
 

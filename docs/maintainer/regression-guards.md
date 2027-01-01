@@ -56,10 +56,7 @@
 | 동작 | 가드 시험 파일 | 시험 ID |
 |---|---|---|
 | 앱 모듈(`android/app/build.gradle.kts`)에 Kotlin Gradle Plugin 적용 줄(`id("kotlin-android")`)이 없고 jvmTarget 은 `compilerOptions` DSL 로 둔다 | `test/infrastructure/android_build_toolchain_contract_test.dart` | T-176-ANDROID-02 |
-| `android/gradle.properties` 의 `android.builtInKotlin=true` · `android.newDsl=false` 와 `android/settings.gradle.kts` 의 KGP 선언이 있다 | `test/infrastructure/android_build_toolchain_contract_test.dart` | T-176-ANDROID-03 |
-
-- 새 DSL 을 켤 때(`android.newDsl=true`)는 T-176-ANDROID-03 의 `android.newDsl=false` 단언을
-  `android.newDsl=true` 로 고친다.
+| `android/gradle.properties` 의 `android.builtInKotlin=true` · `android.newDsl=true` 와 `android/settings.gradle.kts` 의 KGP 선언이 있다 | `test/infrastructure/android_build_toolchain_contract_test.dart` | T-176-ANDROID-03 |
 
 ## iOS SPM
 

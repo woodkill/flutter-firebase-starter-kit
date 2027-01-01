@@ -24,9 +24,8 @@
 //   Package.resolved 와 같다.
 //
 // 어디서 도는가: 가이드는 킷의 문서라 킷의 값을 적는다. 킷 사용자가 가이드 자신의
-// 절차(Flutter 상향 뒤 Gradle · AGP · KGP 올리기, ⑤ 의 「새 DSL 켜기」, SPM ② 의
-// 「상향 절차」 핀 올리기, `flutter_line_sdk` 올리기)를
-// 따르면 자기 저장소에서 그 값이 바뀐다. 그래서 값 동일성을 보는 T-176-DOCS-02 ·
+// 절차(Flutter 상향 뒤 Gradle · AGP · KGP 올리기, SPM ② 의 「상향 절차」 핀 올리기,
+// `flutter_line_sdk` 올리기)를 따르면 자기 저장소에서 그 값이 바뀐다. 그래서 값 동일성을 보는 T-176-DOCS-02 ·
 // 03 · 06 은 비공개 작업 일지(`.planning/`)가 있는 유지보수자 트리에서만 돈다
 // (공개 mirror 에서는 건너뜀). 04(포인터 무결성 · 키 확인)와 문서 내부 일관성
 // (01 · 05)은 사용자 저장소에서도 참이므로 어디서나 돈다.
@@ -35,8 +34,8 @@
 // - 도구 버전 · LINE 버전 숫자를 리터럴로 두지 않는다. 값은 파일에서 읽는다.
 // - 04 는 세 키가 계약 test 본문에 있는지만 본다. `android.builtInKotlin=` ·
 //   `android.newDsl=` 뒤의 값과 `id("kotlin-android")` 를 세는 단언의 기대값은
-//   보지 않는다 — 사용자가 지도 안내대로 `android.newDsl` 을 `true` 로 고쳐도
-//   red 가 되지 않는다.
+//   보지 않는다 — 사용자가 값을 바꾸고 계약 test 의 기대값을 함께 고쳐도 red 가
+//   되지 않는다.
 
 import 'dart:convert';
 import 'dart:io';
@@ -357,7 +356,7 @@ void main() {
           reason: '⑤ 「지우지 말 것」 표가 세 파일을 모두 다뤄야 한다: $files',
         );
       },
-      // 사용자는 「내장 Kotlin 켜기」 · 「새 DSL 켜기」 로 이 줄들을 바꾸는 것이 정상
+      // 사용자는 Flutter 를 올리며 이 줄들(KGP 선언의 판 등)을 바꾸는 것이 정상
       // 절차다 — 킷의 줄을 적은 표이므로 유지보수자 트리에서만 돈다.
       skip: skipUnlessMaintainerTree(),
     );
