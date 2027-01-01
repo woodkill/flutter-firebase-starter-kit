@@ -1,10 +1,10 @@
 // 약관 「상세 보기」 가 웹 문서를 여는 함수 — 킷 파일이다(내 앱의 약관 진입점도 이 함수를 부른다).
 import 'dart:async';
 
-import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 import 'package:url_launcher/url_launcher.dart';
 

@@ -6,11 +6,11 @@
 // 보이면 대비 단언이 실패해 알려 준다. 밝은 강조 바탕 팔레트는 primaryContainer
 // 짝 묶음만 바꿔 그 묶음과 다른 역할이 갈라질 때를 본다.
 
-import 'package:flutter/material.dart';
 import 'package:flutter_starter_kit/core/theme/app_color_scheme_slot.dart';
 import 'package:flutter_starter_kit/core/theme/app_theme.dart';
 import 'package:flutter_starter_kit/features/settings/presentation/_widgets/profile_avatar.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// 밝은 강조 바탕 — 시드 팔레트의 primaryContainer 자리에 넣는 색.
 const Color _brightContainer = Color(0xFFF2B134);

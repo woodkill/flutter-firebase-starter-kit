@@ -21,7 +21,6 @@
 // 산출 PNG 를 `cmp` 로 채택안과 대조한다. 불일치면 채택안을 덮어쓰지 말고
 // 원인(구현 트리 · harness 조건 차이)을 먼저 찾는다.
 
-import 'package:flutter/material.dart';
 import 'package:flutter_starter_kit/core/auth/auth_strategies_registry.dart';
 import 'package:flutter_starter_kit/core/auth/provider_id.dart';
 import 'package:flutter_starter_kit/features/auth/data/auth_repository.dart';
@@ -30,6 +29,7 @@ import 'package:flutter_starter_kit/features/settings/data/disconnect/disconnect
 import 'package:flutter_starter_kit/features/settings/presentation/withdrawal_disconnect_notifier.dart';
 import 'package:flutter_starter_kit/features/settings/presentation/withdrawal_disconnect_screen.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:mocktail/mocktail.dart';
 
 import 'settings_golden_harness.dart';

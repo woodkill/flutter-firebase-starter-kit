@@ -1,7 +1,7 @@
 // Phase 17.1 UI-SPEC §(S) DRY — 설정 · 계정 화면 묶음 제목(heading) 공용 위젯.
 //
 // settings_screen.dart 의 「내 계정」 heading Padding 트리를 그대로 옮겼다.
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../../../../core/theme/theme_extensions.dart';
 import '../../../../shared/widgets/keep_hangul_words_text.dart';

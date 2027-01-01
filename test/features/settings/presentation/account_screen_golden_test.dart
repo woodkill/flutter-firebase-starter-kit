@@ -26,13 +26,13 @@
 // **공용 helper:** 계정 화면 pump · fixture · 끝까지 스크롤은
 // `account_golden_harness.dart` 에 있다.
 
-import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_starter_kit/core/auth/provider_id.dart';
 import 'package:flutter_starter_kit/features/settings/presentation/_widgets/account_linking_section.dart';
 import 'package:flutter_starter_kit/l10n/generated/app_localizations.dart';
 import 'package:flutter_starter_kit/shared/auth/provider_label_formatter.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../../../helpers/keep_hangul_words_finder.dart';
 import 'account_golden_harness.dart';

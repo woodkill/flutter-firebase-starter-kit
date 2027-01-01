@@ -9,9 +9,9 @@
 //
 // 표본은 이 파일 안 리터럴 — 킷 문구에 기대지 않는다.
 
-import 'package:flutter/material.dart';
 import 'package:flutter_starter_kit/shared/widgets/keep_hangul_words_text.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
 
 import 'keep_hangul_words_finder.dart';
 

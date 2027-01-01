@@ -5,9 +5,9 @@
 // 시험마다 행 위젯 타입을 직접 적으면 행 꼴을 바꿀 때 시험 여러 곳이 함께
 // 깨진다 — 행 꼴이 바뀌면 이 파일만 고친다.
 
-import 'package:flutter/material.dart';
 import 'package:flutter_starter_kit/features/onboarding/presentation/_widgets/terms_checkbox_group.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
 
 import 'keep_hangul_words_finder.dart';
 

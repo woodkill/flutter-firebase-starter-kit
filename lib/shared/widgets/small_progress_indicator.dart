@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// 작은 진행 표시의 선 굵기 (logical pixel).
 // design-literal: Material 3 기본 굵기 4 는 지름 48 기준이라 지름 24 이하 작은 스피너는 2 로 둔다

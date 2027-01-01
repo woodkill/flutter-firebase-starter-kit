@@ -10,6 +10,7 @@ paths:
 - trailing comma 사용 (위젯 트리 가독성)
 - import 순서: dart: → package: → relative, 각 그룹 사이 빈 줄
 - relative import 사용 (같은 패키지 내)
+- Material 위젯은 `package:material_ui/material_ui.dart` 에서 import — `package:flutter/material.dart` 는 사용 중단이라 analyze 가 실패한다
 
 ## Naming
 - 변수/함수/매개변수: camelCase

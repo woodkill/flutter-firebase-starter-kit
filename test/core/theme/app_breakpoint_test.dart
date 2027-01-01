@@ -1,6 +1,6 @@
-import 'package:flutter/material.dart';
 import 'package:flutter_starter_kit/core/theme/app_breakpoint.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// [AppBreakpoint.fromWidth] 결과를 너비별로 대조한다.
 void expectBreakpoints(List<(double, AppBreakpoint)> expected) {

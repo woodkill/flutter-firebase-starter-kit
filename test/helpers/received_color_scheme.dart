@@ -6,8 +6,8 @@
 // 글자 대비를 보는 비-golden 접근성 시험에는 넘기지 않는다 — 내 팔레트에서 글자가
 // 안 보이면 그 시험이 빨개져 알려 준다.
 
-import 'package:flutter/material.dart';
 import 'package:flutter_starter_kit/core/theme/app_color_scheme_slot.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// 받은 팔레트를 그대로 돌려준다.
 ///

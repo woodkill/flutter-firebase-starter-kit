@@ -28,7 +28,6 @@ import 'dart:async';
 
 import 'package:firebase_auth/firebase_auth.dart' as fb;
 import 'package:firebase_messaging/firebase_messaging.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_starter_kit/app.dart';
@@ -43,6 +42,7 @@ import 'package:flutter_starter_kit/features/notifications/data/fcm_token_reposi
 import 'package:flutter_starter_kit/features/notifications/data/messaging_service.dart';
 import 'package:flutter_starter_kit/features/notifications/domain/fcm_token.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 

@@ -9,7 +9,6 @@
 // (`SystemChrome.latestStyle`)을 단언한다.
 
 import 'package:flutter/foundation.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_starter_kit/app.dart';
@@ -19,6 +18,7 @@ import 'package:flutter_starter_kit/core/theme/app_system_bars.dart';
 import 'package:flutter_starter_kit/features/home/presentation/home_screen.dart';
 import 'package:flutter_starter_kit/features/splash/presentation/splash_frame.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../helpers/app_block_fakes.dart';

@@ -9,13 +9,13 @@ import 'dart:async';
 import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_starter_kit/core/theme/app_theme.dart';
 import 'package:flutter_starter_kit/features/splash/presentation/splash_body.dart';
 import 'package:flutter_starter_kit/features/splash/presentation/splash_frame.dart';
 import 'package:flutter_starter_kit/l10n/generated/app_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// 로고 원본 픽셀을 화면 크기로 바꾸는 나눗수 — 네이티브 스플래시와 같은 ÷ 4.
 const double _imageScale = 4;

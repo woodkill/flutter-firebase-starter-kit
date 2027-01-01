@@ -1,5 +1,5 @@
 // 시드 팔레트에서 내 앱이 바꾸는 색 역할 — 내 앱의 파일이다(킷 판은 받은 팔레트를 그대로 돌려준다).
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import 'app_color_scheme_slot.dart';
 

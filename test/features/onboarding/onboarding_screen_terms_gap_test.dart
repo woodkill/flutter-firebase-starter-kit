@@ -1,8 +1,6 @@
 // 온보딩 마지막 슬라이드에서 약관 묶음 위 간격이 확인 행 유무에 따라
 // 토큰 sm · xl 인지 확인한다.
 
-import 'package:flutter/material.dart';
-import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_starter_kit/core/theme/app_theme.dart';
 import 'package:flutter_starter_kit/core/theme/theme_extensions.dart';
@@ -12,6 +10,7 @@ import 'package:flutter_starter_kit/features/onboarding/presentation/app_terms_c
 import 'package:flutter_starter_kit/features/onboarding/presentation/onboarding_screen.dart';
 import 'package:flutter_starter_kit/l10n/generated/app_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// 확인 행이 하나인 목록을 돌려준다.
 List<AppTermsConfirmation> _buildOneRow(AppTermsConfirmationsInput input) =>
@@ -38,9 +37,7 @@ Future<void> _pumpLastSlide(
         locale: const Locale('en'),
         localizationsDelegates: const [
           AppLocalizations.delegate,
-          GlobalMaterialLocalizations.delegate,
-          GlobalWidgetsLocalizations.delegate,
-          GlobalCupertinoLocalizations.delegate,
+          ...GlobalMaterialLocalizations.delegates,
         ],
         supportedLocales: AppLocalizations.supportedLocales,
         home: OnboardingScreen(termsConfirmationsBuilder: builder),

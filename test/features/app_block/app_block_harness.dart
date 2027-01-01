@@ -1,7 +1,6 @@
 // 막는 화면 덮개 시험 도구 — 시험용 막는 화면 함수를 넣어 덮개를 그린다.
 import 'dart:async';
 
-import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_starter_kit/core/crashlytics/crashlytics_service.dart';
@@ -13,6 +12,7 @@ import 'package:flutter_starter_kit/features/auth/presentation/_widgets/session_
 import 'package:flutter_starter_kit/l10n/generated/app_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../../helpers/recording_crashlytics.dart';
 

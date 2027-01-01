@@ -3,8 +3,8 @@
 // 참조 구현 = mockups/p17_widgets.dart.txt `PhotoSheet` (같은 트리 · 토큰,
 // 문구만 ARB). 항목을 고르면 시트를 닫고 고른 동작을 돌려준다 — 실제
 // 업로드 · 삭제는 호출부(사진 행)가 시트가 닫힌 뒤 실행한다.
-import 'package:flutter/material.dart';
 import 'package:gap/gap.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../../../../core/l10n/l10n_extensions.dart';
 import '../../../../core/theme/theme_extensions.dart';

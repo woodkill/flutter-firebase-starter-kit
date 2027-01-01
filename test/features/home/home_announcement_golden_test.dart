@@ -15,7 +15,6 @@
 // 공지 문구는 mockup · golden fixture 전용 예시다 — ARB · RC 기본값이 아니다.
 
 import 'package:firebase_auth/firebase_auth.dart' as fb;
-import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_starter_kit/core/providers/firebase_providers.dart';
 import 'package:flutter_starter_kit/core/providers/locale_provider.dart';
@@ -27,6 +26,7 @@ import 'package:flutter_starter_kit/features/home/presentation/_widgets/announce
 import 'package:flutter_starter_kit/features/home/presentation/home_screen.dart';
 import 'package:flutter_starter_kit/l10n/generated/app_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 

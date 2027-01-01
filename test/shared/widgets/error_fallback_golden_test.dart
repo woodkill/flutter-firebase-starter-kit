@@ -6,10 +6,10 @@
 // `.planning/phases/17-firebase-services/mockups/adopted_error_fallback_17_ko_280_{light,dark}.png`
 // (sign-off 완료) — golden 은 그 PNG 와 byte 동일해야 한다(`cmp`).
 
-import 'package:flutter/material.dart';
 import 'package:flutter_starter_kit/l10n/generated/app_localizations.dart';
 import 'package:flutter_starter_kit/shared/widgets/error_fallback.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../../features/settings/presentation/settings_golden_harness.dart';
 import '../../helpers/keep_hangul_words_finder.dart';

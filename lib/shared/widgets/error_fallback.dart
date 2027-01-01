@@ -1,5 +1,5 @@
-import 'package:flutter/material.dart';
 import 'package:gap/gap.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../../core/theme/theme_extensions.dart';
 import '../../l10n/generated/app_localizations.dart';

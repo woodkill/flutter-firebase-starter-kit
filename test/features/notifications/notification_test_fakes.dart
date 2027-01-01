@@ -8,13 +8,13 @@
 import 'dart:async';
 
 import 'package:firebase_messaging/firebase_messaging.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter_starter_kit/core/providers/locale_provider.dart';
 import 'package:flutter_starter_kit/core/router/app_routes.dart';
 import 'package:flutter_starter_kit/features/notifications/data/local_notifications_service.dart';
 import 'package:flutter_starter_kit/features/notifications/data/messaging_service.dart';
 import 'package:flutter_starter_kit/features/notifications/presentation/pending_notification_route_listener.dart';
 import 'package:go_router/go_router.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// 스트림을 테스트가 직접 흘리는 [MessagingService] fake.
 class FakeMessagingService implements MessagingService {

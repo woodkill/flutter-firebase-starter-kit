@@ -4,8 +4,8 @@
 // 참조 구현 = mockups/p171_widgets.dart.txt `showMockPicker` sheet 분기 ·
 // `PickerOptions` (같은 트리 · 토큰). 바깥 트리는 사진 메뉴 시트
 // (profile_photo_sheet.dart)와 같다.
-import 'package:flutter/material.dart';
 import 'package:gap/gap.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../../../../core/theme/theme_extensions.dart';
 import '../../../../shared/widgets/keep_hangul_words_text.dart';

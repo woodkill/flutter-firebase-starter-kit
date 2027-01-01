@@ -468,12 +468,13 @@ class MemoEditor extends _$MemoEditor {
 - 「메모 추가」 버튼은 킷의 `AuthRequired` 로 감싼다 — 정식 사용자면 `onAuthenticated` 가 입력 시트를 띄우고, 게스트 · 로그아웃이면 `showLoginPromptSheet` 가 로그인 권유 시트를 띄운다.
 - 목록 · 불러오기 실패(「다시 시도」 버튼)는 킷의 `AsyncValueView` 가, 삭제 실패는 `showErrorSnackBar` 가 그린다.
 - 여러 줄이 될 수 있는 한국어 문구는 `Text` 대신 `KeepHangulWordsText` 로 그린다 — [한국어 문구 줄바꿈](#한국어-문구-줄바꿈).
+- 화면 · 위젯 · 테마 파일은 `package:material_ui/material_ui.dart` 를 import 한다 — `package:flutter/material.dart` 는 사용 중단이라 `fvm flutter analyze` 가 실패한다.
 
 ```dart
 import 'dart:async';
 
-import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../../../core/error/result.dart';
 import '../../../core/l10n/l10n_extensions.dart';
@@ -560,9 +561,9 @@ class _MemoTile extends ConsumerWidget {
 ```dart
 import 'dart:async';
 
-import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:gap/gap.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../../../../core/error/result.dart';
 import '../../../../core/l10n/exception_l10n.dart';
@@ -628,11 +629,10 @@ class _MemoAddSheetState extends ConsumerState<MemoAddSheet> {
     final l10n = context.l10n;
     final spacing = context.appSpacing;
     return Padding(
-      padding: EdgeInsets.fromLTRB(
-        spacing.lg,
-        0,
-        spacing.lg,
-        spacing.lg + MediaQuery.viewInsetsOf(context).bottom,
+      padding: EdgeInsets.only(
+        left: spacing.lg,
+        right: spacing.lg,
+        bottom: spacing.lg + MediaQuery.viewInsetsOf(context).bottom,
       ),
       child: Column(
         mainAxisSize: MainAxisSize.min,
@@ -1075,13 +1075,13 @@ void main() {
 - 목록 provider 를 override 해 빈 상태와 메모 줄을 본다.
 
 ```dart
-import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_starter_kit/features/memos/application/memo_providers.dart';
 import 'package:flutter_starter_kit/features/memos/domain/memo.dart';
 import 'package:flutter_starter_kit/features/memos/presentation/memo_list_screen.dart';
 import 'package:flutter_starter_kit/l10n/generated/app_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// [memos] 를 목록 provider 값으로 주고 [MemoListScreen] 을 띄운다.
 Future<void> _pumpScreen(WidgetTester tester, List<Memo> memos) async {
@@ -1381,7 +1381,7 @@ fvm flutter run --flavor dev --dart-define-from-file=config/dev.json
 - 브랜드 색에 따라 라이트 바탕 위 `primary` 글자의 대비가 4.5 보다 낮아진다(파랑 `#3182F6` 은 3.54) — 아래 대비 확인 시험으로 확인한다.
 
 ```dart
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import 'app_color_scheme_slot.dart';
 
@@ -1412,7 +1412,7 @@ ColorScheme buildAppColorScheme(AppColorSchemeInput input) {
 - 브랜드 색이 어두우면 받은 팔레트를 그대로 둔다 — `_ink` 는 내 앱의 글자 · 버튼 색으로 바꾼다.
 
 ```dart
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import 'app_color_scheme_slot.dart';
 
@@ -1448,7 +1448,7 @@ ColorScheme buildAppColorScheme(AppColorSchemeInput input) {
 - `monochrome` 팔레트는 시드와 상관없이 무채색이다 — 브랜드 색이 무채색일 때만 쓴다.
 
 ```dart
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import 'app_color_scheme_slot.dart';
 
@@ -1473,7 +1473,7 @@ ColorScheme buildAppColorScheme(AppColorSchemeInput input) =>
 - `tertiaryFixed` · `tertiaryFixedDim` · `onTertiaryFixed` · `onTertiaryFixedVariant` 는 첫 시드 값이다 — 쓰면 그 넷에 둘째 팔레트 `primaryFixed` · `primaryFixedDim` · `onPrimaryFixed` · `onPrimaryFixedVariant` 도 넣는다.
 
 ```dart
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import 'app_color_scheme_slot.dart';
 
@@ -1506,7 +1506,7 @@ ColorScheme buildAppColorScheme(AppColorSchemeInput input) {
 - OS 의 대비 설정을 높인 기기에서는 고대비 팔레트의 글자 대비가 그대로 지켜진다.
 
 ```dart
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import 'app_color_scheme_slot.dart';
 
@@ -1544,9 +1544,9 @@ ColorScheme buildAppColorScheme(AppColorSchemeInput input) {
 
 ```dart
 // 내 앱 팔레트의 글자 대비 확인 — 기본 · 고대비 테마의 라이트 · 다크에서 짝 일곱을 본다.
-import 'package:flutter/material.dart';
 import 'package:flutter_starter_kit/core/theme/app_theme.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// 내 브랜드 색 — config 의 `brandColor` 와 같은 값으로 바꾼다.
 const Color _brand = Color(0xFF673AB7);
@@ -1650,8 +1650,8 @@ darkTheme: AppTheme.dark(seedColor: seed, contrastLevel: 0.5),
        return MaterialApp.router(
          theme: AppTheme.light(seedColor: dynamicSeed),
          darkTheme: AppTheme.dark(seedColor: dynamicSeed),
-         highContrastTheme: AppTheme.light(seedColor: dynamicSeed, contrastLevel: 1.0),
-         highContrastDarkTheme: AppTheme.dark(seedColor: dynamicSeed, contrastLevel: 1.0),
+         highContrastTheme: AppTheme.light(seedColor: dynamicSeed, contrastLevel: 1),
+         highContrastDarkTheme: AppTheme.dark(seedColor: dynamicSeed, contrastLevel: 1),
          // 나머지 인자는 그대로 둔다.
        );
      },
@@ -1659,6 +1659,8 @@ darkTheme: AppTheme.dark(seedColor: seed, contrastLevel: 0.5),
    ```
 
    - 파일 맨 위에 `import 'package:dynamic_color/dynamic_color.dart';` 를 더한다.
+   - 고대비 테마 두 줄 위의 「소수로 적는다」 주석과 `// ignore: prefer_int_literals` 두 쌍을 지운다.
+     - 코드 정리가 감싼 두 줄을 나누면 그 주석이 듣지 않는다. `1.0` 과 함께 남겨 두면 분석이 `prefer_int_literals` 2건으로 실패한다.
    - 킷 테마는 시드 하나에서 팔레트를 다시 만들므로 기기 팔레트와 똑같지는 않다.
 
 - 기기 색은 Android 12 이상에서만 오고, 그 밖의 기기(iOS 포함)에서는 `null` 이라 킷 시드 팔레트를 쓴다.
@@ -3139,7 +3141,7 @@ gcloud firestore fields ttls list --collection-group=fcmTokens --project <your-p
    - 파일의 import 두 줄(`import 'dart:async';` · `import 'app_profile_photo_menu_slot.dart';`)을 아래 import 로 바꾼다.
 
    ```dart
-   import 'package:flutter/material.dart';
+   import 'package:material_ui/material_ui.dart';
 
    import '../../../core/l10n/l10n_extensions.dart';
    import '../../../shared/widgets/keep_hangul_words_text.dart';
@@ -3518,8 +3520,8 @@ release 빌드에도 보이는 내 앱 설정(예: 거리 단위 · 기능 켜�
 
    ```dart
    // lib/features/units/presentation/distance_unit_row.dart
-   import 'package:flutter/material.dart';
    import 'package:flutter_riverpod/flutter_riverpod.dart';
+   import 'package:material_ui/material_ui.dart';
 
    import '../../../core/l10n/l10n_extensions.dart';
    import '../../../core/theme/theme_extensions.dart';
@@ -4140,10 +4142,10 @@ bash scripts/deploy_functions.sh dev --apply
    ```dart
    import 'dart:async';
 
-   import 'package:flutter/material.dart';
    import 'package:flutter/services.dart';
    import 'package:flutter_riverpod/flutter_riverpod.dart';
    import 'package:gap/gap.dart';
+   import 'package:material_ui/material_ui.dart';
    import 'package:url_launcher/url_launcher.dart';
 
    import '../../../core/l10n/l10n_extensions.dart';

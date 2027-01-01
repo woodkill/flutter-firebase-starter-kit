@@ -28,7 +28,6 @@
 // 겹쳐 별도 phase 가 필요하다. 본 테스트는 그 전환 전까지의 게이트 방어선이며,
 // 전환이 완료되면 3개 switch 가 컴파일로 강제되므로 폐기해도 된다.
 
-import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_starter_kit/core/auth/auth_strategy.dart';
 import 'package:flutter_starter_kit/core/auth/provider_id.dart';
@@ -38,6 +37,7 @@ import 'package:flutter_starter_kit/features/auth/presentation/_widgets/branded_
 import 'package:flutter_starter_kit/features/auth/presentation/_widgets/social_button.dart';
 import 'package:flutter_starter_kit/l10n/generated/app_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// 등록 커버리지 검증 전용 [AuthStrategy] 대역.
 ///

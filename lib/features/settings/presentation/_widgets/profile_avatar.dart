@@ -3,7 +3,7 @@
 // 사진이 없으면 사람 아이콘을 원 바탕(primaryContainer)과 짝인 역할
 // (onPrimaryContainer)로 그린다 — 두 색을 CircleAvatar 한 곳에서 정한다.
 import 'package:cached_network_image/cached_network_image.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../../../../core/theme/theme_extensions.dart';
 

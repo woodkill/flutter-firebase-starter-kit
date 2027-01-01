@@ -1,9 +1,9 @@
 // 쓸 수 없는 사진 문구 계약 — 세 언어 원문 · 올리기 실패 문구와 다름 (T-41-COPY-04).
-import 'package:flutter/material.dart';
 import 'package:flutter_starter_kit/core/error/app_exception.dart';
 import 'package:flutter_starter_kit/core/l10n/exception_l10n.dart';
 import 'package:flutter_starter_kit/l10n/generated/app_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// 언어 코드 → 쓸 수 없는 사진 문구 원문.
 const Map<String, String> _kUnusableCopy = <String, String>{

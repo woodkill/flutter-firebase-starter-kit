@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// 되돌리기 어려운 동작(로그아웃 · 탈퇴 · 삭제) 버튼의 [ButtonStyle] 을
 /// [ColorScheme] 에서 만든다.

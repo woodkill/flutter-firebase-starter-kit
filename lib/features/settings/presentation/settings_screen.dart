@@ -15,10 +15,10 @@
 // 있다 (D-02 — Phase 16 D-05~D-08 · 16.7 · 16.8 · 16.10 · 17 D-03 · D-18 의
 // 설정 쪽 코드를 옮겼다). 계정 화면 위젯은 import 하지 않는다 — 경로만 push 한다.
 import 'package:flutter/foundation.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:gap/gap.dart';
 import 'package:go_router/go_router.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../../../core/l10n/l10n_extensions.dart';
 import '../../../core/l10n/locale_display_names.dart';

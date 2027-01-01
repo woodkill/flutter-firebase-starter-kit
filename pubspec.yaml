@@ -88,7 +88,7 @@ dependencies:
 
   freezed_annotation: ^3.1.0
   gap: ^3.0.1
-  go_router: ^17.2.0
+  go_router: ^18.0.0
   google_sign_in: ^7.2.0
 
   # 코드가 import 하지 않는 플랫폼 구현이지만 하한을 적는다 — Firebase iOS SDK 13 과
@@ -104,6 +104,10 @@ dependencies:
   intl: ^0.20.2
   json_annotation: ^4.12.0
   kakao_flutter_sdk_user: ^2.0.0+1
+
+  # 화면 · 테마 코드가 직접 import 한다. Flutter 가 사용 중단한
+  # `package:flutter/material.dart` 를 대신하는 flutter.dev 패키지다.
+  material_ui: ^1.6.0
 
   # Phase 16.2 — Naver 로그인 플러그인 (Custom Token 방식). unverified publisher
   # 라 정확 버전 고정 — caret 금지 (C-02). 상향 시 `16.2-PLUGIN-AUDIT.md` 의

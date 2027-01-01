@@ -11,9 +11,9 @@
 // 이며 Phase 13.1/13.3/14/15 가 공식 BI/HIG 로 lock 했다 — 두 곳에서 같은 값을
 // 단언하면 다음 brand 갱신 때 진실원이 갈라진다.
 
-import 'package:flutter/material.dart';
 import 'package:flutter_starter_kit/l10n/generated/app_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../helpers/planning_docs.dart';
 

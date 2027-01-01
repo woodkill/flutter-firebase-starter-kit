@@ -1,7 +1,7 @@
 // Phase 17.1 D-18 — 404 전용 화면 (라우터 파일 안 임시 함수에서 본문 그대로 승격)
-import 'package:flutter/material.dart';
 import 'package:gap/gap.dart';
 import 'package:go_router/go_router.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../../../core/l10n/l10n_extensions.dart';
 import '../../../core/router/app_routes.dart';

@@ -1,9 +1,7 @@
 import 'dart:ui' show CheckedState;
 
-import 'package:flutter/material.dart';
 import 'package:flutter/semantics.dart';
 import 'package:flutter/services.dart';
-import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_starter_kit/core/router/app_routes.dart';
@@ -14,6 +12,7 @@ import 'package:flutter_starter_kit/features/terms/presentation/app_terms_docume
 import 'package:flutter_starter_kit/l10n/generated/app_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../../../helpers/keep_hangul_words_finder.dart';
 import '../../../helpers/terms_document_fakes.dart';
@@ -236,9 +235,7 @@ Widget _wrapInApp(
       locale: locale,
       localizationsDelegates: const [
         AppLocalizations.delegate,
-        GlobalMaterialLocalizations.delegate,
-        GlobalWidgetsLocalizations.delegate,
-        GlobalCupertinoLocalizations.delegate,
+        ...GlobalMaterialLocalizations.delegates,
       ],
       supportedLocales: AppLocalizations.supportedLocales,
       routerConfig: router,

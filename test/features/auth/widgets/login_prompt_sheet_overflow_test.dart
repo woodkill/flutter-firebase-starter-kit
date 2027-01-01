@@ -19,7 +19,6 @@
 // 넓히지 않는다 — 넓히면 코드를 되돌려도 통과하는 위조 가드가 된다.
 // 같은 이유로 기존 `login_prompt_sheet_test.dart` 의 3 provider harness 를
 // 재사용하지 않고 6/7 provider 를 명시 override 하는 별도 harness 를 둔다.
-import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_starter_kit/core/auth/auth_strategies_registry.dart';
 import 'package:flutter_starter_kit/core/auth/auth_strategy.dart';
@@ -41,6 +40,7 @@ import 'package:flutter_starter_kit/features/auth/presentation/app_login_event_s
 import 'package:flutter_starter_kit/l10n/generated/app_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:mocktail/mocktail.dart';
 
 import '../../../helpers/brand_button_text_scale.dart';

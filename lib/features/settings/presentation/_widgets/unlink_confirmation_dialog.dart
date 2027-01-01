@@ -16,9 +16,9 @@
 // 붙는다. 재로그인 여부는 끊기 레지스트리의 행 종류로 판정한다 — 다이얼로그
 // 안에 provider 별 분기를 두지 않는다(C-08). 제목 · 액션 · `PopScope` · 결과
 // pop 구조는 16.8 그대로다.
-import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:gap/gap.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../../../../core/auth/provider_id.dart';
 import '../../../../core/l10n/l10n_extensions.dart';

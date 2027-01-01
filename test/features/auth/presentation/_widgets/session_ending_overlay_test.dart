@@ -15,8 +15,6 @@
 
 import 'dart:async';
 
-import 'package:flutter/material.dart';
-import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_starter_kit/core/theme/app_theme.dart';
@@ -26,6 +24,7 @@ import 'package:flutter_starter_kit/features/auth/presentation/_widgets/auth_in_
 import 'package:flutter_starter_kit/features/auth/presentation/_widgets/session_ending_overlay.dart';
 import 'package:flutter_starter_kit/l10n/generated/app_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:mocktail/mocktail.dart';
 
 import '../../../../helpers/keep_hangul_words_finder.dart';
@@ -35,9 +34,7 @@ class _MockAuthRepository extends Mock implements AuthRepository {}
 const List<LocalizationsDelegate<dynamic>> _delegates =
     <LocalizationsDelegate<dynamic>>[
       AppLocalizations.delegate,
-      GlobalMaterialLocalizations.delegate,
-      GlobalWidgetsLocalizations.delegate,
-      GlobalCupertinoLocalizations.delegate,
+      ...GlobalMaterialLocalizations.delegates,
     ];
 
 /// 밑 화면 버튼 라벨.

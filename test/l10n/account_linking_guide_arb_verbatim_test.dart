@@ -7,9 +7,9 @@
 //
 // **시험 ID:** T-25-ARB-01 (ko) · T-25-ARB-02 (en) · T-25-ARB-03 (ja).
 
-import 'package:flutter/material.dart';
 import 'package:flutter_starter_kit/l10n/generated/app_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../helpers/planning_docs.dart';
 

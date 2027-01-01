@@ -2,8 +2,8 @@
 //
 // 위험 작업 (회원탈퇴) 를 격리한 시각적 section. Material 3 ListTile +
 // Theme.colorScheme.error 강조 + WithdrawalConfirmationDialog 진입 path.
-import 'package:flutter/material.dart';
 import 'package:gap/gap.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../../../../core/l10n/l10n_extensions.dart';
 import '../../../../core/theme/theme_extensions.dart';

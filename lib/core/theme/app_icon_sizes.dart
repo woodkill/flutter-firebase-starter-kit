@@ -1,7 +1,7 @@
 import 'dart:ui';
 
 import 'package:flutter/foundation.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// 아이콘 크기 토큰을 제공하는 [ThemeExtension] (Phase 17 리뷰 IN-10).
 ///

@@ -3,13 +3,13 @@
 // T-171-HOME-10 ~ 12: release 본문(빈 화면) · 개발자 안내 카드 · 데모 경로 push ·
 // 280 dp 넘침 · 줄 늘림 · 접근성 guideline.
 
-import 'package:flutter/material.dart';
 import 'package:flutter_starter_kit/core/router/app_routes.dart';
 import 'package:flutter_starter_kit/core/theme/app_theme.dart';
 import 'package:flutter_starter_kit/features/home/presentation/home_body.dart';
 import 'package:flutter_starter_kit/l10n/generated/app_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// 데모 경로 stub 화면 문구 — push 도달 확인용.
 const String _demoStub = 'DEMO STUB';

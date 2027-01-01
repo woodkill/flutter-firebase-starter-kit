@@ -1,8 +1,8 @@
 // Phase 17.1 D-10 — production home 배선. 킷 사용자는 이 파일을 바꾸지 않고 home_body.dart 만 바꾼다.
-import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:gap/gap.dart';
 import 'package:go_router/go_router.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../../../core/l10n/app_title.dart';
 import '../../../core/l10n/l10n_extensions.dart';

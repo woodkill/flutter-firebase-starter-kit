@@ -4,7 +4,6 @@
 // 꺼내 위젯을 찾는다. 버튼을 누른 뒤 go_router 가 어느 경로로 이동했는지 확인한다.
 // 이 파일을 복사해 내 화면 테스트를 만드는 방법은 `test/README.md` 에 있다.
 
-import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_starter_kit/core/router/app_routes.dart';
 import 'package:flutter_starter_kit/core/theme/app_theme.dart';
@@ -12,6 +11,7 @@ import 'package:flutter_starter_kit/features/not_found/presentation/not_found_sc
 import 'package:flutter_starter_kit/l10n/generated/app_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../helpers/keep_hangul_words_finder.dart';
 

@@ -18,7 +18,6 @@
 
 import 'dart:ui' as ui;
 
-import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_starter_kit/core/theme/app_icon_sizes.dart';
 import 'package:flutter_starter_kit/core/theme/app_theme.dart';
@@ -27,6 +26,7 @@ import 'package:flutter_starter_kit/features/splash/presentation/splash_frame.da
 import 'package:flutter_starter_kit/l10n/generated/app_localizations.dart';
 import 'package:flutter_starter_kit/shared/widgets/small_progress_indicator.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// 시험 문구 언어 — 영어.
 const Locale _en = Locale('en');

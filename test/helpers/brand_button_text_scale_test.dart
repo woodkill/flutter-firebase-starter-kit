@@ -5,9 +5,9 @@
 // 넘침이 각각 제자리에 잡히는지 본다. 넘침이 아닌 오류는 헬퍼가 삼키지 않고
 // 테스트 바인딩에 넘기는지도 본다 — 삼키면 화면 테스트가 예외를 놓친다.
 
-import 'package:flutter/material.dart';
 import 'package:flutter_starter_kit/features/auth/presentation/_widgets/branded_social_button.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
 
 import 'brand_button_text_scale.dart';
 

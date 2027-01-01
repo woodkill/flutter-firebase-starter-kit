@@ -5,7 +5,6 @@
 // 목록이다. 크기 · 간격 기대값은 `branded_social_button.dart` 의 상수에서
 // 읽는다.
 
-import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_starter_kit/core/auth/auth_strategies_registry.dart';
@@ -31,6 +30,7 @@ import 'package:flutter_starter_kit/features/settings/presentation/_widgets/acco
 import 'package:flutter_starter_kit/l10n/generated/app_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:mocktail/mocktail.dart';
 
 class _MockAuthRepository extends Mock implements AuthRepository {}
@@ -365,7 +365,15 @@ void main() {
           isEmpty,
           reason: '$label 툴팁은 semantics 에 없다',
         );
-        expect(find.byTooltip(label), findsOneWidget, reason: '$label 툴팁');
+        // `find.byTooltip` 은 semantics 에서 뺀 툴팁을 `flutter/material.dart` 의
+        // 타입으로만 찾는다 — `material_ui` 의 툴팁은 타입과 문구로 직접 찾는다.
+        expect(
+          find.byWidgetPredicate(
+            (widget) => widget is Tooltip && widget.message == label,
+          ),
+          findsOneWidget,
+          reason: '$label 툴팁',
+        );
       }
       semantics.dispose();
     });

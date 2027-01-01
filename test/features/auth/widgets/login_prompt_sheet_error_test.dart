@@ -6,7 +6,6 @@
 //   C: existingProvider 無 충돌 → 연결 시트 미노출 + inline 배너 fallback
 //   D: 연결 성공(true) → 연결 시트 + D 모두 닫히고 /home 착지
 
-import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_starter_kit/core/auth/auth_strategies_registry.dart';
 import 'package:flutter_starter_kit/core/auth/auth_strategy.dart';
@@ -28,6 +27,7 @@ import 'package:flutter_starter_kit/features/auth/presentation/app_login_event_s
 import 'package:flutter_starter_kit/l10n/generated/app_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:mocktail/mocktail.dart';
 
 /// [AuthRepository] 를 mocktail 로 대체하기 위한 Mock.

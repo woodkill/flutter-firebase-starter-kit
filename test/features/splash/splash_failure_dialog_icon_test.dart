@@ -6,7 +6,6 @@
 // 보이면 대비 시험이 실패해 알려 준다. 뒤집은 오류 상자 팔레트는 errorContainer
 // 짝만 서로 바꿔 아이콘이 그 짝에 기대지 않는지 본다.
 
-import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_starter_kit/core/config/auth_retry_config.dart';
 import 'package:flutter_starter_kit/core/config/splash_config.dart';
@@ -21,6 +20,7 @@ import 'package:flutter_starter_kit/features/splash/presentation/splash_screen.d
 import 'package:flutter_starter_kit/l10n/generated/app_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:mocktail/mocktail.dart';
 
 /// 익명 로그인 실패를 돌려주는 인증 저장소 목.

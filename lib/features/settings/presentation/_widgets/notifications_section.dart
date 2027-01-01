@@ -3,8 +3,8 @@
 // heading + AsyncValueView(기본 loading · 오류 배너 + 재시도 · SwitchListTile).
 // 스위치 값 = OS 알림 권한 ∧ 로컬 opt-in (notifier). 처리 중에는 스위치를
 // 비활성화하고 값은 이전 값을 유지한다(낙관적 표시 없음 · 성공 SnackBar 없음).
-import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../../../../core/error/app_exception.dart';
 import '../../../../core/l10n/l10n_extensions.dart';

@@ -9,12 +9,12 @@
 // 로고(Google)는 그 상자대로 그리는지(`BoxFit.contain`)도 함께 본다 — 그린
 // 그림의 화소 크기는 golden 이 지킨다.
 
-import 'package:flutter/material.dart';
 import 'package:flutter_starter_kit/core/theme/app_theme.dart';
 import 'package:flutter_starter_kit/core/theme/brand_focus_wrapper.dart';
 import 'package:flutter_starter_kit/features/auth/presentation/_widgets/branded_social_button.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// 이름 붙은 생성자 6개가 함께 갖는 모양.
 typedef _IconBuilder =
@@ -476,7 +476,14 @@ void main() {
       final finder = find.bySemanticsLabel('Link LINE');
       expect(finder, findsOneWidget);
       expect(tester.getSemantics(finder).getSemanticsData().tooltip, isEmpty);
-      expect(find.byTooltip('Link LINE'), findsOneWidget);
+      // `find.byTooltip` 은 semantics 에서 뺀 툴팁을 `flutter/material.dart` 의 타입으로만
+      // 찾는다 — `material_ui` 의 툴팁은 타입과 문구로 직접 찾는다.
+      expect(
+        find.byWidgetPredicate(
+          (widget) => widget is Tooltip && widget.message == 'Link LINE',
+        ),
+        findsOneWidget,
+      );
       semantics.dispose();
     });
   });

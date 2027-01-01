@@ -3,10 +3,10 @@
 // 크기는 호출부가 넘긴 지름을 그대로 따르고, 선 굵기는 지름과 상관없이
 // 2 로 고정된다.
 
-import 'package:flutter/material.dart';
 import 'package:flutter_starter_kit/core/theme/app_theme.dart';
 import 'package:flutter_starter_kit/shared/widgets/small_progress_indicator.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// [child] 를 앱 라이트 테마 화면 가운데에 pump 한다.
 Future<void> pumpWithAppTheme(WidgetTester tester, Widget child) async {

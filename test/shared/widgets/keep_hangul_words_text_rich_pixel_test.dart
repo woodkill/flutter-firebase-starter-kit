@@ -14,9 +14,9 @@
 // 않고 `String.fromCharCode` 로 만들며, 실패 문구에는 `<WJ>` 로 바꿔 보인다.
 
 import 'package:flutter/foundation.dart' show listEquals;
-import 'package:flutter/material.dart';
 import 'package:flutter_starter_kit/shared/widgets/keep_hangul_words_text.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../../helpers/cjk_test_fonts.dart';
 import '../../helpers/keep_hangul_words_render_probe.dart';

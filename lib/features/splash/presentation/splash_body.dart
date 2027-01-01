@@ -6,8 +6,8 @@
 // 화면으로 넘어갈 때 배경 · 로고가 이어져 보인다.
 // `test/infrastructure/native_splash_yaml_test.dart` 가 두 곳의 값을 대조한다.
 // 안내: `docs/guide.md` 「스플래시 바꾸기」.
-import 'package:flutter/material.dart';
 import 'package:gap/gap.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../../../core/l10n/l10n_extensions.dart';
 import '../../../core/theme/theme_extensions.dart';

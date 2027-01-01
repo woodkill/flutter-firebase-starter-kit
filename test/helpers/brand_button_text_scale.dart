@@ -11,10 +11,10 @@
 // - 폭과 줄 높이는 위젯 테스트 기본 글꼴 기준이다. 이 글꼴은 글자마다 1em
 //   정사각형이라 영문 폭은 실제 글꼴보다 넓고 줄 높이는 낮게 잡힌다.
 
-import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_starter_kit/features/auth/presentation/_widgets/branded_social_button.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// 화면 테스트가 도는 언어 — ko 먼저, en, ja.
 const List<Locale> kBrandScaleLocales = <Locale>[

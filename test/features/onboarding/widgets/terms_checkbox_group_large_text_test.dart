@@ -14,12 +14,12 @@
 // 프로세스 전역이라 기존 terms_checkbox_group_test.dart 의 측정을 바꾸지 않게
 // 파일을 나눈다.
 
-import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_starter_kit/core/theme/app_theme.dart';
 import 'package:flutter_starter_kit/features/onboarding/presentation/_widgets/terms_checkbox_group.dart';
 import 'package:flutter_starter_kit/l10n/generated/app_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../../../helpers/app_font.dart';
 import '../../../helpers/keep_hangul_words_finder.dart';

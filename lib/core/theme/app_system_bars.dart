@@ -20,8 +20,8 @@
 library;
 
 import 'package:flutter/foundation.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// 내비게이션 바 막 색 · 아이콘 밝기를 정할 기준 밝기를 돌려준다.
 ///

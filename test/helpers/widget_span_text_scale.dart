@@ -24,8 +24,8 @@
 // 측정 줄 보기: `--dart-define=WIDGET_SPAN_SCALE_REPORT=true` 를 붙여 돌리면
 // 이름마다 `MEASURE` 줄을 출력한다.
 
-import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// Android 14+ 비선형 글자 배율을 흉내 낸 [TextScaler] — 작은 글자를 더 키운다.
 ///

@@ -5,9 +5,9 @@
 //   계정 표시용 provider label (settings linkedProviders + account linking
 //   sheet provider 텍스트) 의 audit trail 확장.
 
-import 'package:flutter/material.dart';
 import 'package:flutter_starter_kit/l10n/generated/app_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// ARB↔HIG/BI 양방향 회귀 가드 — Phase 13.1 D-77~D-83 (R6/R7 covers).
 ///

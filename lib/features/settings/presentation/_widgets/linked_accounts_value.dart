@@ -14,7 +14,7 @@
 // 공백 `TextSpan` 이다 — 줄은 쉼표 뒤에서만 바뀌고 라벨 내부에서는 끊기지
 // 않는다. 밑줄은 기존 값 스타일에 decoration 만 더해 행 높이 · 줄바꿈 위치를
 // 바꾸지 않는다 (새 색 · 새 크기 0).
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../../../../l10n/generated/app_localizations.dart';
 

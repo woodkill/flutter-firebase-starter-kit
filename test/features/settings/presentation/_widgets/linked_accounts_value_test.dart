@@ -5,11 +5,11 @@
 // 그린다. fixture 는 두 종류를 섞어 한 값에 같이 그리되, 시험은 종류별로
 // 그 종류의 이름만 잰다 — 한 지점만 망가지면 그 종류 시험만 실패한다.
 
-import 'package:flutter/material.dart';
 import 'package:flutter_starter_kit/features/settings/presentation/_widgets/linked_accounts_value.dart';
 import 'package:flutter_starter_kit/l10n/generated/app_localizations_ko.dart';
 import 'package:flutter_starter_kit/shared/auth/provider_label_formatter.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../../../../helpers/widget_span_text_scale.dart';
 

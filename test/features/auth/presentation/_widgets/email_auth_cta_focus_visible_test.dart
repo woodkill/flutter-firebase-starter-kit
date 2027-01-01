@@ -20,12 +20,12 @@
 // 분업: 그 file 은 provider 버튼의 hardcode outline, 본 file 은 M3 토큰
 // 경유 CTA 의 overlay 를 각각 담당한다.
 
-import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_starter_kit/core/theme/app_theme.dart';
 import 'package:flutter_starter_kit/features/auth/presentation/_widgets/email_auth_cta.dart';
 import 'package:flutter_starter_kit/l10n/generated/app_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// [EmailAuthCta] 를 [brightness] 테마로 단독 pump 한다.
 ///

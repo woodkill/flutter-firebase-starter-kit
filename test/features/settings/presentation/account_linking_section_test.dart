@@ -27,7 +27,6 @@
 // 흐름 시험이 「{provider} 연결」 글자를 찾는다. 기본 모양(아이콘 줄)의 흐름은
 // `account_linking_icon_row_test.dart` 가 맡는다.
 
-import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_starter_kit/core/auth/auth_strategies_registry.dart';
 import 'package:flutter_starter_kit/core/auth/auth_strategy.dart';
@@ -48,6 +47,7 @@ import 'package:flutter_starter_kit/features/settings/presentation/_widgets/acco
 import 'package:flutter_starter_kit/l10n/generated/app_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:mocktail/mocktail.dart';
 
 import '../../../helpers/brand_button_text_scale.dart';

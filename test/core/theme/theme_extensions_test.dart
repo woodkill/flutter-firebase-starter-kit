@@ -1,4 +1,3 @@
-import 'package:flutter/material.dart';
 import 'package:flutter_starter_kit/core/theme/app_colors.dart';
 import 'package:flutter_starter_kit/core/theme/app_elevation.dart';
 import 'package:flutter_starter_kit/core/theme/app_icon_sizes.dart';
@@ -10,6 +9,7 @@ import 'package:flutter_starter_kit/core/theme/app_typography.dart';
 import 'package:flutter_starter_kit/core/theme/theme_extensions.dart';
 import 'package:flutter_starter_kit/l10n/generated/app_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
 
 void main() {
   group('ThemeX', () {

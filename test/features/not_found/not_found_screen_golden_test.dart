@@ -8,10 +8,10 @@
 // 동일해야 한다(`cmp`). 다르면 승격이 본문을 바꾼 것이므로 채택 PNG 를 덮어쓰지
 // 말고 원인을 먼저 찾는다.
 
-import 'package:flutter/material.dart';
 import 'package:flutter_starter_kit/features/not_found/presentation/not_found_screen.dart';
 import 'package:flutter_starter_kit/l10n/generated/app_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../../helpers/keep_hangul_words_finder.dart';
 import '../settings/presentation/settings_golden_harness.dart';

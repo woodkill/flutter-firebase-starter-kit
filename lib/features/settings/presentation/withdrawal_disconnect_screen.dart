@@ -16,10 +16,10 @@
 // 진행 오버레이(`SessionEndingOverlay` · 「탈퇴 처리 중…」 — quick 261011-e6c)다.
 import 'dart:async';
 
-import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:gap/gap.dart';
 import 'package:go_router/go_router.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../../../core/auth/auth_strategy.dart';
 import '../../../core/auth/provider_id.dart';

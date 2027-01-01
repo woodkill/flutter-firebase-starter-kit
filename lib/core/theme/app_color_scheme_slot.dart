@@ -1,5 +1,5 @@
 // 색 역할 자리의 입력 객체와 builder 꼴 — 킷 파일이다(내 색 역할은 app_color_scheme.dart 에 둔다).
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// 시드 팔레트를 받아 테마에 쓸 팔레트를 돌려주는 함수 꼴이다.
 ///

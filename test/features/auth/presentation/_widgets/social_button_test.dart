@@ -22,7 +22,6 @@
 //   IgnorePointer 패턴 0 검증.
 // - Kakao 6 deferred RED → GREEN 전환 (자상 PNG + BrandedSocialButton 위임).
 
-import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_starter_kit/core/auth/auth_strategy.dart';
 import 'package:flutter_starter_kit/core/auth/provider_id.dart';
@@ -32,6 +31,7 @@ import 'package:flutter_starter_kit/features/auth/presentation/_widgets/social_b
 import 'package:flutter_starter_kit/l10n/generated/app_localizations.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// 테스트용 fake [AuthStrategy].
 ///
