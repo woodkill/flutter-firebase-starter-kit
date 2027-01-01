@@ -14,6 +14,7 @@ import 'features/auth/presentation/_widgets/session_ending_overlay.dart';
 import 'features/notifications/application/notification_settings_notifier.dart';
 import 'features/notifications/application/notification_tap_handler.dart';
 import 'l10n/generated/app_localizations.dart';
+import 'shared/widgets/legacy_material_bridge.dart';
 
 /// 앱의 루트 위젯.
 ///
@@ -93,10 +94,14 @@ class App extends ConsumerWidget {
       // 진행 중이 아닐 때는 child 를 같은 크기 제약으로 그대로 그린다.
       // 그 바깥을 내비게이션 바 기본 값 영역이 감싸 스플래시가 바꾼 값을 되돌린다.
       // 막는 화면 덮개는 진행 오버레이 바깥이라 막는 화면이 늘 맨 위다.
-      builder: (context, child) => AppSystemBarsRegion(
-        child: AppBlockOverlay(
-          screenBuilder: appBlockScreenBuilder,
-          child: SessionEndingOverlay(child: child ?? const SizedBox.shrink()),
+      builder: (context, child) => LegacyMaterialBridge(
+        child: AppSystemBarsRegion(
+          child: AppBlockOverlay(
+            screenBuilder: appBlockScreenBuilder,
+            child: SessionEndingOverlay(
+              child: child ?? const SizedBox.shrink(),
+            ),
+          ),
         ),
       ),
     );

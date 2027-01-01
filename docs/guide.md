@@ -469,6 +469,7 @@ class MemoEditor extends _$MemoEditor {
 - 목록 · 불러오기 실패(「다시 시도」 버튼)는 킷의 `AsyncValueView` 가, 삭제 실패는 `showErrorSnackBar` 가 그린다.
 - 여러 줄이 될 수 있는 한국어 문구는 `Text` 대신 `KeepHangulWordsText` 로 그린다 — [한국어 문구 줄바꿈](#한국어-문구-줄바꿈).
 - 화면 · 위젯 · 테마 파일은 `package:material_ui/material_ui.dart` 를 import 한다 — `package:flutter/material.dart` 는 사용 중단이라 `fvm flutter analyze` 가 실패한다.
+  - 아직 그것을 쓰는 외부 패키지를 더했으면 [호환 장치](#8-호환-장치--fluttermaterialdart-를-쓰는-외부-패키지) 를 본다.
 
 ```dart
 import 'dart:async';
@@ -1969,6 +1970,30 @@ LayoutBuilder(
 
 - `copyWith(extensions:)` 로 `AppRadius` 의 `xl` 을 바꿔도 아래 시트 모서리는 그대로다 — 시트까지 바꾸려면 `lib/core/theme/app_radius.dart` 의 기본값을 고치거나 `bottomSheetTheme` 도 함께 바꾼다.
 - 자체 `ThemeData` 를 쓰면 `AppTheme` 의 `bottomSheetTheme` 를 함께 옮긴다 — 없으면 킷 시트에 손잡이가 그려지지 않는다.
+
+### 8. 호환 장치 — `flutter/material.dart` 를 쓰는 외부 패키지
+
+킷은 화면을 `package:material_ui` 로 그리고, 아직 `package:flutter/material.dart` 를 쓰는 외부 패키지를 위해 `lib/app.dart` 맨 바깥에 호환 장치 `LegacyMaterialBridge`(`lib/shared/widgets/legacy_material_bridge.dart`)를 둔다.
+- 그 패키지의 위젯도 앱의 색 · 글꼴 · 기본 문구(「취소」 · 「복사」 등)로 그려진다 — 패키지를 더할 때 내 화면에서 할 일은 없다.
+- 컴포넌트 테마(`cardTheme` 등)와 킷의 토큰(`context.appColors` 등)은 그 패키지에 전달되지 않는다.
+
+**패키지의 위젯이 오류를 내면**
+
+- `No Material widget found` → 그 위젯만 `flutter/material.dart` 의 `Material(type: MaterialType.transparency)` 로 감싼다.
+  - `InkWell` · `ListTile` · `TextField` 가 그렇다. release 빌드의 `InkWell` 은 누르는 순간 오류가 난다.
+- `No ScaffoldMessenger widget found` 처럼 `Scaffold` · `ScaffoldMessenger` 를 찾는 오류 → 감싸서 풀 수 없다.
+  - 패키지를 `material_ui` 를 쓰는 판으로 올린다.
+
+**그 패키지를 그리는 시험**
+
+- 시험의 `MaterialApp` 에도 `builder: (context, child) => LegacyMaterialBridge(child: child!)` 를 넣는다.
+- 패키지의 위젯을 타입으로 찾을 때는 `flutter/material.dart` 의 타입으로 찾는다 — `material_ui` 의 같은 이름으로는 찾지 못한다.
+
+**빼기** — 앱이 쓰는 패키지가 모두 `material_ui` 로 옮기면 지운다.
+
+- `lib/app.dart` 의 `LegacyMaterialBridge(` 한 겹과 import 를 지운다.
+  - 내 시험의 `builder` 에 넣은 것도 함께 지운다.
+- `lib/shared/widgets/legacy_material_bridge.dart` 와 `test/shared/widgets/legacy_material_bridge_test.dart` 를 지운다.
 
 ### 확인 방법
 
