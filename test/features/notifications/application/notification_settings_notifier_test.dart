@@ -632,7 +632,7 @@ void main() {
       final container = ProviderScope.containerOf(
         tester.element(find.byType(App)),
       );
-      expect(container.exists(notificationSettingsProvider), isTrue);
+      expect(container.read(notificationSettingsProvider.exists), isTrue);
       expect(container.read(notificationSettingsProvider).value, isFalse);
 
       _simulateResume();

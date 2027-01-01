@@ -97,7 +97,7 @@ dependencies:
   image_picker_android: ^0.8.13+23
   image_picker_platform_interface: ^2.11.1
   intl: ^0.20.2
-  json_annotation: ^4.11.0
+  json_annotation: ^4.12.0
   kakao_flutter_sdk_user: ^2.0.0+1
 
   # Phase 16.2 — Naver 로그인 플러그인 (Custom Token 방식). unverified publisher
@@ -128,11 +128,11 @@ dev_dependencies:
 
   flutter_test:
     sdk: flutter
-  freezed: ^3.2.5
+  freezed: ^4.0.1
 
   # 설정 위저드의 앱 아이콘 생성 — 앱(`lib/`)은 import 하지 않는다(위저드 `tool/setup/icons/` 와 그 시험만).
   image: ^4.8.0
-  json_serializable: ^6.13.0
+  json_serializable: ^6.15.2
   mocktail: ^1.0.4
   riverpod_generator: ^4.0.3
 
