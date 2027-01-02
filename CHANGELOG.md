@@ -14,6 +14,8 @@
 
 ## [Unreleased]
 
+## [1.0.0-rc.27] - 2027-01-02
+
 ### 사용자 조치
 
 이 판은 Flutter 를 3.50.4 로 올리고 화면 코드의 material 패키지를 `package:material_ui` 로 바꾼다. 내 화면과 시험도 이 판을 받을 때 함께 옮긴다(필수). 옮기지 않으면 `fvm flutter analyze` 가 실패하고, 킷 테마를 쓰는 내 시험이 컴파일되지 않는다. 아래를 순서대로 한다.
@@ -541,7 +543,8 @@
 - 앱 ID 변경 도구(`bin/rename.dart`)가 Android 앱 ID · iOS 번들 ID · 앱 이름 · Firebase 프로젝트 ID 접두어를 새 값으로 바꾼다(미리 보기가 기본).
 - 정적 분석: woody_lints · riverpod_lint 규칙으로 코드를 검사한다.
 
-[Unreleased]: https://github.com/woodkill/flutter-firebase-starter-kit/compare/v1.0.0-rc.26...HEAD
+[Unreleased]: https://github.com/woodkill/flutter-firebase-starter-kit/compare/v1.0.0-rc.27...HEAD
+[1.0.0-rc.27]: https://github.com/woodkill/flutter-firebase-starter-kit/releases/tag/v1.0.0-rc.27
 [1.0.0-rc.26]: https://github.com/woodkill/flutter-firebase-starter-kit/releases/tag/v1.0.0-rc.26
 [1.0.0-rc.25]: https://github.com/woodkill/flutter-firebase-starter-kit/releases/tag/v1.0.0-rc.25
 [1.0.0-rc.24]: https://github.com/woodkill/flutter-firebase-starter-kit/releases/tag/v1.0.0-rc.24
