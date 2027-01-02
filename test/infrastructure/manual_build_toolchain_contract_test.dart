@@ -622,4 +622,179 @@ void main() {
       skip: skipUnlessMaintainerTree(),
     );
   });
+
+  // 가이드 · 처음 설치 안내가 적은 판 · 핀 값을 설정 파일 · 실행 중인 Dart 와
+  // 견주고, 두 문서가 함께 적는 Xcode 하한은 서로 견준다. 값은 모두 파일에서
+  // 읽는다.
+  group('가이드 판 · 핀 값 계약 (T-42-DOCS)', () {
+    /// [text] 에서 [pattern] 이 정확히 한 번 맞는지 단언하고 그 결과를 돌려준다.
+    RegExpMatch expectSingleMatch(String text, RegExp pattern, String reason) {
+      final List<RegExpMatch> matches = pattern.allMatches(text).toList();
+      expect(matches, hasLength(1), reason: reason);
+      return matches.single;
+    }
+
+    test(
+      'T-42-DOCS-01: SPM ② 핀 표의 고정 버전과 핀 수가 Package.resolved 와 같다',
+      () {
+        final resolved =
+            jsonDecode(readTrackedFile(_packageResolvedPath))
+                as Map<String, Object?>;
+        final List<Map<String, Object?>> pins =
+            (resolved['pins']! as List<Object?>).cast<Map<String, Object?>>();
+        expect(
+          pins,
+          isNotEmpty,
+          reason: '$_packageResolvedPath 의 pins 가 비었다 — 핀 해석 결과를 되살린다',
+        );
+
+        final List<List<String>> rows = _collectDataRows(
+          collectTableLines(spmSection, _pinTableHeader),
+        );
+        expect(
+          rows,
+          isNotEmpty,
+          reason: 'SPM ② 에서 「$_pinTableHeader」 표를 찾지 못했다 — 표 머리글을 맞춘다',
+        );
+        for (final cells in rows) {
+          final String identity = cells[0].replaceAll('`', '');
+          final List<Map<String, Object?>> matched = pins
+              .where((Map<String, Object?> p) => p['identity'] == identity)
+              .toList();
+          expect(
+            matched,
+            hasLength(1),
+            reason:
+                '핀 표의 `$identity` 핀이 $_packageResolvedPath 에 정확히 1개여야 '
+                '한다 — 표의 identity 를 파일에 맞춘다',
+          );
+          final state = matched.single['state']! as Map<String, Object?>;
+          expect(
+            cells[1].replaceAll('*', ''),
+            state['version'],
+            reason:
+                '핀 표 `$identity` 행의 고정 버전이 $_packageResolvedPath 의 값과 '
+                '다르다 — 표를 파일에 맞춘다',
+          );
+        }
+
+        // 절이 핀 수를 적는 네 자리 — 핀이 늘거나 줄면 함께 고친다. 가이드에서
+        // 자리를 없애면 이 목록에서도 뺀다.
+        final countSites = <({RegExp pattern, String label})>[
+          (pattern: RegExp(r'(\d+)개\s*핀의'), label: '진실원 표의 「N개 핀의」'),
+          (pattern: RegExp(r'핀\s*(\d+)개\s*가운데'), label: '본문의 「핀 N개 가운데」'),
+          (
+            pattern: RegExp(r"jq\s+'\.pins\s*\|\s*length'[^\n#]*#\s*(\d+)"),
+            label: '핀 수 확인 명령의 출력 견본 「# N」',
+          ),
+          (
+            pattern: RegExp(r'(\d+)개\s*중\s*\d+개가\s*어긋난다'),
+            label: '본문의 「N개 중 …개가 어긋난다」',
+          ),
+        ];
+        for (final site in countSites) {
+          final RegExpMatch match = expectSingleMatch(
+            spmSection,
+            site.pattern,
+            'SPM ② 에 ${site.label} 자리가 정확히 한 번 있어야 한다',
+          );
+          expect(
+            int.parse(match.group(1)!),
+            pins.length,
+            reason:
+                '${site.label} 의 수가 $_packageResolvedPath 의 핀 수와 다르다 '
+                '— 그 자리를 파일에 맞춘다',
+          );
+        }
+      },
+      // 사용자는 SPM ② 「상향 절차」 로 핀을 올리는 것이 정상이라 값이 바뀐다 —
+      // 킷의 값을 적은 안내이므로 유지보수자 트리에서만 돈다.
+      skip: skipUnlessMaintainerTree(),
+    );
+
+    test(
+      'T-42-DOCS-02: Flutter SDK 상향 절의 Flutter · Dart 판이 .fvmrc · 실행 중인 Dart 와 같다',
+      () {
+        final String section = sliceMarkdownSection(
+          guide,
+          '## Flutter SDK 상향 (FVM)',
+          maxLevel: 2,
+        );
+        final RegExpMatch sentence = expectSingleMatch(
+          section,
+          RegExp(
+            r'킷의\s+지금\s+Flutter\s*는\s+'
+            r'\*\*(\d+\.\d+\.\d+)\(Dart\s+(\d+\.\d+\.\d+)\)\*\*\s*다\.',
+          ),
+          '상향 절에 「킷의 지금 Flutter 는 **X(Dart Y)** 다.」 문장이 정확히 한 번 '
+          '있어야 한다',
+        );
+        final RegExpMatch pinRow = expectSingleMatch(
+          section,
+          RegExp(
+            r'^\|\s*`\.fvmrc`\s*\|\s*'
+            r'`\{\s*"flutter"\s*:\s*"(\d+\.\d+\.\d+)"\s*\}`\s*\|',
+            multiLine: true,
+          ),
+          '상향 절 ① 표에 `.fvmrc` 행이 정확히 한 번 있어야 한다',
+        );
+        final fvmrc =
+            jsonDecode(readTrackedFile('.fvmrc')) as Map<String, Object?>;
+
+        expect(
+          sentence.group(1),
+          fvmrc['flutter'],
+          reason: '상향 절 문장의 Flutter 판이 .fvmrc 와 다르다 — 문장을 맞춘다',
+        );
+        expect(
+          sentence.group(2),
+          Platform.version.split(' ').first,
+          reason:
+              '상향 절 문장의 Dart 판이 실행 중인 Dart 와 다르다 — 문장을 '
+              '.fvmrc 의 Flutter 가 싣는 Dart 에 맞춘다',
+        );
+        expect(
+          pinRow.group(1),
+          fvmrc['flutter'],
+          reason: '상향 절 ① 표 `.fvmrc` 행의 판이 .fvmrc 와 다르다 — 표를 맞춘다',
+        );
+      },
+      // 사용자는 가이드 절차로 Flutter 를 올려 .fvmrc 가 바뀌는 것이 정상이다 —
+      // 킷의 판을 적은 안내이므로 유지보수자 트리에서만 돈다.
+      skip: skipUnlessMaintainerTree(),
+    );
+
+    test(
+      'T-42-DOCS-03: 처음 설치 안내의 Xcode 하한이 가이드 ⑥ 의 Xcode 하한과 같다',
+      () {
+        final RegExpMatch guideFloor = expectSingleMatch(
+          sliceMarkdownSection(guide, '### ⑥ iOS 환경 요구치', maxLevel: 3),
+          RegExp(
+            r'^-\s*Xcode:\s*\*\*(\d+(?:\.\d+)*)\s*이상\*\*이\s*필요하다\.',
+            multiLine: true,
+          ),
+          '가이드 ⑥ 에 「- Xcode: **N 이상**이 필요하다.」 줄이 정확히 한 번 있어야 '
+          '한다',
+        );
+        final RegExpMatch setupFloor = expectSingleMatch(
+          readTrackedFile('docs/setup.md'),
+          RegExp(
+            r'^-\s*\*\*Xcode\s+(\d+(?:\.\d+)*)\s*이상\*\*\s*—',
+            multiLine: true,
+          ),
+          'docs/setup.md 에 「- **Xcode N 이상** — 」 줄이 정확히 한 번 있어야 한다',
+        );
+        expect(
+          setupFloor.group(1),
+          guideFloor.group(1),
+          reason:
+              'docs/setup.md 의 Xcode 하한이 가이드 ⑥ 과 다르다 — 두 문서를 같은 '
+              '판으로 맞춘다',
+        );
+      },
+      // 사용자는 의존성을 올리며 자기 문서의 하한을 바꿀 수 있다 — 킷의 두 문서가
+      // 같은 값을 적는지는 유지보수자 트리에서만 본다.
+      skip: skipUnlessMaintainerTree(),
+    );
+  });
 }
