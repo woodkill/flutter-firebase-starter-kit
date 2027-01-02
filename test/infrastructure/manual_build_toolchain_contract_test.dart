@@ -425,7 +425,7 @@ void main() {
             body03,
             contains(key),
             reason:
-                '지도가 T-176-ANDROID-03 에서 고치라고 안내하는 `$key` 단언이 그 test '
+                '지도가 T-176-ANDROID-03 으로 가리키는 `$key` 단언이 그 test '
                 '본문에 없다',
           );
         }
