@@ -9,13 +9,13 @@ import com.linusu.flutter_web_auth_2.FlutterWebAuth2Plugin
 /**
  * flutter_web_auth_2 의 Custom Tab fallback 콜백을 받는 킷 소유 relay Activity (G-16.5-2).
  *
- * **왜** — upstream 콜백 Activity 의 Custom Tab 닫기는 인증 관리 Activity 를
- * CLEAR_TOP|SINGLE_TOP 으로 NEW_TASK 없이 다시 띄우는 **같은 task 전용** 설계다.
- * 킷의 MainActivity(Flutter 템플릿) 와 콜백 수신 Activity 는 둘 다 빈 taskAffinity 라
- * 브라우저가 띄운 콜백 Activity 는 항상 새 task 에 떨어지고, 원본 인증 관리 Activity 와
- * 그 위 Custom Tab 이 있는 main task 에 닿지 못해 tab 이 검은 화면으로 남는다.
- * upstream #158 OPEN · 5.1.0 = 6.0.0-alpha.8 = master 해당 파일 byte 동일 ·
- * SM-S942N Samsung Internet 30(Auth Tab 미지원) 실측.
+ * **왜** — 킷의 MainActivity(Flutter 템플릿) 와 콜백 수신 Activity 는 둘 다 빈
+ * taskAffinity 라 브라우저가 띄운 콜백 Activity 는 항상 새 task 에 떨어지고, 원본 인증
+ * 관리 Activity 와 그 위 Custom Tab 은 main task 에 있다. upstream 콜백 Activity 는
+ * 6.0.0 부터 다른 task 의 tab 도 닫지만 Android 10 에서는 tab 이 검은 화면으로 남는다
+ * (upstream issue 229 · open). 킷의 minSdk 는 24 라, MainActivity 를 앞으로 되돌리는 다른
+ * 방법으로 tab 을 걷는 이 relay 를 둔다. 6.0.0 앞의 판에서 tab 이 남는 것은 SM-S942N
+ * Samsung Internet 30(Auth Tab 미지원)에서 실측했다.
  *
  * **무엇** —
  * 1. intent data 의 scheme 으로 플러그인 대기 호출을 꺼내 URL 을 success 로 넘긴다
@@ -61,8 +61,8 @@ import com.linusu.flutter_web_auth_2.FlutterWebAuth2Plugin
  *
  * **유지보수** — flutter_web_auth_2 상향 시 upstream 콜백 Activity 와 플러그인 companion
  * 의 callbacks map 이 그대로인지 확인한다. callbacks 가 사라지면 이 파일의 빌드가
- * 실패한다(조용한 실패 아님 — P-03). upstream 이 #158 을 고치면 README 의 콜백 Activity
- * 선언으로 되돌리고 이 파일을 지울 수 있다.
+ * 실패한다(조용한 실패 아님 — P-03). upstream 이 Android 10 의 tab 닫기(issue 229)까지
+ * 고치면 README 의 콜백 Activity 선언으로 되돌리고 이 파일을 지울 수 있다.
  */
 class WebAuthCallbackActivity : Activity() {
 

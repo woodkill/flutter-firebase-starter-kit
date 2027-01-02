@@ -174,8 +174,10 @@ class NaverWebAuthClient {
         _logArrival('cancel', watch);
         return null;
       }
-      // FAILED · EUNKNOWN · ACQUIRE_ROOT_VIEW_CONTROLLER_FAILED — 플러그인
-      // 정의 code 라 로그에 실어도 사용자 정보가 아니다.
+      // FAILED · NO_BROWSER · SECURITY_EXCEPTION · AUTH_TAB_FAILED ·
+      // AUTH_TAB_VERIFICATION_FAILED · AUTH_TAB_VERIFICATION_TIMED_OUT ·
+      // EUNKNOWN · ACQUIRE_ROOT_VIEW_CONTROLLER_FAILED — 플러그인 정의 code 라
+      // 로그에 실어도 사용자 정보가 아니다.
       _logArrival('error', watch, code: e.code);
       rethrow;
     }
