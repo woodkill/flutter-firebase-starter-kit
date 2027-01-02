@@ -34,6 +34,7 @@ Flutter + Firebase 앱을 시작하는 Starter Kit 이다. 인증 · 다국어 �
 **환경:** macOS 와 터미널 앱 · Google 계정 · 결제 수단이 있어야 한다.
 - 결제 수단은 Firebase 프로젝트를 Blaze(종량제) 요금제에 연결하는 데 필요하다.
 - Homebrew 와 Xcode 가 없으면 위저드가 설치 방법을 알려 주고 끝난다 — 설치한 뒤 같은 명령을 다시 실행한다.
+- 이미 있는 Xcode 의 판은 위저드가 확인하지 않는다 — [시작 전 준비](docs/setup.md#시작-전-준비)에 적힌 판보다 낮으면 먼저 올린다.
 - 개발자 도구가 한 번도 설치되지 않은 Mac 에서는 처음 `git clone` 을 실행할 때 macOS 가 Command Line Tools 설치 창을 띄운다 — 「설치」 를 누르고 끝나면 같은 `git clone` 명령을 다시 실행한다.
 
 앱 저장소를 만든 뒤 dev flavor 를 띄우기까지 명령은 `./setup.sh` 하나다.
