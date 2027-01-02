@@ -14,6 +14,94 @@
 
 ## [Unreleased]
 
+### 사용자 조치
+
+이 판은 Flutter 를 3.50.4 로 올리고 화면 코드의 material 패키지를 `package:material_ui` 로 바꾼다. 내 화면과 시험도 이 판을 받을 때 함께 옮긴다(필수). 옮기지 않으면 `fvm flutter analyze` 가 실패하고, 킷 테마를 쓰는 내 시험이 컴파일되지 않는다. 아래를 순서대로 한다.
+
+1. **merge 전에 준비한다.**
+   - 커밋하지 않은 변경이 없는지 보고, 지금 판에서 `fvm flutter analyze` 와 `fvm flutter test` 가 통과하는지 확인한다.
+   - Xcode 가 26.2 보다 낮으면 올린다 — 낮으면 iOS 빌드가 실패한다. `android/` 를 Android Studio 로 연다면 Android Studio 를 2026.1.2 이상으로 올린다.
+2. **merge 하고 충돌을 푼다.**
+   - import 줄만 든 충돌 블록은 내 쪽을 받는다 — 옛 import 는 4단계가 옮긴다. 사용자 소유 표면의 40행(`lib/features/splash/presentation/splash_body.dart` · `test/features/splash/splash_body_test.dart`) · 41행(`lib/core/theme/app_color_scheme.dart`) · 18행(`lib/features/home/presentation/home_body.dart`)도 킷이 import 줄만 바꿨다. import 와 그 바로 옆 줄을 고치지 않았다면 충돌이 없다.
+   - 앱 패키지 폴더의 `WebAuthCallbackActivity.kt`(8행)는 킷이 주석만 바꿨다. 폴더를 옮긴 앱도 충돌 없이 합쳐지고, 그 주석을 고쳐 충돌이 났으면 내 쪽을 받는다.
+   - `pubspec.yaml` 은 내가 더한 패키지 줄을 남기고, 나머지는 킷 줄을 받는다. 패키지 줄은 이름의 알파벳 순서로 둔다 — 어긋나면 `fvm flutter analyze` 가 실패한다.
+   - `pubspec.lock` 은 킷 판을 받는다(`git checkout --theirs -- pubspec.lock`). 내 쪽을 받으면 3단계의 코드 생성이 실패한다 — 옛 `build_runner` 와 서로 맞지 않는 새 `analyzer` 가 함께 잡힌다. 지우고 다시 만들지도 않는다 — 다이얼로그 · 시트의 막 진하기와 닫기 동작이 달라진 `material_ui` 새 판이 들어온다.
+   - `firebase_database` · `firebase_performance` 처럼 킷에 없는 FlutterFire 패키지를 더했으면 `firebase_core` 5 를 쓰는 판으로 올린다(예: `firebase_database: ^13.2.0`). `dependency_overrides` 로 옛 Firebase 판을 묶어 두었으면 그 줄을 지운다. 그대로 두면 `pub get` 이 `version solving failed` 로 멈춘다.
+   - `lib/app.dart` 를 `DynamicColorBuilder` 로 감쌌으면 충돌 블록은 킷 쪽을 받고 다시 감싼다. `dynamic_color` 는 `^2.1.0` 으로 올린다 — 1.x 는 색 타입이 달라 분석 오류가 난다.
+3. **SDK 와 생성 코드를 맞춘다.**
+
+   ```bash
+   fvm install 3.50.4 --skip-pub-get
+   fvm use 3.50.4 --skip-pub-get
+   git checkout -- .vscode/settings.json
+   fvm flutter pub get
+   fvm dart run build_runner build --delete-conflicting-outputs
+   ```
+
+4. **내 코드를 옮긴다.** 순서를 바꾸지 않는다.
+   - 먼저 import 를 바꾼다.
+
+     ```bash
+     fvm dart fix --apply --code=migrate_design_widgets
+     ```
+
+   - 번역 대리자를 직접 적은 파일을 찾는다.
+
+     ```bash
+     git grep -l 'package:flutter_localizations/flutter_localizations.dart' -- lib test
+     ```
+
+     나온 파일마다 그 import 를 지우고 `GlobalMaterialLocalizations.delegate` · `GlobalWidgetsLocalizations.delegate` · `GlobalCupertinoLocalizations.delegate` 세 줄을 `...GlobalMaterialLocalizations.delegates` 한 줄로 바꾼다.
+   - 나머지를 고친다.
+
+     ```bash
+     fvm dart fix --apply
+     fvm flutter gen-l10n
+     fvm dart format lib test bin tool
+     git diff pubspec.yaml
+     ```
+
+     마지막 출력에 `any` 로 끝나는 줄이 새로 생겼으면 대리자를 덜 고친 것이다 — 그 줄을 지우고 위 검색을 다시 한다.
+   - 저장소 안에 `path:` 로 둔 패키지가 있으면 두 `dart fix` 가 그 파일까지 고친다. 함께 옮기려면 그 패키지 `pubspec.yaml` 의 `material_ui: any` 를 `material_ui: ^1.6.0` 으로 바꾼다. 그대로 두려면 `git checkout -- <패키지 폴더>` 로 되돌린다 — 이때는 그 파일마다 `fvm flutter analyze` 가 사용 중단을 알린다.
+5. **쓰는 것만 직접 고친다.**
+   - `FirebaseMessaging` 의 `getToken` · `deleteToken` · `onTokenRefresh` 는 사용 중단이라 분석이 실패한다. 서버가 토큰으로 보내는 동안은 까닭을 적은 줄과 `// ignore: deprecated_member_use` 를 그 위에 둔다.
+   - `ref.exists(p)` · `container.exists(p)` 는 `ref.read(p.exists)` · `container.read(p.exists)` 로 바꾼다.
+   - `@unfreezed` 모델 생성자 인자의 `final` 을 지운다.
+   - `lib/app.dart` 를 `DynamicColorBuilder` 로 감쌌으면 `contrastLevel: 1.0` 둘을 `contrastLevel: 1` 로 바꾸고, 그 테마 줄 위의 「소수로 적는다」 주석과 `// ignore: prefer_int_literals` 두 쌍을 지운다 — 코드 정리가 줄을 나누면 그 주석이 듣지 않아 분석이 `prefer_int_literals` 2건으로 실패한다.
+   - provider 의 `.future` 를 `on StateError` 로 잡는 코드는 `on ProviderDisposedException`(`package:flutter_riverpod/misc.dart`)으로 바꾼다. 분석은 이것을 알리지 않는다.
+   - `FirebaseAppCheck` 의 `activate` 에 `androidProvider` · `appleProvider` 를 넘기면 `providerAndroid` · `providerApple` 로 바꾼다.
+   - callable 의 `stream()` 오류를 `PlatformException` 으로 잡으면 `FirebaseFunctionsException` 으로 바꾼다. 분석은 이것을 알리지 않는다.
+   - Android 에서 `StreamBuilder` 를 없애 Storage 업로드를 멈추던 코드는 `UploadTask` 의 `cancel()` 을 부른다. 분석은 이것을 알리지 않는다.
+   - `android/app/build.gradle.kts` 의 `minSdk` 를 23 으로 적었으면 24 이상으로 올린다.
+   - `fvm flutter analyze` 에 riverpod_lint 진단이 새로 보이면 고친다 — 전에는 `fvm dart analyze` 에만 나왔다.
+6. **Android 빌드 스크립트를 본다.** 앱이나 플러그인이 옛 variant API 를 쓰면 Android 빌드가 멈춘다. 찾는 명령은 `docs/guide.md` 「Flutter SDK 상향 (FVM)」 ⑤ 의 「플러그인을 더할 때 — 새 DSL 검사」 에 있다.
+7. **iOS 의 Google 로그인 설정을 본다.** Google 을 켰는데 위저드의 「Google — iOS 쪽」 단계를 마치지 않았으면 `./setup.sh` 를 다시 실행해 그 단계까지 마친 뒤 iOS 앱을 다시 빌드한다 — 그대로 두면 iOS 에서 Google 버튼을 누를 때 안내 배너 대신 앱이 꺼진다. 마쳤다면 할 일이 없다.
+8. **확인한다.** `fvm flutter analyze` · `fvm dart analyze` 가 둘 다 `No issues found!` 이고 `fvm flutter test` 가 통과해야 한다.
+9. **분석과 시험이 통과해도 확인할 것**
+   - `flutter/material.dart` 를 쓰는 외부 패키지의 창 · 시트 · 알림을 한 번씩 연다. 오류가 나거나 모양이 다르면 `docs/guide.md` 「디자인 토큰 바꾸기」 8 을 본다.
+   - 내 시험의 `expect(find.byTooltip(…), findsNothing)` 가운데 `excludeFromSemantics: true` 인 툴팁을 찾는 것은 툴팁이 있어도 통과한다. `find.byWidgetPredicate((w) => w is Tooltip && w.message == …)` 로 바꾼다.
+
+### Added
+
+- `flutter/material.dart` 를 쓰는 외부 패키지가 앱의 색 · 글꼴 · 기본 문구를 받게 하는 호환 장치 `LegacyMaterialBridge`(`lib/shared/widgets/legacy_material_bridge.dart`)를 `lib/app.dart` 맨 바깥에 둔다. 컴포넌트 테마와 킷의 토큰은 넘어가지 않는다. 알아 둘 것과 빼는 법은 `docs/guide.md` 「디자인 토큰 바꾸기」 8 에 있다.
+
+### Changed
+
+- Flutter 를 3.47.5 에서 3.50.4(Dart 3.14.4)로 올린다. 앱의 화면과 동작은 그대로다. `fvm flutter analyze` 가 riverpod_lint 진단도 보인다. 바뀐 값과 도구가 고치는 파일은 `docs/guide.md` 「Flutter SDK 상향 (FVM)」 에 있다.
+- 화면 · 테마 코드가 `package:flutter/material.dart` 대신 `package:material_ui/material_ui.dart` 를 import 하고, `material_ui ^1.6.0` 이 직접 의존이 된다. `go_router` 는 18 로 올라간다. `docs/guide.md` 의 예시 코드도 새 import 를 쓴다.
+- Android 빌드 도구를 Gradle 9.5.0 · Android Gradle Plugin 9.3.3 · Kotlin Gradle Plugin 2.4.20 으로 올리고 AGP 의 새 DSL 을 켠다(`android/gradle.properties` 의 `android.newDsl=true`). 빌드 로그에 나오던 Kotlin Gradle Plugin 적용 경고와 `android.newDsl=false` 안내가 사라진다.
+- Firebase 패키지 열 개를 다음 major 로 올린다(`firebase_core` 5 · `firebase_auth` 7 · `cloud_firestore` 7 · `cloud_functions` 7 · `firebase_messaging` 17 등 · Firebase iOS SDK 13 · Android BoM 35). 옛 판에 머물면 Flutter 3.50 의 iOS debug 앱에서 `activate` 로 고른 App Check 방식이 무시돼, App Check 를 요구하는 호출이 거부된다.
+- iOS 의 Google 로그인 패키지 `google_sign_in_ios ^6.4.0` 을 직접 의존으로 둔다 — Firebase iOS SDK 13 과 함께 풀리는 첫 판이다. 이 판부터 iOS 의 Google 설정을 덜 마친 앱은 Google 버튼을 누르면 안내 배너 대신 꺼지고, 로그에 빠진 설정이 나온다. 위저드를 마친 앱은 그대로다. `docs/setup.md` 의 중단 안내와 Google 「문제 해결」 이 이것을 적는다.
+- 코드 생성 패키지를 `freezed` 4 · `json_serializable` 6.15 로 올리고, 함께 오르는 `riverpod` 은 3.5 다.
+- 네이버 웹 로그인의 `flutter_web_auth_2` 를 alpha 고정에서 정식판 `^6.0.0` 으로 바꾼다. Android 에서 로그인 탭이 열리고 1초 안에 닫으면 취소 대신 탭이 한 번 더 열릴 수 있다.
+
+### Fixed
+
+- `docs/guide.md` 「내 기능 추가하기」 의 메모 입력 시트 예시가 킷 시험(디자인 값 리터럴 검사)을 통과하지 못하던 것을 고친다.
+- `docs/guide.md` 「기기 배경화면 색(dynamic color) 켜기」 의 예시를 따르면 `fvm flutter analyze` 가 `prefer_int_literals` 2건으로 실패하던 것을 고친다.
+- `docs/guide.md` 「iOS 의존성 관리 (SPM)」 ③ (다) 의 검사 명령이 새 Firebase 패키지의 선언 꼴도 읽는다.
+- `docs/setup.md` 의 Google 「문제 해결」 이 적던 iOS 증상을 실제 증상으로 고친다.
+
 ## [1.0.0-rc.26] - 2027-01-01
 
 ### 사용자 조치
