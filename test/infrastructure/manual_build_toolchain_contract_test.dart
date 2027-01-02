@@ -1,7 +1,9 @@
 // docs/guide.md 빌드 설비 안내 계약 (Phase 17.6 — see ROADMAP.md).
 //
-// 사용 가이드(docs/guide.md)의 두 안내를 실제 설정 파일과 반복 실행 가능한 test 로
-// 맞춰 본다.
+// 사용 가이드(docs/guide.md)의 안내를 실제 설정 파일과 반복 실행 가능한 test 로
+// 맞춰 본다. T-42-DOCS 가 보는 곳은 「Flutter SDK 상향 (FVM)」 의 Flutter · Dart
+// 판, 「iOS 의존성 관리 (SPM)」 ② 핀 표의 모든 행과 핀 수, 그리고 서로 견주는 두
+// Xcode 하한(상향 절 ⑥ · docs/setup.md)이다. T-176-DOCS 가 보는 곳은
 // 「Flutter SDK 상향 (FVM)」 ⑤ (Android 빌드 도구 — 지금 값과 정상 출력)와
 // 「iOS 의존성 관리 (SPM)」 ② (네이티브 SDK 버전 · LINE 경고 박스)다. 이전에는
 // 플랜 verify 의 shell grep 한 번과 리뷰 수정 세션의 일회성 확인뿐이라, 표의 값이
@@ -22,13 +24,21 @@
 // T-176-DOCS-05: SPM ② LINE 경고 박스가 위 표와 내부적으로 맞다(SDK 개수 · 이름).
 // T-176-DOCS-06: LINE 값(`flutter_line_sdk` 버전 · 핀 버전)이 pubspec ·
 //   Package.resolved 와 같다.
+// T-42-DOCS-01: SPM ② 핀 표의 모든 행의 고정 버전과 핀 수가 Package.resolved 와
+//   같다.
+// T-42-DOCS-02: 「Flutter SDK 상향 (FVM)」 의 Flutter · Dart 판이 .fvmrc · 실행 중인
+//   Dart 와 같다.
+// T-42-DOCS-03: docs/setup.md 의 Xcode 하한이 가이드 「Flutter SDK 상향 (FVM)」 ⑥ 의
+//   하한과 같다.
 //
 // 어디서 도는가: 가이드는 킷의 문서라 킷의 값을 적는다. 킷 사용자가 가이드 자신의
 // 절차(Flutter 상향 뒤 Gradle · AGP · KGP 올리기, SPM ② 의 「상향 절차」 핀 올리기,
 // `flutter_line_sdk` 올리기)를 따르면 자기 저장소에서 그 값이 바뀐다. 그래서 값 동일성을 보는 T-176-DOCS-02 ·
 // 03 · 06 은 비공개 작업 일지(`.planning/`)가 있는 유지보수자 트리에서만 돈다
 // (공개 mirror 에서는 건너뜀). 04(포인터 무결성 · 키 확인)와 문서 내부 일관성
-// (01 · 05)은 사용자 저장소에서도 참이므로 어디서나 돈다.
+// (01 · 05)은 사용자 저장소에서도 참이므로 어디서나 돈다. T-42-DOCS-01 ~ 03 도
+// 킷의 값을 적은 안내를 보므로 같은 까닭으로 유지보수자 트리에서만 돈다 — 그
+// 트리에서만 도는 시험은 모두 여섯이다.
 //
 // 킷 사용자 안전 규칙(가이드 절차가 이 파일과 계약 test 를 깨뜨리지 않게):
 // - 도구 버전 · LINE 버전 숫자를 리터럴로 두지 않는다. 값은 파일에서 읽는다.
