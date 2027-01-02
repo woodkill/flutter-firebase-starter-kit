@@ -29,7 +29,8 @@
   - 개발자 도구가 한 번도 설치되지 않은 Mac 에서는 처음 `git clone` 을 실행할 때 macOS 가 Command Line Tools 설치 창을 띄운다 — 「설치」 를 누르고 끝나면 같은 `git clone` 명령을 다시 실행한다.
 - **Homebrew** — 없으면 `./setup.sh` 가 설치 명령을 보이고 끝난다.
   - 설치한 뒤 같은 명령을 다시 실행한다.
-- **Xcode** — App Store 에서 설치한다.
+- **Xcode 26.2 이상** — App Store 에서 설치한다.
+  - 이미 있으면 `xcodebuild -version` 으로 판을 보고, 낮으면 App Store 에서 올린다 — 낮은 판에서는 iOS 앱이 빌드되지 않는다.
   - 없으면 위저드의 「Xcode 준비」 단계가 App Store 주소를 보이고 끝난다.
   - 설치한 뒤 Xcode 를 한 번 열어 추가 구성 요소 설치를 마치고 `./setup.sh` 를 다시 실행한다.
   - Xcode 선택 · 라이선스 · 첫 실행 준비 · iOS 시뮬레이터 런타임은 위저드가 진행한다 — sudo 비밀번호는 그 명령이 직접 묻는다.
