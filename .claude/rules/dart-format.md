@@ -38,8 +38,8 @@ fvm dart format --output=none --set-exit-if-changed lib test bin tool
 
 - `bin/` · `tool/` 의 Dart 파일(설정 위저드 · rename)도 같은 포매터 대상이다.
 - exit 0 = drift 없음. non-zero 면 게이트 FAIL 로 취급하고 그 자리에서 해소한다.
-- `scripts/git-hooks/pre-commit` 은 `check_phase_refs.sh` 만 실행하고 format 은
-  검사하지 않는다 — hook 활성화가 이 규칙을 대체하지 못한다.
+- `scripts/git-hooks/pre-commit` 은 format 을 검사하지 않는다 — hook 활성화가
+  이 규칙을 대체하지 못한다.
 
 **왜:** drift 가 게이트에서 걸리지 않으면 검출 시점이 다음 sweep 까지 밀리고,
 그 사이 변경량에 비례해 sweep commit 이 비대해져 리뷰 불가능한 diff 가 된다.
